@@ -451,57 +451,57 @@ function partyById(id){ return PARTIES.find(p=>p.id===id); }
 /* 能力値は公開された経歴・専門分野をもとにしたゲーム内パラメータ */
 const PM_CANDIDATES = [
   /* 自由民主党 */
-  {name:"高市 早苗", party:"ldp", age:65, career:"内閣総理大臣・自民党総裁。元総務大臣・経済安全保障担当大臣。保守派の論客として知られる。", skill:74, pop:76, debate:80, risk:38, base:56},
-  {name:"石破 茂", party:"ldp", age:68, career:"元内閣総理大臣・防衛大臣・地方創生担当大臣。防衛と地方政策に詳しい。", skill:78, pop:62, debate:76, risk:22, base:50},
-  {name:"小泉 進次郎", party:"ldp", age:45, career:"防衛大臣。元環境大臣・農林水産大臣。若い世代への発信力が持ち味。", skill:66, pop:82, debate:64, risk:34, base:52},
-  {name:"林 芳正", party:"ldp", age:65, career:"外務大臣・官房長官・総務大臣などを歴任。幅広い政策分野に通じる。", skill:84, pop:55, debate:74, risk:14, base:48},
-  {name:"河野 太郎", party:"ldp", age:62, career:"元デジタル大臣・外務大臣。行政改革と発信力に定評。", skill:76, pop:70, debate:72, risk:36, base:48},
-  {name:"茂木 敏充", party:"ldp", age:71, career:"外務大臣。元党幹事長・経済産業大臣。国際交渉の経験が豊富な実務派。", skill:84, pop:54, debate:76, risk:18, base:48},
-  {name:"上川 陽子", party:"ldp", age:72, career:"元外務大臣・法務大臣。国際派で、堅実な答弁に定評がある。", skill:80, pop:56, debate:70, risk:12, base:47},
-  {name:"小林 鷹之", party:"ldp", age:51, career:"党政務調査会長・元経済安全保障担当大臣。次世代リーダーの一人として総裁選にも挑んだ政策通。", skill:76, pop:62, debate:74, risk:22, base:48},
-  {name:"岸田 文雄", party:"ldp", age:69, career:"元内閣総理大臣・外務大臣。自民党総裁として政権を担い、外交と経済政策を主導した。", skill:80, pop:55, debate:70, risk:14, base:49},
-  {name:"菅 義偉", party:"ldp", age:78, career:"元内閣総理大臣・官房長官。歴代最長クラスの官房長官を務め、携帯料金の引き下げなど改革を実行した実務派。", skill:82, pop:60, debate:66, risk:16, base:50},
-  {name:"加藤 勝信", party:"ldp", age:71, career:"財務大臣・元官房長官・厚生労働大臣。官邸と財政の両方を知る実務派。", skill:84, pop:52, debate:70, risk:12, base:48},
-  {name:"野田 聖子", party:"ldp", age:66, career:"元総務大臣・少子化担当大臣。女性活躍と少子化対策を長く訴えてきた。", skill:74, pop:60, debate:68, risk:18, base:47},
-  {name:"西村 康稔", party:"ldp", age:64, career:"元経済産業大臣・経済財政担当大臣。コロナ対策担当相も務めた政策通。", skill:78, pop:54, debate:72, risk:28, base:47},
-  {name:"細野 豪志", party:"ldp", age:55, career:"元環境大臣・原発事故担当大臣。民主党幹事長も務め、復興・防災と環境政策に通じる。", skill:82, pop:58, debate:74, risk:24, base:48},
+  {name:"高市 早苗", party:"ldp", career:"内閣総理大臣・自民党総裁。元総務大臣・経済安全保障担当大臣。保守派の論客として知られる。", skill:74, pop:76, debate:80, risk:38, base:56},
+  {name:"石破 茂", party:"ldp", career:"元内閣総理大臣・防衛大臣・地方創生担当大臣。防衛と地方政策に詳しい。", skill:78, pop:62, debate:76, risk:22, base:50},
+  {name:"小泉 進次郎", party:"ldp", career:"防衛大臣。元環境大臣・農林水産大臣。若い世代への発信力が持ち味。", skill:66, pop:82, debate:64, risk:34, base:52},
+  {name:"林 芳正", party:"ldp", career:"外務大臣・官房長官・総務大臣などを歴任。幅広い政策分野に通じる。", skill:84, pop:55, debate:74, risk:14, base:48},
+  {name:"河野 太郎", party:"ldp", career:"元デジタル大臣・外務大臣。行政改革と発信力に定評。", skill:76, pop:70, debate:72, risk:36, base:48},
+  {name:"茂木 敏充", party:"ldp", career:"外務大臣。元党幹事長・経済産業大臣。国際交渉の経験が豊富な実務派。", skill:84, pop:54, debate:76, risk:18, base:48},
+  {name:"上川 陽子", party:"ldp", career:"元外務大臣・法務大臣。国際派で、堅実な答弁に定評がある。", skill:80, pop:56, debate:70, risk:12, base:47},
+  {name:"小林 鷹之", party:"ldp", career:"党政務調査会長・元経済安全保障担当大臣。次世代リーダーの一人として総裁選にも挑んだ政策通。", skill:76, pop:62, debate:74, risk:22, base:48},
+  {name:"岸田 文雄", party:"ldp", career:"元内閣総理大臣・外務大臣。自民党総裁として政権を担い、外交と経済政策を主導した。", skill:80, pop:55, debate:70, risk:14, base:49},
+  {name:"菅 義偉", party:"ldp", career:"元内閣総理大臣・官房長官。歴代最長クラスの官房長官を務め、携帯料金の引き下げなど改革を実行した実務派。", skill:82, pop:60, debate:66, risk:16, base:50},
+  {name:"加藤 勝信", party:"ldp", career:"財務大臣・元官房長官・厚生労働大臣。官邸と財政の両方を知る実務派。", skill:84, pop:52, debate:70, risk:12, base:48},
+  {name:"野田 聖子", party:"ldp", career:"元総務大臣・少子化担当大臣。女性活躍と少子化対策を長く訴えてきた。", skill:74, pop:60, debate:68, risk:18, base:47},
+  {name:"西村 康稔", party:"ldp", career:"元経済産業大臣・経済財政担当大臣。コロナ対策担当相も務めた政策通。", skill:78, pop:54, debate:72, risk:28, base:47},
+  {name:"細野 豪志", party:"ldp", career:"元環境大臣・原発事故担当大臣。民主党幹事長も務め、復興・防災と環境政策に通じる。", skill:82, pop:58, debate:74, risk:24, base:48},
   /* 立憲民主党（現在は参議院のみの政党） */
-  {name:"水岡 俊一", party:"cdp", age:68, career:"立憲民主党代表・参議院議員。教職員出身で、参院を地盤に党の再建を率いる。", skill:70, pop:48, debate:68, risk:16, base:42},
-  {name:"辻元 清美", party:"cdp", age:66, career:"元国土交通副大臣。立憲民主党副代表も務めた論客で、国会質疑の切れ味に定評がある。", skill:70, pop:58, debate:78, risk:22, base:43},
+  {name:"水岡 俊一", party:"cdp", career:"立憲民主党代表・参議院議員。教職員出身で、参院を地盤に党の再建を率いる。", skill:70, pop:48, debate:68, risk:16, base:42},
+  {name:"辻元 清美", party:"cdp", career:"元国土交通副大臣。立憲民主党副代表も務めた論客で、国会質疑の切れ味に定評がある。", skill:70, pop:58, debate:78, risk:22, base:43},
   /* 公明党 */
-  {name:"岡本 三成", party:"gomei", age:61, career:"公明党代表。元外務副大臣・金融機関出身。国際金融と外交に通じる。", skill:74, pop:52, debate:62, risk:12, base:44},
-  {name:"斉藤 鉄夫", party:"gomei", age:74, career:"元国土交通大臣・環境大臣。科学技術出身の実務派で、与党内の調整役も担ってきた。", skill:74, pop:52, debate:62, risk:10, base:44},
-  {name:"竹谷 とし子", party:"gomei", age:57, career:"参議院議員・元財務副大臣。公認会計士出身で、財政と行政改革に通じる。", skill:76, pop:52, debate:64, risk:12, base:43},
+  {name:"岡本 三成", party:"gomei", career:"公明党代表。元外務副大臣・金融機関出身。国際金融と外交に通じる。", skill:74, pop:52, debate:62, risk:12, base:44},
+  {name:"斉藤 鉄夫", party:"gomei", career:"元国土交通大臣・環境大臣。科学技術出身の実務派で、与党内の調整役も担ってきた。", skill:74, pop:52, debate:62, risk:10, base:44},
+  {name:"竹谷 とし子", party:"gomei", career:"参議院議員・元財務副大臣。公認会計士出身で、財政と行政改革に通じる。", skill:76, pop:52, debate:64, risk:12, base:43},
   /* 民主改革の会 */
-  {name:"小川 淳也", party:"minshu", age:55, career:"民主改革の会代表。元総務省の官僚出身で、政策通として知られる。", skill:74, pop:56, debate:72, risk:16, base:44},
-  {name:"野田 佳彦", party:"minshu", age:69, career:"元内閣総理大臣・元財務大臣。中道改革連合の初代共同代表を務めた。", skill:82, pop:58, debate:82, risk:16, base:46},
-  {name:"重徳 和彦", party:"minshu", age:55, career:"元総務官僚出身の政策通。財政と地方行政に詳しく、次世代のリーダーと目される。", skill:76, pop:52, debate:70, risk:14, base:44},
-  {name:"西村 智奈美", party:"minshu", age:59, career:"元厚生労働副大臣。立憲民主党幹事長も務め、社会保障と医療に通じる。", skill:70, pop:50, debate:64, risk:12, base:43},
+  {name:"小川 淳也", party:"minshu", career:"民主改革の会代表。元総務省の官僚出身で、政策通として知られる。", skill:74, pop:56, debate:72, risk:16, base:44},
+  {name:"野田 佳彦", party:"minshu", career:"元内閣総理大臣・元財務大臣。中道改革連合の初代共同代表を務めた。", skill:82, pop:58, debate:82, risk:16, base:46},
+  {name:"重徳 和彦", party:"minshu", career:"元総務官僚出身の政策通。財政と地方行政に詳しく、次世代のリーダーと目される。", skill:76, pop:52, debate:70, risk:14, base:44},
+  {name:"西村 智奈美", party:"minshu", career:"元厚生労働副大臣。立憲民主党幹事長も務め、社会保障と医療に通じる。", skill:70, pop:50, debate:64, risk:12, base:43},
   /* 日本維新の会 */
-  {name:"吉村 洋文", party:"ishin", age:51, career:"大阪府知事・日本維新の会代表。行財政改革の実行力をアピール。", skill:78, pop:76, debate:74, risk:26, base:46},
-  {name:"藤田 文武", party:"ishin", age:45, career:"日本維新の会共同代表。元幹事長として党運営と国会対策を担ってきた。", skill:72, pop:60, debate:74, risk:22, base:44},
-  {name:"馬場 伸幸", party:"ishin", age:61, career:"日本維新の会前代表。大阪の行財政改革を国政で推進し、選挙と党運営を率いてきた。", skill:72, pop:54, debate:66, risk:20, base:44},
-  {name:"前原 誠司", party:"ishin", age:64, career:"元外務大臣・国土交通大臣。民主党代表も務めた外交・安全保障の論客。", skill:78, pop:56, debate:74, risk:22, base:45},
+  {name:"吉村 洋文", party:"ishin", career:"大阪府知事・日本維新の会代表。行財政改革の実行力をアピール。", skill:78, pop:76, debate:74, risk:26, base:46},
+  {name:"藤田 文武", party:"ishin", career:"日本維新の会共同代表。元幹事長として党運営と国会対策を担ってきた。", skill:72, pop:60, debate:74, risk:22, base:44},
+  {name:"馬場 伸幸", party:"ishin", career:"日本維新の会前代表。大阪の行財政改革を国政で推進し、選挙と党運営を率いてきた。", skill:72, pop:54, debate:66, risk:20, base:44},
+  {name:"前原 誠司", party:"ishin", career:"元外務大臣・国土交通大臣。民主党代表も務めた外交・安全保障の論客。", skill:78, pop:56, debate:74, risk:22, base:45},
   /* 国民民主党 */
-  {name:"玉木 雄一郎", party:"dpfp", age:57, career:"国民民主党代表。減税と手取り増を前面に打ち出す。", skill:74, pop:72, debate:78, risk:30, base:44},
-  {name:"榛葉 賀津也", party:"dpfp", age:56, career:"国民民主党幹事長・元外務副大臣・防衛副大臣。外交・安保に通じ、弁舌も軽妙とされる党の顔。", skill:72, pop:64, debate:76, risk:24, base:44},
-  {name:"古川 元久", party:"dpfp", age:63, career:"元国家戦略担当大臣・経済財政政策担当大臣。大蔵省出身の経済政策通。", skill:78, pop:52, debate:70, risk:14, base:45},
-  {name:"田村 まみ", party:"dpfp", age:50, career:"参議院議員。労働組合の出身で、働く人の視点から雇用と社会保障を訴える。", skill:68, pop:54, debate:62, risk:12, base:43},
+  {name:"玉木 雄一郎", party:"dpfp", career:"国民民主党代表。減税と手取り増を前面に打ち出す。", skill:74, pop:72, debate:78, risk:30, base:44},
+  {name:"榛葉 賀津也", party:"dpfp", career:"国民民主党幹事長・元外務副大臣・防衛副大臣。外交・安保に通じ、弁舌も軽妙とされる党の顔。", skill:72, pop:64, debate:76, risk:24, base:44},
+  {name:"古川 元久", party:"dpfp", career:"元国家戦略担当大臣・経済財政政策担当大臣。大蔵省出身の経済政策通。", skill:78, pop:52, debate:70, risk:14, base:45},
+  {name:"田村 まみ", party:"dpfp", career:"参議院議員。労働組合の出身で、働く人の視点から雇用と社会保障を訴える。", skill:68, pop:54, debate:62, risk:12, base:43},
   /* いのちの党（2026年に「れいわ新選組」から党名変更） */
-  {name:"山本 譲司", party:"inochi", age:64, career:"いのちの党代表・衆議院議員。元民主党衆院議員で都議も務めた。山本太郎氏の引退後に党を継いだ。", skill:66, pop:52, debate:64, risk:22, base:42},
-  {name:"伊勢崎 賢治", party:"inochi", age:69, career:"いのちの党副代表・参議院議員。元国連職員で、紛争解決と外交の専門家として知られる。", skill:68, pop:50, debate:66, risk:14, base:42},
+  {name:"山本 譲司", party:"inochi", career:"いのちの党代表・衆議院議員。元民主党衆院議員で都議も務めた。山本太郎氏の引退後に党を継いだ。", skill:66, pop:52, debate:64, risk:22, base:42},
+  {name:"伊勢崎 賢治", party:"inochi", career:"いのちの党副代表・参議院議員。元国連職員で、紛争解決と外交の専門家として知られる。", skill:68, pop:50, debate:66, risk:14, base:42},
   /* 日本共産党 */
-  {name:"田村 智子", party:"jcp", age:59, career:"日本共産党委員長。党初の女性委員長として知られる論客。", skill:74, pop:56, debate:78, risk:18, base:42},
-  {name:"小池 晃", party:"jcp", age:66, career:"日本共産党書記局長・参議院議員。医師出身で、歯に衣着せぬ国会質疑で知られる論客。", skill:74, pop:54, debate:80, risk:16, base:42},
+  {name:"田村 智子", party:"jcp", career:"日本共産党委員長。党初の女性委員長として知られる論客。", skill:74, pop:56, debate:78, risk:18, base:42},
+  {name:"小池 晃", party:"jcp", career:"日本共産党書記局長・参議院議員。医師出身で、歯に衣着せぬ国会質疑で知られる論客。", skill:74, pop:54, debate:80, risk:16, base:42},
   /* 参政党 */
-  {name:"神谷 宗幣", party:"sansei", age:49, career:"参政党代表・参議院議員。動画発信と街頭活動で支持を広げてきた。", skill:64, pop:66, debate:70, risk:38, base:43},
+  {name:"神谷 宗幣", party:"sansei", career:"参政党代表・参議院議員。動画発信と街頭活動で支持を広げてきた。", skill:64, pop:66, debate:70, risk:38, base:43},
   /* チームみらい */
-  {name:"安野 貴博", party:"mirai", age:35, career:"チームみらい党首・参議院議員。AIエンジニア・起業家出身で、デジタル民主主義を掲げる。", skill:70, pop:68, debate:70, risk:24, base:44},
+  {name:"安野 貴博", party:"mirai", career:"チームみらい党首・参議院議員。AIエンジニア・起業家出身で、デジタル民主主義を掲げる。", skill:70, pop:68, debate:70, risk:24, base:44},
   /* 日本保守党 */
-  {name:"百田 尚樹", party:"hoshu", age:70, career:"日本保守党代表・参議院議員。作家出身で、歯に衣着せぬ発信で知られる。", skill:60, pop:64, debate:72, risk:42, base:42},
-  {name:"北村 晴男", party:"hoshu", age:70, career:"弁護士出身の参議院議員。テレビ出演も多く、保守派の論客として発信力がある。", skill:66, pop:58, debate:72, risk:26, base:42},
+  {name:"百田 尚樹", party:"hoshu", career:"日本保守党代表・参議院議員。作家出身で、歯に衣着せぬ発信で知られる。", skill:60, pop:64, debate:72, risk:42, base:42},
+  {name:"北村 晴男", party:"hoshu", career:"弁護士出身の参議院議員。テレビ出演も多く、保守派の論客として発信力がある。", skill:66, pop:58, debate:72, risk:26, base:42},
   /* 社会民主党 */
-  {name:"福島 瑞穂", party:"sdp", age:70, career:"社会民主党党首・参議院議員。弁護士出身で、長く護憲と社会保障を訴えてきた論客。", skill:68, pop:54, debate:76, risk:22, base:41},
+  {name:"福島 瑞穂", party:"sdp", career:"社会民主党党首・参議院議員。弁護士出身で、長く護憲と社会保障を訴えてきた論客。", skill:68, pop:54, debate:76, risk:22, base:41},
 ];
 
 /* ---------------- 閣僚候補プール（実在＋架空） ---------------- */
@@ -907,66 +907,78 @@ const CIVILIAN_POOL = [
 ];
 
 /* ---------------- 年齢・当選回数 ---------------- */
-/* 実在の政治家は公表されている生年・当選回数を目安にしたゲーム内パラメータ。
-   架空の人物は経歴と整合するよう、名前から決定的に生成する（同じ人物は常に同じ値になる） */
+/* 実在の政治家の年齢は、ここ BIO_DATA が唯一の正。公表されている生年月日から、
+   ゲーム開始時点（2026年）に達する満年齢を登録する（首相候補・閣僚候補の各リスト側には
+   年齢を持たず、applyBioData でここから反映する）。当選回数は公表値の目安。
+   架空の人物（fic）の年齢だけは、名前から決定的に生成する（同じ人物は常に同じ値になる） */
 const BIO_DATA = {
-  "高市 早苗":{age:65,terms:10}, "石破 茂":{age:68,terms:13}, "小泉 進次郎":{age:45,terms:7}, "林 芳正":{age:65,terms:7},
-  "河野 太郎":{age:62,terms:10}, "野田 佳彦":{age:69,terms:11}, "玉木 雄一郎":{age:57,terms:6}, "吉村 洋文":{terms:1},
-  "小林 鷹之":{age:51,terms:5}, "枝野 幸男":{age:61,terms:11}, "泉 健太":{age:51,terms:8},
-  "田村 智子":{age:59,terms:5}, "神谷 宗幣":{age:49,terms:1},
-  "茂木 敏充":{age:71,terms:11}, "加藤 勝信":{age:69,terms:8}, "鈴木 俊一":{age:73,terms:11},
-  "岩屋 毅":{age:68,terms:9}, "中谷 元":{age:67,terms:11}, "木原 稔":{age:57,terms:6},
-  "福岡 資麿":{age:52,terms:3}, "武見 敬三":{age:73,terms:5}, "武藤 容治":{age:69,terms:5},
-  "村上 誠一郎":{age:73,terms:13}, "平 将明":{age:58,terms:5}, "西村 康稔":{age:63,terms:8},
-  "上川 陽子":{age:72,terms:8}, "斉藤 鉄夫":{age:74,terms:12}, "岡本 三成":{age:61,terms:6},
-  "長妻 昭":{age:65,terms:8}, "岡田 克也":{age:72,terms:12}, "古川 元久":{age:60,terms:10},
-  "榛葉 賀津也":{age:56,terms:4}, "藤田 文武":{age:45,terms:4}, "青柳 仁士":{age:46,terms:2},
-  "森山 裕":{age:80,terms:13}, "小渕 優子":{age:51,terms:9}, "木原 誠二":{age:55,terms:6}, "逢沢 一郎":{age:71,terms:13},
-  /* 今回追加した実在議員（年齢は2025年時点・当選回数は衆参通算の公表値の目安） */
-  "菅 義偉":{age:76,terms:10}, "松野 博一":{age:63,terms:8}, "岸田 文雄":{age:69,terms:11},
-  "麻生 太郎":{age:86,terms:16}, "片山 さつき":{age:67,terms:4}, "宮沢 洋一":{age:75,terms:6},
-  "金子 恭之":{age:64,terms:9}, "野田 聖子":{age:65,terms:11}, "松本 剛明":{age:66,terms:10},
-  "後藤 茂之":{age:70,terms:8}, "萩生田 光一":{age:62,terms:7}, "斎藤 健":{age:66,terms:6},
-  "平井 卓也":{age:67,terms:9}, "稲田 朋美":{age:66,terms:7}, "小野寺 五典":{age:65,terms:9},
-  "佐藤 正久":{age:65,terms:3}, "長島 昭久":{age:63,terms:8}, "宇都 隆史":{age:51,terms:3},
+  "高市 早苗":{age:65,terms:10}, "石破 茂":{age:69,terms:13}, "小泉 進次郎":{age:45,terms:7}, "林 芳正":{age:65,terms:7},
+  "河野 太郎":{age:63,terms:10}, "野田 佳彦":{age:69,terms:11}, "玉木 雄一郎":{age:57,terms:6}, "吉村 洋文":{age:51,terms:1},
+  "小林 鷹之":{age:52,terms:5}, "枝野 幸男":{age:62,terms:11}, "泉 健太":{age:52,terms:8},
+  "田村 智子":{age:61,terms:5}, "神谷 宗幣":{age:49,terms:1},
+  "茂木 敏充":{age:71,terms:11}, "加藤 勝信":{age:71,terms:8}, "鈴木 俊一":{age:73,terms:11},
+  "岩屋 毅":{age:69,terms:9}, "中谷 元":{age:69,terms:11}, "木原 稔":{age:57,terms:6},
+  "福岡 資麿":{age:53,terms:3}, "武見 敬三":{age:75,terms:5}, "武藤 容治":{age:71,terms:5},
+  "村上 誠一郎":{age:74,terms:13}, "平 将明":{age:59,terms:5}, "西村 康稔":{age:64,terms:8},
+  "上川 陽子":{age:73,terms:8}, "斉藤 鉄夫":{age:74,terms:12}, "岡本 三成":{age:61,terms:6},
+  "長妻 昭":{age:66,terms:8}, "岡田 克也":{age:73,terms:12}, "古川 元久":{age:63,terms:10},
+  "榛葉 賀津也":{age:59,terms:4}, "藤田 文武":{age:46,terms:4}, "青柳 仁士":{age:48,terms:2},
+  "森山 裕":{age:81,terms:13}, "小渕 優子":{age:53,terms:9}, "木原 誠二":{age:56,terms:6}, "逢沢 一郎":{age:72,terms:13},
+  /* 実在議員（年齢は2026年開始時点の実年齢・当選回数は衆参通算の公表値の目安） */
+  "菅 義偉":{age:78,terms:10}, "松野 博一":{age:64,terms:8}, "岸田 文雄":{age:69,terms:11},
+  "麻生 太郎":{age:86,terms:16}, "片山 さつき":{age:67,terms:4}, "宮沢 洋一":{age:76,terms:6},
+  "金子 恭之":{age:65,terms:9}, "野田 聖子":{age:66,terms:11}, "松本 剛明":{age:67,terms:10},
+  "後藤 茂之":{age:71,terms:8}, "萩生田 光一":{age:63,terms:7}, "斎藤 健":{age:67,terms:6},
+  "平井 卓也":{age:68,terms:9}, "稲田 朋美":{age:67,terms:7}, "小野寺 五典":{age:66,terms:9},
+  "佐藤 正久":{age:66,terms:3}, "長島 昭久":{age:64,terms:8}, "宇都 隆史":{age:52,terms:3},
   "細野 豪志":{age:55,terms:10},
-  "西田 実仁":{age:63,terms:4}, "中野 洋昌":{age:47,terms:5}, "竹谷 とし子":{age:56,terms:3},
-  "谷合 正明":{age:52,terms:4}, "秋野 公造":{age:58,terms:3}, "里見 隆治":{age:58,terms:2},
-  "三浦 信祐":{age:50,terms:2}, "高橋 光男":{age:48,terms:2},
-  "福山 哲郎":{age:63,terms:5}, "大串 博志":{age:59,terms:7}, "玄葉 光一郎":{age:61,terms:11},
-  "安住 淳":{age:63,terms:10}, "重徳 和彦":{age:54,terms:6}, "馬淵 澄夫":{age:65,terms:7},
+  "西田 実仁":{age:64,terms:4}, "中野 洋昌":{age:48,terms:5}, "竹谷 とし子":{age:57,terms:3},
+  "谷合 正明":{age:53,terms:4}, "秋野 公造":{age:59,terms:3}, "里見 隆治":{age:59,terms:2},
+  "三浦 信祐":{age:51,terms:2}, "高橋 光男":{age:49,terms:2},
+  "福山 哲郎":{age:64,terms:5}, "大串 博志":{age:61,terms:7}, "玄葉 光一郎":{age:62,terms:11},
+  "安住 淳":{age:64,terms:10}, "重徳 和彦":{age:56,terms:6}, "馬淵 澄夫":{age:66,terms:7},
   "辻元 清美":{age:66,terms:8}, "小川 淳也":{age:55,terms:7},
-  "蓮舫":{age:58,terms:5}, "山井 和則":{age:57,terms:9}, "西村 智奈美":{age:58,terms:7},
-  "中島 克仁":{age:58,terms:5}, "渡辺 周":{age:63,terms:10}, "後藤 祐一":{age:56,terms:7},
-  "田嶋 要":{age:64,terms:8}, "長浜 博行":{age:67,terms:7},
-  "浜口 誠":{age:60,terms:2}, "田村 まみ":{age:49,terms:2}, "伊藤 孝恵":{age:50,terms:2},
-  "川合 孝典":{age:61,terms:3}, "舟山 康江":{age:59,terms:3}, "浅野 哲":{age:43,terms:3},
-  "礒﨑 哲史":{age:57,terms:2}, "足立 康史":{age:60,terms:5}, "西岡 秀子":{age:61,terms:3},
-  "前原 誠司":{age:63,terms:11}, "遠藤 敬":{age:57,terms:5}, "柳ヶ瀬 裕文":{age:50,terms:2},
-  "馬場 伸幸":{age:60,terms:5}, "猪瀬 直樹":{age:78,terms:1}, "片山 大介":{age:58,terms:2},
-  "浦野 靖人":{age:47,terms:4}, "高木 かおり":{age:52,terms:2},
-  "櫛渕 万里":{age:50,terms:2}, "伊勢崎 賢治":{age:68,terms:1}, "大石 あきこ":{age:48,terms:2},
-  "高井 たかし":{age:56,terms:4}, "木村 英子":{age:60,terms:2}, "舩後 靖彦":{age:68,terms:2},
-  "天畠 大輔":{age:43,terms:1},
-  "小池 晃":{age:66,terms:5}, "大門 実紀史":{age:69,terms:4}, "山下 芳生":{age:65,terms:5},
-  "塩川 鉄也":{age:63,terms:10}, "吉良 よし子":{age:43,terms:3}, "宮本 徹":{age:53,terms:4},
-  "本村 伸子":{age:55,terms:4}, "赤嶺 政賢":{age:77,terms:9}, "田村 貴昭":{age:64,terms:4},
-  "岩渕 友":{age:49,terms:2},
-  "松田 学":{age:67,terms:2}, "安藤 裕":{age:60,terms:4}, "梅村 みずほ":{age:47,terms:2},
-  "水岡 俊一":{age:68,terms:4}, "山本 譲司":{age:64,terms:3}, "安野 貴博":{age:35,terms:1}, "百田 尚樹":{age:70,terms:1},
-  "福島 瑞穂":{age:70,terms:5}, "石井 啓一":{age:68,terms:11}, "赤羽 一嘉":{age:68,terms:9}, "北村 晴男":{age:70,terms:1},
-  "ラサール 石井":{age:71,terms:1}, "豊田 真由子":{age:52,terms:3}, "和田 政宗":{age:52,terms:3}, "山添 拓":{age:41,terms:2},
-  "辰巳 孝太郎":{age:50,terms:3}, "古川 あおい":{age:35,terms:1}, "高山 聡史":{age:39,terms:1}, "宇佐美 登":{age:62,terms:3},
-  "中司 宏":{age:58,terms:4}, "梅村 聡":{age:51,terms:3}, "階 猛":{age:56,terms:6}, "落合 貴之":{age:50,terms:5},
-  "金子 恵美":{age:51,terms:6}, "近藤 和也":{age:52,terms:5}, "野間 健":{age:52,terms:5}, "山岡 達丸":{age:47,terms:5},
-  "大島 九州男":{age:68,terms:3}, "奥田 ふみよ":{age:44,terms:1}, "山本 香苗":{age:59,terms:3}, "吉川 里奈":{age:38,terms:2},
+  "蓮舫":{age:59,terms:5}, "山井 和則":{age:58,terms:9}, "西村 智奈美":{age:59,terms:7},
+  "中島 克仁":{age:59,terms:5}, "渡辺 周":{age:65,terms:10}, "後藤 祐一":{age:57,terms:7},
+  "田嶋 要":{age:65,terms:8}, "長浜 博行":{age:68,terms:7},
+  "浜口 誠":{age:61,terms:2}, "田村 まみ":{age:50,terms:2}, "伊藤 孝恵":{age:51,terms:2},
+  "川合 孝典":{age:62,terms:3}, "舟山 康江":{age:60,terms:3}, "浅野 哲":{age:44,terms:3},
+  "礒﨑 哲史":{age:57,terms:2}, "足立 康史":{age:61,terms:5}, "西岡 秀子":{age:62,terms:3},
+  "前原 誠司":{age:64,terms:11}, "遠藤 敬":{age:58,terms:5}, "柳ヶ瀬 裕文":{age:52,terms:2},
+  "馬場 伸幸":{age:61,terms:5}, "猪瀬 直樹":{age:80,terms:1}, "片山 大介":{age:60,terms:2},
+  "浦野 靖人":{age:49,terms:4}, "高木 かおり":{age:54,terms:2},
+  "櫛渕 万里":{age:59,terms:2}, "伊勢崎 賢治":{age:69,terms:1}, "大石 あきこ":{age:49,terms:2},
+  "高井 たかし":{age:57,terms:4}, "木村 英子":{age:61,terms:2}, "舩後 靖彦":{age:69,terms:2},
+  "天畠 大輔":{age:45,terms:1},
+  "小池 晃":{age:66,terms:5}, "大門 実紀史":{age:70,terms:4}, "山下 芳生":{age:66,terms:5},
+  "塩川 鉄也":{age:65,terms:10}, "吉良 よし子":{age:44,terms:3}, "宮本 徹":{age:54,terms:4},
+  "本村 伸子":{age:54,terms:4}, "赤嶺 政賢":{age:79,terms:9}, "田村 貴昭":{age:65,terms:4},
+  "岩渕 友":{age:50,terms:2},
+  "松田 学":{age:69,terms:2}, "安藤 裕":{age:61,terms:4}, "梅村 みずほ":{age:48,terms:2},
+  "水岡 俊一":{age:70,terms:4}, "山本 譲司":{age:64,terms:3}, "安野 貴博":{age:36,terms:1}, "百田 尚樹":{age:70,terms:1},
+  "福島 瑞穂":{age:71,terms:5}, "石井 啓一":{age:68,terms:11}, "赤羽 一嘉":{age:68,terms:9}, "北村 晴男":{age:70,terms:1},
+  "ラサール 石井":{age:71,terms:1}, "豊田 真由子":{age:52,terms:3}, "和田 政宗":{age:52,terms:3}, "山添 拓":{age:42,terms:2},
+  "辰巳 孝太郎":{age:50,terms:3}, "古川 あおい":{age:35,terms:1}, "高山 聡史":{age:40,terms:1}, "宇佐美 登":{age:59,terms:3},
+  "中司 宏":{age:70,terms:4}, "梅村 聡":{age:51,terms:3}, "階 猛":{age:60,terms:6}, "落合 貴之":{age:47,terms:5},
+  "金子 恵美":{age:61,terms:6}, "近藤 和也":{age:53,terms:5}, "野間 健":{age:68,terms:5}, "山岡 達丸":{age:47,terms:5},
+  "大島 九州男":{age:65,terms:3}, "奥田 ふみよ":{age:49,terms:1}, "山本 香苗":{age:55,terms:3}, "吉川 里奈":{age:39,terms:2},
   "佐伯 涼子":{age:41,terms:2}, "堂島 健吾":{age:44,terms:2}, "霧島 沙織":{age:47,terms:3},
+  /* 年齢登録が漏れていた実在議員（2026年開始時点の実年齢。当選回数は従来表示されていた生成値を固定） */
+  "武部 新":{age:56,terms:2}, "城内 実":{age:61,terms:5}, "赤澤 亮正":{age:66,terms:2},
+  "小野田 紀美":{age:44,terms:4}, "村井 英樹":{age:46,terms:3}, "田名部 匡代":{age:57,terms:2},
+  "徳永 エリ":{age:64,terms:3}, "斎藤 嘉隆":{age:63,terms:1}, "有田 芳生":{age:74,terms:4},
+  "神谷 裕":{age:58,terms:6}, "菊田 真紀子":{age:57,terms:5}, "笠 浩史":{age:63,terms:7},
+  "早稲田 夕季":{age:68,terms:2}, "村岡 敏英":{age:66,terms:5}, "柴田 巧":{age:66,terms:4},
+  "畑野 君枝":{age:69,terms:2}, "仁比 聡平":{age:63,terms:2}, "白川 容子":{age:60,terms:1},
+  "河合 道雄":{age:36,terms:4}, "峰島 侑也":{age:36,terms:3}, "高井 崇志":{age:57,terms:1},
 };
 function applyBioData(list){ list.forEach(p=>{ const b = BIO_DATA[p.name]; if(b){ if(b.age!=null) p.age=b.age; if(b.terms!=null) p.terms=b.terms; } }); }
 function hashName(s){ let h=7; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))>>>0; } return h; }
 function fillBio(list, minAge, maxAge){
   list.forEach(p=>{
-    if(p.age==null) p.age = minAge + hashName(p.name) % (maxAge-minAge+1);
+    /* 年齢の自動生成は架空の人物（fic）だけ。実在者は BIO_DATA の実年齢が正で、
+       万一未登録でも推測の年齢は表示しない（age は null のままにし、年齢チップを出さない） */
+    if(p.age==null && p.fic) p.age = minAge + hashName(p.name) % (maxAge-minAge+1);
     if(p.civilian){ if(p.terms==null) p.terms = 0; return; }
     if(p.terms==null){
       const maxT = Math.max(0, Math.floor((p.age-27)/4));
@@ -9251,6 +9263,17 @@ function migrateSaveData(s){
   if(Array.isArray(s.talentRoster)) s.talentRoster.forEach(fixMember);
   if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixMember);
   if(s.electionChief) fixMember(s.electionChief);
+  /* 年齢の実年齢化（2026年基準・BIO_DATA一本化）に合わせ、旧セーブに残っている実在閣僚・
+     選対委員長・首相の年齢スナップショットを BIO_DATA の正へそろえる。架空・民間人は対象外で、
+     冪等なので「一つ前に戻る」の履歴スナップショットに適用しても安全 */
+  const fixRealAge = m => {
+    if(!m || typeof m !== "object" || m.fic || m.civilian) return;
+    const b = BIO_DATA[m.name];
+    if(b && b.age!=null) m.age = b.age;
+  };
+  if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixRealAge);
+  if(s.electionChief) fixRealAge(s.electionChief);
+  if(s.pmName){ const b = BIO_DATA[s.pmName]; if(b && b.age!=null) s.pmAge = b.age; }
   if(s.pendingOffer && s.pendingOffer.partyId) s.pendingOffer.partyId = migratePartyId(s.pendingOffer.partyId);
   if(s.pendingCoop && s.pendingCoop.partyId) s.pendingCoop.partyId = migratePartyId(s.pendingCoop.partyId);
   if(s.pendingNegotiate && s.pendingNegotiate.partyId) s.pendingNegotiate.partyId = migratePartyId(s.pendingNegotiate.partyId);
