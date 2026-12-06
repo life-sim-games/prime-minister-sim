@@ -3278,25 +3278,66 @@ function confirmNewGame(){
   clearUndo();
   const m = pendingNewMode; pendingNewMode = null;
   const d = document.getElementById("newGameConfirm"); if(d) d.remove();
-  if(m==="real") startRealFlow(); else startFictionFlow();
+  if(m==="real"){ pmNameQuery = ""; startRealFlow(); } else startFictionFlow();
 }
 function cancelNewGame(){
   pendingNewMode = null;
   const d = document.getElementById("newGameConfirm"); if(d) d.remove();
 }
 
+/* ---------------- 名前検索（人物を選ぶ画面共通） ----------------
+   首相候補の選択・組閣（大臣／選挙対策委員長）・プール全体からの選択で、
+   議員を名前で絞り込むための共通処理。照合は表示名への部分一致で、姓名の
+   空白は無視し、カタカナはひらがなに寄せて比べる（例：「高市」「たか いち」）。
+   検索文字列は画面表示だけの絞り込みで、セーブデータや候補の母集団・並び順には
+   一切影響しない */
+function nameQueryNorm(s){
+  return String(s||"").replace(/[\s　]+/g,"")
+    .replace(/[ァ-ヶ]/g, ch=>String.fromCharCode(ch.charCodeAt(0)-0x60))
+    .toLowerCase();
+}
+function nameMatchesQuery(name, q){
+  const nq = nameQueryNorm(q);
+  if(!nq) return true;
+  return nameQueryNorm(name).indexOf(nq) >= 0;
+}
+/* 入力のたびに画面を再描画しても、検索欄にフォーカスとキャレットを戻して打ち続けられるようにする */
+function refocusNameSearch(id){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.focus();
+  const n = el.value.length;
+  try{ el.setSelectionRange(n, n); }catch(e){}
+}
+/* 名前検索欄の共通HTML。oninputFn は「入力文字列を受けて再描画する関数名」 */
+function nameSearchBoxHtml(id, value, oninputFn, noteText){
+  return `<div class="card mb">
+    <label class="fl" style="margin-top:0" for="${id}">名前で検索</label>
+    <input type="text" id="${id}" value="${esc(value||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" oninput="${oninputFn}(this.value)">
+    ${noteText?`<p class="mini mt">${noteText}</p>`:""}
+    ${value?`<button class="btn sub mt" onclick="${oninputFn}('')">検索をクリア</button>`:""}
+  </div>`;
+}
+
 /* ---------------- スタート: 実在 ---------------- */
 let setup = {};
-function startRealFlow(){
+let pmNameQuery = ""; /* 首相候補の選択画面の名前検索（表示だけの絞り込み） */
+function pmSearchInput(v){ pmNameQuery = v; startRealFlow(true); refocusNameSearch("pmNameSearch"); }
+function startRealFlow(keepScroll){
   currentUndoUid = null;
   setup = {mode:"real"};
   const indexed = PM_CANDIDATES.map((c,i)=>({c,i}));
-  const groups = PARTIES.filter(p=>indexed.some(x=>x.c.party===p.id));
+  const searching = !!nameQueryNorm(pmNameQuery);
+  const membersOf = {};
+  indexed.forEach(x=>{ if(nameMatchesQuery(x.c.name, pmNameQuery)){ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); } });
+  const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
+  const totalMatch = indexed.filter(x=>nameMatchesQuery(x.c.name, pmNameQuery)).length;
   show(`
     <h2 class="section-title">誰として首相に就くか <small>実在の政治家 ${PM_CANDIDATES.length}人から選ぶ</small></h2>
     <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。</p>
+    ${nameSearchBoxHtml("pmNameSearch", pmNameQuery, "pmSearchInput", searching ? `「${esc(pmNameQuery)}」に一致する候補は、全${PM_CANDIDATES.length}人中 ${totalMatch}人です。` : "名前の一部を入力すると、政党をまたいで候補を絞り込めます。")}
     ${groups.map(p=>{
-      const members = indexed.filter(x=>x.c.party===p.id);
+      const members = membersOf[p.id];
       return `<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${members.length}人 ／ 衆院${p.hr}議席・参院${p.hc}議席</small></h3>
     <div class="pick-list">
     ${members.map(({c,i})=>{
@@ -3314,9 +3355,10 @@ function startRealFlow(){
     }).join("")}
     </div>`;
     }).join("")}
+    ${searching && totalMatch===0 ? `<p class="mini mb">「${esc(pmNameQuery)}」に一致する候補はいません。検索をクリアすると全員が表示されます。</p>` : ""}
     <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
     <p class="tiny mt">略歴は公表されている経歴をもとにしています。能力値は、経歴や公知のイメージを参考に設定したゲーム内のパラメータであり、実在の人物の評価を示すものではありません。</p>
-  `);
+  `, keepScroll ? {keepScroll:true} : undefined);
 }
 function chooseRealPM(i){
   pushUndo("realpick", "首相の選択", {});
@@ -4388,6 +4430,8 @@ function isEligibleChief(c){
 let cabinetDraft = {};
 let cabinetNotice = "";
 let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／選対委員長は "__chief"） */
+let cabinetNameQuery = ""; /* 組閣画面の名前検索（表示だけの絞り込み。セーブには含めない） */
+function cabinetSearchInput(v){ cabinetNameQuery = v; renderCabinetKeep(); refocusNameSearch("cabinetNameSearch"); }
 
 /* ---------------- おまかせ自動編成 ----------------
    組閣・内閣改造で「大臣を選ぶのが面倒」な人向けに、選び方（モード）を選んで
@@ -4489,6 +4533,7 @@ function cabinetStep(first){
   cabinetFirstFlag = first;
   cabinetDraft = {};
   cabinetExpanded = {};
+  cabinetNameQuery = "";
   cabinetNotice = "";
   cabinetAutoNote = "";
   const dropped = [];
@@ -4524,8 +4569,10 @@ function renderCabinet(first, keepScroll){
   const coalitionPosts = S.coalition ? suggestCoalitionPost(S.coalition.partyId) : null;
   const govNames = govPartyIds().map(id=>partyById(id)?partyById(id).name:id).join("・");
   const chiefOptions = ELECTION_CHIEFS.map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c));
+  const searching = !!nameQueryNorm(cabinetNameQuery);
   show(`
     <h2 class="section-title">${first?"組閣":"内閣改造"} <small>各ポストの担当者を選ぶ</small></h2>
+    ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", searching ? `「${esc(cabinetNameQuery)}」で絞り込み中 ― 各ポストと選挙対策委員長は、名前が一致する候補だけを表示しています（おすすめ表示の人数上限は解除中）。` : "各ポストの候補と選挙対策委員長を、名前の一部で絞り込めます。探している議員がおすすめ候補に出ていないときも、ここから直接見つけられます。")}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">おまかせ自動編成</h3>
       <p class="mini" style="margin-top:4px">大臣を選ぶのが面倒なときは、選び方を選んでボタンを押すだけで、全${POSTS.length}ポスト（官房長官を含む）と選挙対策委員長を自動で埋められます。候補は手動選択と同じく、与党（自党＋連立パートナー）の議員と民間人閣僚の別枠だけから、同じ人物が複数ポストに重ならないよう選ばれます。編成したあとも各ポストは個別に変更でき、ボタンを押し直せば再抽選・並べ直しができます。</p>
@@ -4564,7 +4611,7 @@ function renderCabinet(first, keepScroll){
         </div>
         <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "変更する") : `<span class="tag red">未定</span>`}</div>
         ${(()=>{
-          const elig = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)));
+          const elig = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)));
           const ownAll = elig.filter(m=>m.party===S.pmParty);
           /* 候補はセクション制（自党→連立パートナーごと→民間人）で並べる。
              初期表示はセクションごとに枠を持たせる（自党5人・連立は党ごと3人・
@@ -4573,16 +4620,17 @@ function renderCabinet(first, keepScroll){
              「候補を全員見る」で表示枠（自党最大10人・連立は党ごと最大6人・
              民間人全員）まで広げる。候補の母数や並び順は従来と変えていない。 */
           const sections = [];
-          sections.push({label:`自党（${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}）の候補`, total:ownAll.length, init:5, list:pickDisplayFrame(ownAll, 10), render:m=>ministerPickHtml(post,m,cur), empty:'<p class="mini">自党の候補が不足しています</p>'});
+          /* 名前検索中はおすすめ表示の枠（人数上限）を外し、一致した候補を全員出す */
+          if(!searching || ownAll.length) sections.push({label:`自党（${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}）の候補`, total:ownAll.length, init:searching?ownAll.length:5, list:searching?ownAll:pickDisplayFrame(ownAll, 10), render:m=>ministerPickHtml(post,m,cur), empty:'<p class="mini">自党の候補が不足しています</p>'});
           /* 連立枠はパートナーごとに分けて出す。ひとまとめだと実在議員のいる党に枠を
              埋められ、実在議員ゼロの新党メンバーが一切出てこないため */
           coalitionPartnerIds().forEach(pid=>{
             const all = elig.filter(m=>m.party===pid);
             if(!all.length) return;
-            sections.push({label:`連立枠 ― ${esc(partyById(pid)?partyById(pid).name:pid)}の候補`, total:all.length, init:3, list:pickDisplayFrame(all, 6), render:m=>ministerPickHtml(post,m,cur)});
+            sections.push({label:`連立枠 ― ${esc(partyById(pid)?partyById(pid).name:pid)}の候補`, total:all.length, init:searching?all.length:3, list:searching?all:pickDisplayFrame(all, 6), render:m=>ministerPickHtml(post,m,cur)});
           });
-          const civs = civilianCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)));
-          if(civs.length) sections.push({label:"民間人閣僚（別枠）― 議員ではない専門家", total:civs.length, init:2, list:civs, render:m=>
+          const civs = civilianCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)));
+          if(civs.length) sections.push({label:"民間人閣僚（別枠）― 議員ではない専門家", total:civs.length, init:searching?civs.length:2, list:civs, render:m=>
             `<button class="pick ${cur&&cur.name===m.name?"sel":""}" onclick="setPost('${post.id}','${esc(m.name)}')">
               <div class="avatar" style="background:#6b6250">${esc(m.name[0])}</div>
               <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag navy">民間人</span><span class="tag">架空</span></h4>
@@ -4596,14 +4644,15 @@ function renderCabinet(first, keepScroll){
           const initialShown = sections.reduce((s,x)=>s+Math.min(x.list.length, x.init||0),0);
           const expanded = !!cabinetExpanded[post.id];
           const sectionsHtml = sections.map(sec=>{
-            const shown = expanded ? sec.list : sec.list.slice(0, sec.init||0);
+            const shown = (expanded || searching) ? sec.list : sec.list.slice(0, sec.init||0);
             return `<div class="mini mt" style="font-weight:700">${sec.label}（全${sec.total}人中${shown.length}人を表示）</div>
             <div class="pick-list mt">${shown.map(sec.render).join("") || (sec.empty||"")}</div>`;
           }).join("");
-          const moreBtn = totalShown>initialShown ? (expanded
+          const moreBtn = (!searching && totalShown>initialShown) ? (expanded
             ? `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を絞る（おすすめ表示に戻す）</button>`
             : `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を全員見る（あと${totalShown-initialShown}人）</button>`) : "";
-          return sectionsHtml + moreBtn;
+          const noMatch = (searching && totalShown===0) ? `<p class="mini mt">「${esc(cabinetNameQuery)}」に一致する候補はいません。</p>` : "";
+          return sectionsHtml + noMatch + moreBtn;
         })()}
         <button class="btn sub big mt" onclick="openPoolPicker('${post.id}')">プール全体から選ぶ ― 与党議員全員が対象（新人の大抜擢も可）</button>
         </div>`;
@@ -4613,9 +4662,11 @@ function renderCabinet(first, keepScroll){
       <div class="mini">選挙戦の司令塔。能力が高いほど戦略が効き、接戦区を拾いやすくなる。党役員のため、候補は${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}の議員だけです。</div>
       <div class="mt">${cabinetDraft.chief? personCard(cabinetDraft.chief, "clearChief()", "変更する") : `<span class="tag red">未定</span>`}</div>
       ${(()=>{
-        /* 選対委員長の候補も、大臣ポストと同じく初期表示は上位5人まで */
+        /* 選対委員長の候補も、大臣ポストと同じく初期表示は上位5人まで。
+           名前検索中は一致した候補を全員出す */
+        const chiefList = searching ? chiefOptions.filter(x=>nameMatchesQuery(x.c.name, cabinetNameQuery)) : chiefOptions;
         const expanded = !!cabinetExpanded.__chief;
-        const shown = expanded ? chiefOptions : chiefOptions.slice(0,5);
+        const shown = (expanded || searching) ? chiefList : chiefList.slice(0,5);
         return `<div class="pick-list mt">
       ${shown.map(({c,i})=>`<button class="pick ${cabinetDraft.chief&&cabinetDraft.chief.name===c.name?"sel":""}" onclick="setChief(${i})">
         <div class="avatar" style="background:${partyById(c.party)?partyById(c.party).color:"#555"}">${esc(c.name.replace("架空：","")[0])}</div>
@@ -4623,7 +4674,7 @@ function renderCabinet(first, keepScroll){
         <div class="desc">${esc(profileLine(c))}</div>
         ${scandalHtml(c)}
         <div class="stat-chips"><span class="chip">選挙のうまさ <b>${c.skill}</b></span>${scandalChip(c)}${bioChips(c)}${profileChips(c)}</div></div></button>`).join("")}
-      </div>` + (chiefOptions.length>5 ? (expanded
+      </div>` + (searching && !chiefList.length ? `<p class="mini mt">「${esc(cabinetNameQuery)}」に一致する候補はいません。</p>` : "") + (!searching && chiefOptions.length>5 ? (expanded
         ? `<button class="btn sub big mt" onclick="toggleCabinetList('__chief')">候補を絞る（上位5人だけ表示）</button>`
         : `<button class="btn sub big mt" onclick="toggleCabinetList('__chief')">候補を全員見る（全${chiefOptions.length}人中 あと${chiefOptions.length-5}人）</button>`) : "");
       })()}
@@ -4639,12 +4690,13 @@ function renderCabinet(first, keepScroll){
    当選したばかりの新人（当選1回以下）をあえて抜擢する起用もここから行える。
    適格ルールは組閣画面と同じ：与党議員のみ／首相本人は不可／更迭対象者は不可／
    他ポストで起用済みの人物は不可（兼任防止） */
-let poolPick = {postId:null, party:"all", spec:"all", sort:"fit", freshOnly:false};
+let poolPick = {postId:null, party:"all", spec:"all", sort:"fit", freshOnly:false, name:""};
 function openPoolPicker(postId){
-  poolPick = {postId: postId, party:"all", spec:"all", sort:"fit", freshOnly:false};
+  poolPick = {postId: postId, party:"all", spec:"all", sort:"fit", freshOnly:false, name:""};
   renderPoolPicker();
 }
 function poolPickSet(key, val){ poolPick[key] = val; renderPoolPicker(true); }
+function poolPickNameInput(v){ poolPick.name = v; renderPoolPicker(true); refocusNameSearch("poolPickNameSearch"); }
 function poolPickToggleFresh(){ poolPick.freshOnly = !poolPick.freshOnly; renderPoolPicker(true); }
 function newcomerTag(m){
   const t = termsOf(m);
@@ -4659,6 +4711,7 @@ function renderPoolPicker(keepScroll){
   const usedElsewhere = new Set(Object.keys(cabinetDraft).filter(k=>k!==post.id && k!=="chief").map(k=>cabinetDraft[k]).filter(Boolean).map(m=>m.name));
   let list = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name));
   const totalAll = list.length;
+  if(poolPick.name) list = list.filter(m=>nameMatchesQuery(m.name, poolPick.name));
   if(poolPick.party !== "all") list = list.filter(m=>m.party===poolPick.party);
   if(poolPick.spec !== "all") list = list.filter(m=>hasSpec(m, poolPick.spec));
   if(poolPick.freshOnly) list = list.filter(m=>termsOf(m) <= 1);
@@ -4677,7 +4730,9 @@ function renderPoolPicker(keepScroll){
       <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "外す") : `<span class="tag red">未定</span>`}</div>
     </div>
     <div class="card mb">
-      <label class="fl" style="margin-top:0">政党で絞り込む</label>
+      <label class="fl" style="margin-top:0" for="poolPickNameSearch">名前で検索</label>
+      <input type="text" id="poolPickNameSearch" value="${esc(poolPick.name||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" oninput="poolPickNameInput(this.value)">
+      <label class="fl">政党で絞り込む</label>
       <select onchange="poolPickSet('party', this.value)">
         <option value="all" ${poolPick.party==="all"?"selected":""}>与党すべて</option>
         ${govPartyIds().map(pid=>`<option value="${pid}" ${poolPick.party===pid?"selected":""}>${esc(partyById(pid)?partyById(pid).name:pid)}${pid===S.pmParty?"（自党）":"（連立）"}</option>`).join("")}
