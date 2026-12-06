@@ -3301,61 +3301,94 @@ function nameMatchesQuery(name, q){
   if(!nq) return true;
   return nameQueryNorm(name).indexOf(nq) >= 0;
 }
-/* 入力のたびに画面を再描画しても、検索欄にフォーカスとキャレットを戻して打ち続けられるようにする */
-function refocusNameSearch(id){
-  const el = document.getElementById(id);
+/* 名前検索の反映は「結果リスト部分だけ」を書き換え、検索欄の要素自体は画面に
+   常駐させる。以前は入力のたびに画面全体を再描画して検索欄を作り直していたため、
+   (1) 変換中にDOMが差し替わって漢字変換がキャンセルされ、(2) 変換確定
+   （compositionend）の直後に届く input イベントを、差し替えで失われた古い要素が
+   受けて取りこぼし、クエリが変換前のかな（例：「たかいち」）のまま残って
+   漢字名に一致せず0件になる、という不具合があった。検索欄を差し替えなければ
+   確定後の input イベントも同じ要素で確実に受け取れる。
+   反映に使う文字列は、イベントのデータや変換途中の値ではなく、常に「その時点で
+   入力欄に入っている実際の値」を読み直す。変換を伴わない入力（英数字・確定済み
+   かな等）は input イベントで即座に反映する */
+function nameSearchApply(el, oninputFn){
   if(!el) return;
-  el.focus();
-  const n = el.value.length;
-  try{ el.setSelectionRange(n, n); }catch(e){}
+  window[oninputFn](el.value); /* 入力欄の実際の現在の値で絞り込みを反映 */
 }
-/* IME（日本語入力）の変換中は再描画しないためのガード。
-   inputイベントのたびに画面を再描画すると、変換中（composition中）に検索欄の
-   DOMが差し替わって漢字変換がキャンセルされてしまう。そのため変換中は
-   絞り込みを一切行わず、変換が確定した compositionend のタイミングでのみ
-   再描画して絞り込みを反映する。変換を伴わない入力（英数字・確定済みかな等）は
-   従来どおり input イベントで即座に反映する */
 function nameSearchInput(el, ev, oninputFn){
-  if(el.dataset.imeComposing === "1" || (ev && ev.isComposing)) return; /* 変換中は再描画しない */
-  window[oninputFn](el.value);
+  if(ev && ev.isComposing) return; /* 変換中の input は反映しない */
+  /* 変換を伴わない input が届いた時点で変換は終わっている（compositionend が
+     来ない・属性ハンドラが効かない環境でも、確定後の input で必ず反映される） */
+  if(ev && ev.isComposing === false) el.dataset.imeComposing = "0";
+  if(el.dataset.imeComposing === "1") return; /* isComposing を持たない環境向けの保険 */
+  nameSearchApply(el, oninputFn);
 }
 function nameSearchCompositionStart(el){ el.dataset.imeComposing = "1"; }
 function nameSearchCompositionEnd(el, oninputFn){
   el.dataset.imeComposing = "0";
-  window[oninputFn](el.value); /* 確定した文字列で絞り込みを反映 */
+  /* Android Chrome では compositionend の時点では入力欄の値がまだ変換前の
+     かな文字列のことがあり、確定文字列はその直後の input イベントで届く。
+     ここでは compositionend 時点の値に頼らず、次のフレームと短時間後の複数回、
+     入力欄の実際の現在の値を読み直して反映する。確定後に届く input イベントでも
+     同じ実値で反映されるので、どちらの順序で届いても最終結果は一致する。
+     変換キャンセル時も、入力欄に残った実際の値で反映されるので壊れない。
+     なお再読の時点で次の変換が始まっていたら、その変換は妨げないよう反映しない */
+  const reapply = ()=>{ if(document.body && document.body.contains(el) && el.dataset.imeComposing !== "1") nameSearchApply(el, oninputFn); };
+  if(window.requestAnimationFrame) requestAnimationFrame(reapply);
+  setTimeout(reapply, 80);
+  setTimeout(reapply, 300);
 }
-/* 名前検索欄に付けるイベント属性一式（oninputFn は「入力文字列を受けて再描画する関数名」） */
-function nameSearchAttrs(oninputFn){
-  return `oninput="nameSearchInput(this,event,'${oninputFn}')" oncompositionstart="nameSearchCompositionStart(this)" oncompositionend="nameSearchCompositionEnd(this,'${oninputFn}')"`;
+/* 「検索をクリア」ボタン：入力欄の値そのものも空にしてから反映する */
+function nameSearchClear(id, oninputFn){
+  const el = document.getElementById(id);
+  if(el) el.value = "";
+  window[oninputFn]("");
 }
-/* 名前検索欄の共通HTML。oninputFn は「入力文字列を受けて再描画する関数名」 */
-function nameSearchBoxHtml(id, value, oninputFn, noteText){
+/* クリアボタンの表示／非表示を現在のクエリに合わせる（部分更新用） */
+function syncNameSearchClearBtn(inputId, query){
+  const b = document.getElementById(inputId + "Clear");
+  if(b) b.style.display = query ? "" : "none";
+}
+/* 名前検索欄へのイベント登録。oncompositionstart 等の属性ハンドラは環境によって
+   そもそも用意されていない（プロパティ自体が存在しない）ことがあるため、属性では
+   なく addEventListener で登録する。各画面の描画直後に、その画面の検索欄へ呼ぶ */
+function bindNameSearch(inputId, oninputFn){
+  const el = document.getElementById(inputId);
+  if(!el || el.dataset.bound === "1") return;
+  el.dataset.bound = "1";
+  el.addEventListener("input", ev=>nameSearchInput(el, ev, oninputFn));
+  el.addEventListener("compositionstart", ()=>nameSearchCompositionStart(el));
+  el.addEventListener("compositionend", ()=>nameSearchCompositionEnd(el, oninputFn));
+}
+/* 名前検索欄の共通HTML。noteId を渡すと、件数メモの <p> に id が付き、部分更新で
+   文面だけ差し替えられる（入力欄自体は差し替えない） */
+function nameSearchBoxHtml(id, value, oninputFn, noteText, noteId){
   return `<div class="card mb">
     <label class="fl" style="margin-top:0" for="${id}">名前で検索</label>
-    <input type="text" id="${id}" value="${esc(value||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" ${nameSearchAttrs(oninputFn)}>
-    ${noteText?`<p class="mini mt">${noteText}</p>`:""}
-    ${value?`<button class="btn sub mt" onclick="${oninputFn}('')">検索をクリア</button>`:""}
+    <input type="text" id="${id}" value="${esc(value||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off">
+    ${noteText?`<p class="mini mt"${noteId?` id="${noteId}"`:""}>${noteText}</p>`:""}
+    <button class="btn sub mt" id="${id}Clear" style="display:${value?"":"none"}" onclick="nameSearchClear('${id}','${oninputFn}')">検索をクリア</button>
   </div>`;
 }
 
 /* ---------------- スタート: 実在 ---------------- */
 let setup = {};
 let pmNameQuery = ""; /* 首相候補の選択画面の名前検索（表示だけの絞り込み） */
-function pmSearchInput(v){ pmNameQuery = v; startRealFlow(true); refocusNameSearch("pmNameSearch"); }
-function startRealFlow(keepScroll){
-  currentUndoUid = null;
-  setup = {mode:"real"};
+/* 検索欄の下に出る件数メモの文面 */
+function pmSearchNoteText(){
+  if(!nameQueryNorm(pmNameQuery)) return "名前の一部を入力すると、政党をまたいで候補を絞り込めます。";
+  const totalMatch = PM_CANDIDATES.filter(c=>nameMatchesQuery(c.name, pmNameQuery)).length;
+  return `「${esc(pmNameQuery)}」に一致する候補は、全${PM_CANDIDATES.length}人中 ${totalMatch}人です。`;
+}
+/* 政党グループごとの候補リスト部分のHTML（検索の部分更新でも使い回す） */
+function pmResultsHtml(){
   const indexed = PM_CANDIDATES.map((c,i)=>({c,i}));
   const searching = !!nameQueryNorm(pmNameQuery);
   const membersOf = {};
   indexed.forEach(x=>{ if(nameMatchesQuery(x.c.name, pmNameQuery)){ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); } });
   const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
   const totalMatch = indexed.filter(x=>nameMatchesQuery(x.c.name, pmNameQuery)).length;
-  show(`
-    <h2 class="section-title">誰として首相に就くか <small>実在の政治家 ${PM_CANDIDATES.length}人から選ぶ</small></h2>
-    <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。</p>
-    ${nameSearchBoxHtml("pmNameSearch", pmNameQuery, "pmSearchInput", searching ? `「${esc(pmNameQuery)}」に一致する候補は、全${PM_CANDIDATES.length}人中 ${totalMatch}人です。` : "名前の一部を入力すると、政党をまたいで候補を絞り込めます。")}
-    ${groups.map(p=>{
+  return groups.map(p=>{
       const members = membersOf[p.id];
       return `<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${members.length}人 ／ 衆院${p.hr}議席・参院${p.hc}議席</small></h3>
     <div class="pick-list">
@@ -3373,11 +3406,32 @@ function startRealFlow(keepScroll){
         </div></div></button>`;
     }).join("")}
     </div>`;
-    }).join("")}
-    ${searching && totalMatch===0 ? `<p class="mini mb">「${esc(pmNameQuery)}」に一致する候補はいません。検索をクリアすると全員が表示されます。</p>` : ""}
+    }).join("")
+    + (searching && totalMatch===0 ? `<p class="mini mb">「${esc(pmNameQuery)}」に一致する候補はいません。検索をクリアすると全員が表示されます。</p>` : "");
+}
+/* 名前検索の反映：結果リストと件数メモだけを書き換え、検索欄は差し替えない
+   （入力欄が常駐するので、値・フォーカス・IMEの確定後イベントが保持される） */
+function pmSearchInput(v){
+  pmNameQuery = v;
+  const box = document.getElementById("pmResults");
+  if(!box){ startRealFlow(true); return; } /* この画面を表示していない場合は従来どおり全体を描く */
+  box.innerHTML = pmResultsHtml();
+  const note = document.getElementById("pmSearchNote");
+  if(note) note.innerHTML = pmSearchNoteText();
+  syncNameSearchClearBtn("pmNameSearch", pmNameQuery);
+}
+function startRealFlow(keepScroll){
+  currentUndoUid = null;
+  setup = {mode:"real"};
+  show(`
+    <h2 class="section-title">誰として首相に就くか <small>実在の政治家 ${PM_CANDIDATES.length}人から選ぶ</small></h2>
+    <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。</p>
+    ${nameSearchBoxHtml("pmNameSearch", pmNameQuery, "pmSearchInput", pmSearchNoteText(), "pmSearchNote")}
+    <div id="pmResults">${pmResultsHtml()}</div>
     <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
     <p class="tiny mt">略歴は公表されている経歴をもとにしています。能力値は、経歴や公知のイメージを参考に設定したゲーム内のパラメータであり、実在の人物の評価を示すものではありません。</p>
   `, keepScroll ? {keepScroll:true} : undefined);
+  bindNameSearch("pmNameSearch", "pmSearchInput");
 }
 function chooseRealPM(i){
   pushUndo("realpick", "首相の選択", {});
@@ -4450,7 +4504,21 @@ let cabinetDraft = {};
 let cabinetNotice = "";
 let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／選対委員長は "__chief"） */
 let cabinetNameQuery = ""; /* 組閣画面の名前検索（表示だけの絞り込み。セーブには含めない） */
-function cabinetSearchInput(v){ cabinetNameQuery = v; renderCabinetKeep(); refocusNameSearch("cabinetNameSearch"); }
+/* 検索欄の下に出るメモの文面 */
+function cabinetSearchNoteText(){
+  return nameQueryNorm(cabinetNameQuery) ? `「${esc(cabinetNameQuery)}」で絞り込み中 ― 各ポストと選挙対策委員長は、名前が一致する候補だけを表示しています（おすすめ表示の人数上限は解除中）。` : "各ポストの候補と選挙対策委員長を、名前の一部で絞り込めます。探している議員がおすすめ候補に出ていないときも、ここから直接見つけられます。";
+}
+/* 名前検索の反映：ポスト別候補リスト部分とメモだけを書き換え、検索欄は差し替えない
+   （入力欄が常駐するので、値・フォーカス・IMEの確定後イベントが保持される） */
+function cabinetSearchInput(v){
+  cabinetNameQuery = v;
+  const box = document.getElementById("cabinetPickArea");
+  if(!box){ renderCabinetKeep(); return; } /* この画面を表示していない場合は従来どおり全体を描く */
+  box.innerHTML = cabinetPickAreaHtml();
+  const note = document.getElementById("cabinetSearchNote");
+  if(note) note.innerHTML = cabinetSearchNoteText();
+  syncNameSearchClearBtn("cabinetNameSearch", cabinetNameQuery);
+}
 
 /* ---------------- おまかせ自動編成 ----------------
    組閣・内閣改造で「大臣を選ぶのが面倒」な人向けに、選び方（モード）を選んで
@@ -4583,43 +4651,13 @@ function cabinetStep(first){
   const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice});
   markUndoHere(_cu);
 }
-function renderCabinet(first, keepScroll){
+/* 各ポストの候補リストと選挙対策委員長の部分HTML。名前検索の部分更新でも使い回す。
+   usedNames・chiefOptions・searching はここで求める（候補の母集団・並び順・適格ルールは従来どおり） */
+function cabinetPickAreaHtml(){
   const usedNames = Object.values(cabinetDraft).filter(Boolean).map(m=>m.name);
-  const coalitionPosts = S.coalition ? suggestCoalitionPost(S.coalition.partyId) : null;
-  const govNames = govPartyIds().map(id=>partyById(id)?partyById(id).name:id).join("・");
   const chiefOptions = ELECTION_CHIEFS.map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c));
   const searching = !!nameQueryNorm(cabinetNameQuery);
-  show(`
-    <h2 class="section-title">${first?"組閣":"内閣改造"} <small>各ポストの担当者を選ぶ</small></h2>
-    ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", searching ? `「${esc(cabinetNameQuery)}」で絞り込み中 ― 各ポストと選挙対策委員長は、名前が一致する候補だけを表示しています（おすすめ表示の人数上限は解除中）。` : "各ポストの候補と選挙対策委員長を、名前の一部で絞り込めます。探している議員がおすすめ候補に出ていないときも、ここから直接見つけられます。")}
-    <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
-      <h3 style="font-size:17px">おまかせ自動編成</h3>
-      <p class="mini" style="margin-top:4px">大臣を選ぶのが面倒なときは、選び方を選んでボタンを押すだけで、全${POSTS.length}ポスト（官房長官を含む）と選挙対策委員長を自動で埋められます。候補は手動選択と同じく、与党（自党＋連立パートナー）の議員と民間人閣僚の別枠だけから、同じ人物が複数ポストに重ならないよう選ばれます。編成したあとも各ポストは個別に変更でき、ボタンを押し直せば再抽選・並べ直しができます。</p>
-      <label class="fl" for="cabinetAutoModeSel">選び方</label>
-      <select id="cabinetAutoModeSel" onchange="setCabinetAutoMode(this.value)">
-        ${CABINET_AUTO_MODES.map(mo=>`<option value="${mo.id}" ${cabinetAutoMode===mo.id?"selected":""}>${esc(mo.name)} ― ${esc(mo.desc)}</option>`).join("")}
-      </select>
-      <button class="btn big mt" onclick="autoFillCabinet()">おまかせで全ポストを埋める（${esc(cabinetAutoModeDef().name)}）</button>
-      ${cabinetAutoNote?`<div class="mini mt" style="font-weight:700;color:var(--green)">${esc(cabinetAutoNote)}</div>`:""}
-    </div>
-    ${S.pendingDismissal?`<div class="card mb" style="border-color:var(--red);border-width:1.5px">
-      <b style="color:var(--red)">更迭に伴う後任人事：</b>${esc(S.pendingDismissal.postName)}の<b>${esc(S.pendingDismissal.name)}氏</b>は${esc(S.pendingDismissal.reason)}のため更迭されました。
-      <b>${esc(S.pendingDismissal.postName)}の後任を選んでください（このポストは交代必須です）。</b>他のポストは任意で変更できます。</div>`:""}
-    <div class="card mb"><b>閣僚候補は与党の議員だけです：</b>
-      現在の与党は <b>${esc(govNames)}</b>。大臣候補にはこの与党の議員だけが並び、連立を組んでいない野党の議員は候補に出ません。
-      各ポストでは<b>自党の候補を最大10人</b>、連立パートナーの候補は<b>党ごとに最大6人</b>まで表示します（見出しに「全○人中○人」と出ます）。初期表示は、自党が<b>おすすめ上位5人</b>、連立パートナーは<b>党ごとにおすすめ上位3人</b>、民間人は<b>上位2人</b>までで、<b>連立パートナーの候補も最初から並びます</b>。「候補を全員見る」を押すと残りの候補も広げられます（選定済みの大臣は常にカード上部に表示されます）。
-      候補は<b>実在の議員を優先</b>して表示し、素の架空の議員は表示される実在議員の人数を超えない範囲でだけ補充されます。ただし<b>選挙で当選させた擁立候補・途中で加入した新人・新党のメンバーは、実在議員に埋もれないよう優先して表示</b>されます（カードの「選挙で当選・プール入り」「途中加入」「新党メンバー」のタグが目印です）。各ポストでは専門が一致する順、その中では大臣経験などの<b>実績がある順</b>に並びます（カードの「実績豊富」「実績あり」が目印です）。
-      候補の全員は<b>大臣候補プール</b>でいつでも確認できます。さらに各ポストの<b>「プール全体から選ぶ」</b>からは、おすすめ候補に絞らず<b>与党議員の全員</b>を対象に選べます。当選したばかりの<b>新人をあえて大臣に大抜擢</b>するような起用もここからできます（専門外の起用は適性表示で分かります。新人は刷新感で若年層に響く一方、答弁や経験の面では未知数です）。
-      <div class="mt"><button class="btn sub" onclick="renderPool('cabinet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button></div>
-      議員ではない専門家は、各ポストの「民間人閣僚（別枠）」からのみ選べます。選挙対策委員長は党役員のため、<b>${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}</b>の議員だけが候補です。
-      ゲーム内で失言・週刊誌報道・更迭などを起こした議員には、カードに<b>「過去の不祥事」</b>として履歴が表示されます。
-      なお<b>官房長官</b>は省庁の専門分野ではなく<b>答弁力と人気</b>が適性で、カードには「官房適性」として段階表示されます（「官房・調整」が専門の候補もいます）。
-      各候補の<b>「専門ポスト」</b>は、その人が専門とする大臣ポストです。主専門・副専門に加えて、<b>略歴に大臣・副大臣・大臣政務官としての就任歴が明記されている分野も専門に含みます</b>（たとえば略歴が「元外務副大臣」の人は、外務大臣ポストでも専門外にはなりません）。どれか1つでもポストと一致すれば「専門分野が一致」として扱われます。</div>
-    ${S.rosterLog && S.rosterLog.length?`<div class="card mb"><b>顔ぶれの入れ替わり：</b>${esc(S.rosterLog[S.rosterLog.length-1])}<div class="tiny mt">選挙や年数を重ねると新人議員が候補に加わり、高齢・多選の議員が引退していく。在任を重ねた議員は経験を積んで実務能力が少しずつ上がる。</div></div>`:""}
-    ${cabinetNotice?`<div class="card mb" style="border-color:var(--red)"><b>人事の変更：</b>${esc(cabinetNotice)}</div>`:""}
-    ${S.coalition?`<div class="card mb" style="border-color:var(--gold)"><b>連立パートナーへの配慮：</b>
-      ${coalitionPartnerIds().map(pid=>{ const sp = suggestCoalitionPost(pid); const term = S.coalitionTerms[pid]; return `${esc(partyById(pid).name)}からは閣僚ポストの配分が期待されている${term&&term.postDemand?`（参加時の約束：${term.postDemand}つ以上）`:""}。${sp?`同党の候補を起用すると関係が安定する（例：${esc(sp)}）。`:""}`; }).join("<br>")}
-      連立相手の党から閣僚を入れない場合、その党との関係が少しずつ冷えていく。</div>`:""}
+  return `
     ${POSTS.map(post=>{
       const cur = cabinetDraft[post.id];
       const isReq = !!(S.pendingDismissal && S.pendingDismissal.postId===post.id);
@@ -4698,10 +4736,49 @@ function renderCabinet(first, keepScroll){
         : `<button class="btn sub big mt" onclick="toggleCabinetList('__chief')">候補を全員見る（全${chiefOptions.length}人中 あと${chiefOptions.length-5}人）</button>`) : "");
       })()}
     </div>
+  `;
+}
+
+function renderCabinet(first, keepScroll){
+  const coalitionPosts = S.coalition ? suggestCoalitionPost(S.coalition.partyId) : null;
+  const govNames = govPartyIds().map(id=>partyById(id)?partyById(id).name:id).join("・");
+  show(`
+    <h2 class="section-title">${first?"組閣":"内閣改造"} <small>各ポストの担当者を選ぶ</small></h2>
+    ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", cabinetSearchNoteText(), "cabinetSearchNote")}
+    <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
+      <h3 style="font-size:17px">おまかせ自動編成</h3>
+      <p class="mini" style="margin-top:4px">大臣を選ぶのが面倒なときは、選び方を選んでボタンを押すだけで、全${POSTS.length}ポスト（官房長官を含む）と選挙対策委員長を自動で埋められます。候補は手動選択と同じく、与党（自党＋連立パートナー）の議員と民間人閣僚の別枠だけから、同じ人物が複数ポストに重ならないよう選ばれます。編成したあとも各ポストは個別に変更でき、ボタンを押し直せば再抽選・並べ直しができます。</p>
+      <label class="fl" for="cabinetAutoModeSel">選び方</label>
+      <select id="cabinetAutoModeSel" onchange="setCabinetAutoMode(this.value)">
+        ${CABINET_AUTO_MODES.map(mo=>`<option value="${mo.id}" ${cabinetAutoMode===mo.id?"selected":""}>${esc(mo.name)} ― ${esc(mo.desc)}</option>`).join("")}
+      </select>
+      <button class="btn big mt" onclick="autoFillCabinet()">おまかせで全ポストを埋める（${esc(cabinetAutoModeDef().name)}）</button>
+      ${cabinetAutoNote?`<div class="mini mt" style="font-weight:700;color:var(--green)">${esc(cabinetAutoNote)}</div>`:""}
+    </div>
+    ${S.pendingDismissal?`<div class="card mb" style="border-color:var(--red);border-width:1.5px">
+      <b style="color:var(--red)">更迭に伴う後任人事：</b>${esc(S.pendingDismissal.postName)}の<b>${esc(S.pendingDismissal.name)}氏</b>は${esc(S.pendingDismissal.reason)}のため更迭されました。
+      <b>${esc(S.pendingDismissal.postName)}の後任を選んでください（このポストは交代必須です）。</b>他のポストは任意で変更できます。</div>`:""}
+    <div class="card mb"><b>閣僚候補は与党の議員だけです：</b>
+      現在の与党は <b>${esc(govNames)}</b>。大臣候補にはこの与党の議員だけが並び、連立を組んでいない野党の議員は候補に出ません。
+      各ポストでは<b>自党の候補を最大10人</b>、連立パートナーの候補は<b>党ごとに最大6人</b>まで表示します（見出しに「全○人中○人」と出ます）。初期表示は、自党が<b>おすすめ上位5人</b>、連立パートナーは<b>党ごとにおすすめ上位3人</b>、民間人は<b>上位2人</b>までで、<b>連立パートナーの候補も最初から並びます</b>。「候補を全員見る」を押すと残りの候補も広げられます（選定済みの大臣は常にカード上部に表示されます）。
+      候補は<b>実在の議員を優先</b>して表示し、素の架空の議員は表示される実在議員の人数を超えない範囲でだけ補充されます。ただし<b>選挙で当選させた擁立候補・途中で加入した新人・新党のメンバーは、実在議員に埋もれないよう優先して表示</b>されます（カードの「選挙で当選・プール入り」「途中加入」「新党メンバー」のタグが目印です）。各ポストでは専門が一致する順、その中では大臣経験などの<b>実績がある順</b>に並びます（カードの「実績豊富」「実績あり」が目印です）。
+      候補の全員は<b>大臣候補プール</b>でいつでも確認できます。さらに各ポストの<b>「プール全体から選ぶ」</b>からは、おすすめ候補に絞らず<b>与党議員の全員</b>を対象に選べます。当選したばかりの<b>新人をあえて大臣に大抜擢</b>するような起用もここからできます（専門外の起用は適性表示で分かります。新人は刷新感で若年層に響く一方、答弁や経験の面では未知数です）。
+      <div class="mt"><button class="btn sub" onclick="renderPool('cabinet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button></div>
+      議員ではない専門家は、各ポストの「民間人閣僚（別枠）」からのみ選べます。選挙対策委員長は党役員のため、<b>${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}</b>の議員だけが候補です。
+      ゲーム内で失言・週刊誌報道・更迭などを起こした議員には、カードに<b>「過去の不祥事」</b>として履歴が表示されます。
+      なお<b>官房長官</b>は省庁の専門分野ではなく<b>答弁力と人気</b>が適性で、カードには「官房適性」として段階表示されます（「官房・調整」が専門の候補もいます）。
+      各候補の<b>「専門ポスト」</b>は、その人が専門とする大臣ポストです。主専門・副専門に加えて、<b>略歴に大臣・副大臣・大臣政務官としての就任歴が明記されている分野も専門に含みます</b>（たとえば略歴が「元外務副大臣」の人は、外務大臣ポストでも専門外にはなりません）。どれか1つでもポストと一致すれば「専門分野が一致」として扱われます。</div>
+    ${S.rosterLog && S.rosterLog.length?`<div class="card mb"><b>顔ぶれの入れ替わり：</b>${esc(S.rosterLog[S.rosterLog.length-1])}<div class="tiny mt">選挙や年数を重ねると新人議員が候補に加わり、高齢・多選の議員が引退していく。在任を重ねた議員は経験を積んで実務能力が少しずつ上がる。</div></div>`:""}
+    ${cabinetNotice?`<div class="card mb" style="border-color:var(--red)"><b>人事の変更：</b>${esc(cabinetNotice)}</div>`:""}
+    ${S.coalition?`<div class="card mb" style="border-color:var(--gold)"><b>連立パートナーへの配慮：</b>
+      ${coalitionPartnerIds().map(pid=>{ const sp = suggestCoalitionPost(pid); const term = S.coalitionTerms[pid]; return `${esc(partyById(pid).name)}からは閣僚ポストの配分が期待されている${term&&term.postDemand?`（参加時の約束：${term.postDemand}つ以上）`:""}。${sp?`同党の候補を起用すると関係が安定する（例：${esc(sp)}）。`:""}`; }).join("<br>")}
+      連立相手の党から閣僚を入れない場合、その党との関係が少しずつ冷えていく。</div>`:""}
+    <div id="cabinetPickArea">${cabinetPickAreaHtml()}</div>
     <button class="btn big" onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
     ${first || S.pendingDismissal ? "" : `<button class="btn ghost big mt" onclick="renderMain()">やめる</button>`}
   `, keepScroll ? {keepScroll:true} : undefined);
   setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice});
+  bindNameSearch("cabinetNameSearch", "cabinetSearchInput");
 }
 /* ---------------- プール全体から選ぶ（ポスト別） ----------------
    おすすめ候補（専門一致・実績順）の抜粋だけでなく、大臣候補プール全体＝適格な
@@ -4715,7 +4792,16 @@ function openPoolPicker(postId){
   renderPoolPicker();
 }
 function poolPickSet(key, val){ poolPick[key] = val; renderPoolPicker(true); }
-function poolPickNameInput(v){ poolPick.name = v; renderPoolPicker(true); refocusNameSearch("poolPickNameSearch"); }
+/* 名前検索の反映：候補リストと件数表示だけを書き換え、検索欄は差し替えない
+   （入力欄が常駐するので、値・フォーカス・IMEの確定後イベントが保持される） */
+function poolPickNameInput(v){
+  poolPick.name = v;
+  const box = document.getElementById("poolPickResults");
+  if(!box){ renderPoolPicker(true); return; } /* この画面を表示していない場合は従来どおり全体を描く */
+  box.innerHTML = poolPickListHtml();
+  const cnt = document.getElementById("poolPickCount");
+  if(cnt){ const f = poolPickFiltered(); cnt.textContent = `適格な与党議員 全${f.totalAll}人中 ${f.list.length}人を表示`; }
+}
 function poolPickToggleFresh(){ poolPick.freshOnly = !poolPick.freshOnly; renderPoolPicker(true); }
 function newcomerTag(m){
   const t = termsOf(m);
@@ -4723,34 +4809,60 @@ function newcomerTag(m){
   if(t === 1) return '<span class="tag navy">新人・当選1回</span>';
   return "";
 }
-function renderPoolPicker(keepScroll){
+/* プール画面の絞り込み・並び替え（名前検索の部分更新でも使い回す。
+   適格ルール・候補の母集団・並び順は従来どおりで、ここでは一切変えない） */
+function poolPickFiltered(){
   const post = POSTS.find(p=>p.id===poolPick.postId);
-  if(!post){ renderCabinetKeep(); return; }
-  const cur = cabinetDraft[post.id];
-  const usedElsewhere = new Set(Object.keys(cabinetDraft).filter(k=>k!==post.id && k!=="chief").map(k=>cabinetDraft[k]).filter(Boolean).map(m=>m.name));
   let list = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name));
   const totalAll = list.length;
   if(poolPick.name) list = list.filter(m=>nameMatchesQuery(m.name, poolPick.name));
   if(poolPick.party !== "all") list = list.filter(m=>m.party===poolPick.party);
   if(poolPick.spec !== "all") list = list.filter(m=>hasSpec(m, poolPick.spec));
   if(poolPick.freshOnly) list = list.filter(m=>termsOf(m) <= 1);
-  const byName = {}; list.forEach(m=>{ byName[m.name] = m; });
   if(poolPick.sort === "ped") list.sort((a,b)=> ((b.ped||0)-(a.ped||0)) || (effSkill(b)-effSkill(a)));
   else if(poolPick.sort === "skill") list.sort((a,b)=> effSkill(b)-effSkill(a));
   else if(poolPick.sort === "pop") list.sort((a,b)=> b.pop-a.pop);
   else if(poolPick.sort === "young") list.sort((a,b)=> (termsOf(a)-termsOf(b)) || ((ageOf(a)||99)-(ageOf(b)||99)));
   else if(poolPick.sort === "vet") list.sort((a,b)=> termsOf(b)-termsOf(a));
   else if(poolPick.sort === "safe") list.sort((a,b)=> effRisk(a)-effRisk(b));
+  return {post: post, list: list, totalAll: totalAll};
+}
+/* 候補カード一覧の部分HTML（名前検索の部分更新でも使い回す） */
+function poolPickListHtml(){
+  const f = poolPickFiltered();
+  const post = f.post, list = f.list;
+  const cur = cabinetDraft[post.id];
+  const usedElsewhere = new Set(Object.keys(cabinetDraft).filter(k=>k!==post.id && k!=="chief").map(k=>cabinetDraft[k]).filter(Boolean).map(m=>m.name));
+  return list.map(m=>{
+      const taken = usedElsewhere.has(m.name);
+      return `<button class="pick ${cur&&cur.name===m.name?"sel":""}" ${taken?"disabled":""} onclick="pickFromPool('${esc(m.name)}')">
+        <div class="avatar" style="background:${partyById(m.party)?partyById(m.party).color:"#666"}">${esc(m.name[0])}</div>
+        <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${newcomerTag(m)}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新顔</span>':""}${poolJoinTag(m)}${taken?'<span class="tag red">他のポストで起用済み</span>':""}</h4>
+        <div class="desc">${fitLabel(post,m)}／${esc(specPostsLabel(m))}${m.note?"／"+esc(m.note):""}</div>
+        <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
+        ${scandalHtml(m)}
+        <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span><span class="chip ${effRisk(m)>=30?"warn":""}">リスク <b>${effRisk(m)}</b></span>${scandalChip(m)}${bioChips(m)}${profileChips(m)}</div>
+        </div></button>`;
+    }).join("") || '<p class="mini">条件に合う候補がいません。絞り込みを緩めてください。</p>';
+}
+
+function renderPoolPicker(keepScroll){
+  const post = POSTS.find(p=>p.id===poolPick.postId);
+  if(!post){ renderCabinetKeep(); return; }
+  const cur = cabinetDraft[post.id];
+  const filtered = poolPickFiltered();
+  const totalAll = filtered.totalAll;
+  const list = filtered.list;
   const specs = ALL_SPECS;
   show(`
-    <h2 class="section-title">${esc(post.name)}をプール全体から選ぶ <small>適格な与党議員 全${totalAll}人中 ${list.length}人を表示</small></h2>
+    <h2 class="section-title">${esc(post.name)}をプール全体から選ぶ <small id="poolPickCount">適格な与党議員 全${totalAll}人中 ${list.length}人を表示</small></h2>
     <div class="card mb">
       <p class="mini">大臣候補プール全体（自党＋連立パートナーの議員全員）から選べます。専門外の起用も可能で、適性は各カードに段階表示されます。<b>当選1回以下の新人</b>には「新人」タグが付きます ― あえての大抜擢は刷新感で若年層に響きますが、答弁・経験は未知数で、ベテランのような安定感はありません。他のポストで起用済みの人物は兼任防止のため選べません。</p>
       <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "外す") : `<span class="tag red">未定</span>`}</div>
     </div>
     <div class="card mb">
       <label class="fl" style="margin-top:0" for="poolPickNameSearch">名前で検索</label>
-      <input type="text" id="poolPickNameSearch" value="${esc(poolPick.name||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" ${nameSearchAttrs("poolPickNameInput")}>
+      <input type="text" id="poolPickNameSearch" value="${esc(poolPick.name||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off">
       <label class="fl">政党で絞り込む</label>
       <select onchange="poolPickSet('party', this.value)">
         <option value="all" ${poolPick.party==="all"?"selected":""}>与党すべて</option>
@@ -4773,21 +4885,10 @@ function renderPoolPicker(keepScroll){
       </select>
       <button class="btn ${poolPick.freshOnly?"":"ghost"} big mt" onclick="poolPickToggleFresh()">${poolPick.freshOnly?"新人のみ表示中（当選1回以下）― タップで全員に戻す":"新人だけに絞る（当選1回以下）"}</button>
     </div>
-    <div class="pick-list">
-    ${list.map(m=>{
-      const taken = usedElsewhere.has(m.name);
-      return `<button class="pick ${cur&&cur.name===m.name?"sel":""}" ${taken?"disabled":""} onclick="pickFromPool('${esc(m.name)}')">
-        <div class="avatar" style="background:${partyById(m.party)?partyById(m.party).color:"#666"}">${esc(m.name[0])}</div>
-        <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${newcomerTag(m)}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新顔</span>':""}${poolJoinTag(m)}${taken?'<span class="tag red">他のポストで起用済み</span>':""}</h4>
-        <div class="desc">${fitLabel(post,m)}／${esc(specPostsLabel(m))}${m.note?"／"+esc(m.note):""}</div>
-        <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
-        ${scandalHtml(m)}
-        <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span><span class="chip ${effRisk(m)>=30?"warn":""}">リスク <b>${effRisk(m)}</b></span>${scandalChip(m)}${bioChips(m)}${profileChips(m)}</div>
-        </div></button>`;
-    }).join("") || '<p class="mini">条件に合う候補がいません。絞り込みを緩めてください。</p>'}
-    </div>
+    <div class="pick-list" id="poolPickResults">${poolPickListHtml()}</div>
     <button class="btn big mt" onclick="renderCabinetKeep()">← 組閣・内閣改造に戻る</button>
   `, keepScroll ? {keepScroll:true} : undefined);
+  bindNameSearch("poolPickNameSearch", "poolPickNameInput");
 }
 function pickFromPool(name){
   const post = POSTS.find(p=>p.id===poolPick.postId);
