@@ -3309,11 +3309,30 @@ function refocusNameSearch(id){
   const n = el.value.length;
   try{ el.setSelectionRange(n, n); }catch(e){}
 }
+/* IME（日本語入力）の変換中は再描画しないためのガード。
+   inputイベントのたびに画面を再描画すると、変換中（composition中）に検索欄の
+   DOMが差し替わって漢字変換がキャンセルされてしまう。そのため変換中は
+   絞り込みを一切行わず、変換が確定した compositionend のタイミングでのみ
+   再描画して絞り込みを反映する。変換を伴わない入力（英数字・確定済みかな等）は
+   従来どおり input イベントで即座に反映する */
+function nameSearchInput(el, ev, oninputFn){
+  if(el.dataset.imeComposing === "1" || (ev && ev.isComposing)) return; /* 変換中は再描画しない */
+  window[oninputFn](el.value);
+}
+function nameSearchCompositionStart(el){ el.dataset.imeComposing = "1"; }
+function nameSearchCompositionEnd(el, oninputFn){
+  el.dataset.imeComposing = "0";
+  window[oninputFn](el.value); /* 確定した文字列で絞り込みを反映 */
+}
+/* 名前検索欄に付けるイベント属性一式（oninputFn は「入力文字列を受けて再描画する関数名」） */
+function nameSearchAttrs(oninputFn){
+  return `oninput="nameSearchInput(this,event,'${oninputFn}')" oncompositionstart="nameSearchCompositionStart(this)" oncompositionend="nameSearchCompositionEnd(this,'${oninputFn}')"`;
+}
 /* 名前検索欄の共通HTML。oninputFn は「入力文字列を受けて再描画する関数名」 */
 function nameSearchBoxHtml(id, value, oninputFn, noteText){
   return `<div class="card mb">
     <label class="fl" style="margin-top:0" for="${id}">名前で検索</label>
-    <input type="text" id="${id}" value="${esc(value||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" oninput="${oninputFn}(this.value)">
+    <input type="text" id="${id}" value="${esc(value||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" ${nameSearchAttrs(oninputFn)}>
     ${noteText?`<p class="mini mt">${noteText}</p>`:""}
     ${value?`<button class="btn sub mt" onclick="${oninputFn}('')">検索をクリア</button>`:""}
   </div>`;
@@ -4731,7 +4750,7 @@ function renderPoolPicker(keepScroll){
     </div>
     <div class="card mb">
       <label class="fl" style="margin-top:0" for="poolPickNameSearch">名前で検索</label>
-      <input type="text" id="poolPickNameSearch" value="${esc(poolPick.name||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" oninput="poolPickNameInput(this.value)">
+      <input type="text" id="poolPickNameSearch" value="${esc(poolPick.name||"")}" placeholder="議員の名前の一部を入力（例：高市）" autocomplete="off" ${nameSearchAttrs("poolPickNameInput")}>
       <label class="fl">政党で絞り込む</label>
       <select onchange="poolPickSet('party', this.value)">
         <option value="all" ${poolPick.party==="all"?"selected":""}>与党すべて</option>
