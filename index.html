@@ -555,6 +555,7 @@ const MINISTER_POOL = [
   {name:"小野田 紀美", party:"ldp", spec:"防衛", skill:70, pop:56, debate:66, risk:22, ped:2},
   {name:"村井 英樹", party:"ldp", spec:"官房", skill:70, pop:48, debate:64, risk:14, ped:2},
   {name:"細野 豪志", party:"ldp", spec:"復興・防災", specs:["環境"], skill:82, pop:58, debate:74, risk:24, ped:3},
+  {name:"江渡 聡徳", party:"ldp", spec:"防衛", specs:["外務"], skill:76, pop:48, debate:64, risk:14, ped:3},
   /* 公明党（実在） */
   {name:"斉藤 鉄夫", party:"gomei", spec:"総務", specs:["国土交通","環境"], skill:74, pop:52, debate:62, risk:10, ped:3},
   {name:"岡本 三成", party:"gomei", spec:"外務", skill:74, pop:50, debate:62, risk:12, ped:3},
@@ -931,7 +932,7 @@ const BIO_DATA = {
   "後藤 茂之":{age:71,terms:8}, "萩生田 光一":{age:63,terms:7}, "斎藤 健":{age:67,terms:6},
   "平井 卓也":{age:68,terms:9}, "稲田 朋美":{age:67,terms:7}, "小野寺 五典":{age:66,terms:9},
   "佐藤 正久":{age:66,terms:3}, "長島 昭久":{age:64,terms:8}, "宇都 隆史":{age:52,terms:3},
-  "細野 豪志":{age:55,terms:10},
+  "細野 豪志":{age:55,terms:10}, "江渡 聡徳":{age:70,terms:10},
   "西田 実仁":{age:64,terms:4}, "中野 洋昌":{age:48,terms:5}, "竹谷 とし子":{age:57,terms:3},
   "谷合 正明":{age:53,terms:4}, "秋野 公造":{age:59,terms:3}, "里見 隆治":{age:59,terms:2},
   "三浦 信祐":{age:51,terms:2}, "高橋 光男":{age:49,terms:2},
@@ -1268,6 +1269,45 @@ function profileOf(p){
 }
 function profileLine(p){ const pr = profileOf(p); return `${pr.bg} ― ${pr.trait}`; }
 function profileChips(p){ const pr = profileOf(p); return `<span class="chip">${esc(pr.group)}</span><span class="chip">選挙 <b>${esc(pr.elec)}</b></span>`; }
+
+/* ---------------- 首相候補：全実在議員への拡張 ----------------
+   従来の PM_CANDIDATES（40人）は「有力候補」として、パラメータ・表示ともそのまま使う。
+   それ以外の実在議員（大臣候補プールに登録された実在メンバー）も、首相候補の選択画面の
+   名前検索からそのまま首相に選べるよう、PM_CANDIDATES の後ろに連結した統合リストを作る。
+   架空議員（fic）は対象に含めない。民間人閣僚（議員ではない）も含めない。
+   追加分のパラメータは本人のプールデータをそのまま使う（能力・人気・答弁・リスク・
+   年齢・当選回数）。プール側に無い就任時支持率の目安（base）だけを、既存候補の水準に
+   合わせて換算する：土台は同じ政党の有力候補の base 平均、実績（ped）が大臣経験者級
+   （3）より浅いほど1段ごとに2ずつ下げ、人気の高低もわずかに反映させて 36〜56 に収める。
+   略歴（career）は REAL_BIOS があればそれを使い、無ければ実績と専門分野から組み立てる。
+   ※ REAL_BIOS を参照するため、このブロックは REAL_BIOS の定義より後ろに置くこと */
+const PM_PICK_LIST = [];
+const PM_PICK_INDEX = {}; /* 名前 → PM_PICK_LIST 内の位置（選択ボタンの受け渡し用） */
+(function(){
+  PM_CANDIDATES.forEach(c=>{ PM_PICK_INDEX[c.name] = PM_PICK_LIST.length; PM_PICK_LIST.push(c); });
+  const partyBaseAvg = {};
+  PARTIES.forEach(p=>{
+    const cs = PM_CANDIDATES.filter(c=>c.party===p.id);
+    partyBaseAvg[p.id] = cs.length ? Math.round(cs.reduce((s,c)=>s+c.base,0)/cs.length) : 44;
+  });
+  const pedText = {3:"大臣経験者・党幹部級の実績を持つ", 2:"副大臣・党要職を歴任した", 1:"中堅議員として実務経験を積んできた", 0:"国政での実績はこれからという"};
+  MINISTER_POOL.forEach(m=>{
+    if(m.fic || PM_PICK_INDEX[m.name]!=null) return;
+    const specs = [m.spec].concat(m.specs||[]).filter(Boolean);
+    const bio = REAL_BIOS[m.name] || null;
+    const career = bio ? `${bio.bg}。${bio.trait}。`
+      : `${partyById(m.party).name}の議員で、${pedText[m.ped||0]||pedText[0]}。得意分野は${specs.join("・")}。`;
+    const base = clamp(Math.round((partyBaseAvg[m.party]||44) + ((m.ped||0)-3)*2 + (m.pop-55)/10), 36, 56);
+    PM_PICK_INDEX[m.name] = PM_PICK_LIST.length;
+    PM_PICK_LIST.push({
+      name:m.name, party:m.party, career,
+      skill:m.skill, pop:m.pop, debate:m.debate, risk:m.risk, base,
+      age:(m.age!=null ? m.age : null), terms:m.terms||0,
+      spec:m.spec, specs:(m.specs||[]).slice(), ped:m.ped||0,
+      fromPool:true
+    });
+  });
+})();
 
 const POSTS = [
   {id:"kanbo", name:"官房長官", desc:"政権のスポークスマン。答弁力と人気が支持率を下支えする"},
@@ -2790,6 +2830,9 @@ function newState(){
     policiesDone:[], policyLog:[], activePolicy:null,
     elections:[], talentUsed:0,
     termBonus:{}, talentRoster:[], pmAge:0, pmTerms:0,
+    pmHistory:[], /* この周回で退任した歴代首相の記録 [{name, party, partyName, months, endKind, endLabel}]。首相交代のたびに前任を積む。現首相の代数＝この件数＋1 */
+    pmStartTurn:0, /* 現首相が就任したターン（その首相の在任月数＝S.turn−pmStartTurn の計算用） */
+    pendingEnd:null, /* 退任局面（任意退任／支持率低迷・党内崩壊による退陣／90歳勇退）で「後継指名か、政権を終えるか」の保留情報 {kind, endLabel, reasonText}。選挙敗北など政権そのものが終わる終了では使わない */
     usedPolicies:{},
     fieldUsed:{}, /* 分野ごとの最終実施ターン（分野クールダウン用） */
     policyVariant:{}, /* 政策ごとの前回バリエーション番号（同じ中身が続かないように） */
@@ -3224,7 +3267,7 @@ function showTitle(){
   let arcHtml = "";
   if(arc.length){
     arcHtml = `<div class="card mt"><h3 style="font-size:17px">歴代政権アーカイブ（この端末に保存）</h3>
-      ${arc.slice(0,8).map(a=>`<div class="kv"><span>${esc(a.pmName)} 首相（${esc(a.partyName)}）${a.cabinet?`<br><span class="tiny">最終内閣：${esc(a.cabinet)}</span>`:""}${a.career?`<br><span class="tiny">${esc(a.career)}</span>`:""}</span><b>${a.months}か月 ／ ランク${a.rank}${a.endType==="voluntary"?" ／ 自主退任":""}</b></div>${a.electionList && a.electionList.length?`<div style="margin:0 0 10px">${electionRecordRows(a.electionList)}</div>`:""}${typeof a.birthEnd==="number"?`<div style="margin:0 0 10px"><div class="kv"><span>出生率</span><b>${(typeof a.birthStart==="number"?a.birthStart:a.birthEnd).toFixed(2)} → ${a.birthEnd.toFixed(2)}</b></div></div>`:""}`).join("")}
+      ${arc.slice(0,8).map(a=>`<div class="kv"><span>${esc(a.pmName)} 首相（${esc(a.partyName)}）${a.cabinet?`<br><span class="tiny">最終内閣：${esc(a.cabinet)}</span>`:""}${a.career?`<br><span class="tiny">${esc(a.career)}</span>`:""}</span><b>${a.months}か月 ／ ランク${a.rank}${a.endType==="voluntary"?" ／ 自主退任":""}${a.endType==="age90"?" ／ 勇退":""}${a.generations>1?` ／ 首相${a.generations}代`:""}</b></div>${a.lineage && a.lineage.length>1?`<div style="margin:0 0 10px">${a.lineage.map((e,i)=>`<div class="kv"><span>第${i+1}代 ${esc(e.name)} 首相（${esc(e.partyName||"")}）</span><b>在任${e.months}か月</b></div>`).join("")}</div>`:""}${a.electionList && a.electionList.length?`<div style="margin:0 0 10px">${electionRecordRows(a.electionList)}</div>`:""}${typeof a.birthEnd==="number"?`<div style="margin:0 0 10px"><div class="kv"><span>出生率</span><b>${(typeof a.birthStart==="number"?a.birthStart:a.birthEnd).toFixed(2)} → ${a.birthEnd.toFixed(2)}</b></div></div>`:""}`).join("")}
       <div class="tiny mt">最高支持率 ${Math.max(...arc.map(a=>a.maxApproval))}% ／ 最長政権 ${Math.max(...arc.map(a=>a.months))}か月</div></div>`;
   }
   show(`
@@ -3240,7 +3283,7 @@ function showTitle(){
   <div class="mode-grid">
     <button class="card mode-card" onclick="requestNewGame('real')">
       <h3>実在の政治家で首相になる</h3>
-      <p>全政党の代表・党首級を含む実在の政治家から選び、その所属政党の政権を率いる。閣僚候補や野党にも実在の政治家が登場する。政党と議席は2026年11月現在の国会に合わせた。</p>
+      <p>全政党の代表・党首級を含む実在の政治家から選び、その所属政党の政権を率いる。有力候補に名前が無くても、名前検索で実在議員全員から探して首相に選べる。閣僚候補や野党にも実在の政治家が登場する。政党と議席は2026年11月現在の国会に合わせた。</p>
     </button>
     <button class="card mode-card" onclick="requestNewGame('fiction')">
       <h3>架空のオリジナル首相で始める</h3>
@@ -3374,26 +3417,16 @@ function nameSearchBoxHtml(id, value, oninputFn, noteText, noteId){
 /* ---------------- スタート: 実在 ---------------- */
 let setup = {};
 let pmNameQuery = ""; /* 首相候補の選択画面の名前検索（表示だけの絞り込み） */
-/* 検索欄の下に出る件数メモの文面 */
+/* 検索欄の下に出る件数メモの文面。検索の対象は有力候補だけでなく実在議員全員 */
 function pmSearchNoteText(){
-  if(!nameQueryNorm(pmNameQuery)) return "名前の一部を入力すると、政党をまたいで候補を絞り込めます。";
-  const totalMatch = PM_CANDIDATES.filter(c=>nameMatchesQuery(c.name, pmNameQuery)).length;
-  return `「${esc(pmNameQuery)}」に一致する候補は、全${PM_CANDIDATES.length}人中 ${totalMatch}人です。`;
+  if(!nameQueryNorm(pmNameQuery)) return `名前の一部を入力すると、政党をまたいで実在議員全${PM_PICK_LIST.length}人から絞り込めます（いま表示しているのは有力候補${PM_CANDIDATES.length}人です）。`;
+  const totalMatch = PM_PICK_LIST.filter(c=>nameMatchesQuery(c.name, pmNameQuery)).length;
+  return `「${esc(pmNameQuery)}」に一致する候補は、実在議員全${PM_PICK_LIST.length}人中 ${totalMatch}人です。`;
 }
-/* 政党グループごとの候補リスト部分のHTML（検索の部分更新でも使い回す） */
-function pmResultsHtml(){
-  const indexed = PM_CANDIDATES.map((c,i)=>({c,i}));
-  const searching = !!nameQueryNorm(pmNameQuery);
-  const membersOf = {};
-  indexed.forEach(x=>{ if(nameMatchesQuery(x.c.name, pmNameQuery)){ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); } });
-  const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
-  const totalMatch = indexed.filter(x=>nameMatchesQuery(x.c.name, pmNameQuery)).length;
-  return groups.map(p=>{
-      const members = membersOf[p.id];
-      return `<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${members.length}人 ／ 衆院${p.hr}議席・参院${p.hc}議席</small></h3>
-    <div class="pick-list">
-    ${members.map(({c,i})=>{
-      return `<button class="pick" onclick="chooseRealPM(${i})">
+/* 候補カード1枚分のHTML（有力候補・その他の実在議員で共通の体裁） */
+function pmCardHtml(c){
+  const p = partyById(c.party);
+  return `<button class="pick" onclick="chooseRealPM(${PM_PICK_INDEX[c.name]})">
         <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
         <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span></h4>
         <div class="desc">${esc(c.career)}</div>
@@ -3404,10 +3437,32 @@ function pmResultsHtml(){
           <span class="chip">答弁 <b>${c.debate}</b></span><span class="chip ${c.risk>=35?"warn":""}">リスク <b>${c.risk}</b></span>${bioChips(c)}${profileChips(c)}
           <span class="chip">就任時支持率の目安 <b>${c.base}%前後</b></span>
         </div></div></button>`;
-    }).join("")}
+}
+/* 政党グループごとの候補リスト部分のHTML（検索の部分更新でも使い回す） */
+function pmGroupHtml(list){
+  const membersOf = {};
+  list.forEach(c=>{ (membersOf[c.party] = membersOf[c.party]||[]).push(c); });
+  const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
+  return groups.map(p=>{
+      const members = membersOf[p.id];
+      return `<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${members.length}人 ／ 衆院${p.hr}議席・参院${p.hc}議席</small></h3>
+    <div class="pick-list">
+    ${members.map(c=>pmCardHtml(c)).join("")}
     </div>`;
-    }).join("")
-    + (searching && totalMatch===0 ? `<p class="mini mb">「${esc(pmNameQuery)}」に一致する候補はいません。検索をクリアすると全員が表示されます。</p>` : "");
+    }).join("");
+}
+/* 候補リスト部分のHTML。検索していないときは従来どおり有力候補（40人）だけを並べ、
+   検索中は実在議員全員を対象にし、有力候補の一致を先に、有力候補以外の一致を
+   「その他の実在議員」として後ろに分けて出す */
+function pmResultsHtml(){
+  const searching = !!nameQueryNorm(pmNameQuery);
+  if(!searching) return pmGroupHtml(PM_CANDIDATES);
+  const matches = PM_PICK_LIST.filter(c=>nameMatchesQuery(c.name, pmNameQuery));
+  if(!matches.length) return `<p class="mini mb">「${esc(pmNameQuery)}」に一致する実在議員はいません。検索をクリアすると有力候補が表示されます。</p>`;
+  const star = matches.filter(c=>!c.fromPool);
+  const others = matches.filter(c=>c.fromPool);
+  return (star.length ? pmGroupHtml(star) : "")
+    + (others.length ? `<h3 class="pm-group-head">その他の実在議員 <small>有力候補以外も、検索からそのまま首相に選べます</small></h3>` + pmGroupHtml(others) : "");
 }
 /* 名前検索の反映：結果リストと件数メモだけを書き換え、検索欄は差し替えない
    （入力欄が常駐するので、値・フォーカス・IMEの確定後イベントが保持される） */
@@ -3424,8 +3479,8 @@ function startRealFlow(keepScroll){
   currentUndoUid = null;
   setup = {mode:"real"};
   show(`
-    <h2 class="section-title">誰として首相に就くか <small>実在の政治家 ${PM_CANDIDATES.length}人から選ぶ</small></h2>
-    <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。</p>
+    <h2 class="section-title">誰として首相に就くか <small>有力候補 ${PM_CANDIDATES.length}人を表示中／検索で実在議員全${PM_PICK_LIST.length}人から選べます</small></h2>
+    <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。有力候補にいない議員も、上の名前検索で探せばそのまま首相に選べる（対象は、大臣候補プールなどに登場する実在議員全員）。</p>
     ${nameSearchBoxHtml("pmNameSearch", pmNameQuery, "pmSearchInput", pmSearchNoteText(), "pmSearchNote")}
     <div id="pmResults">${pmResultsHtml()}</div>
     <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
@@ -3434,8 +3489,9 @@ function startRealFlow(keepScroll){
   bindNameSearch("pmNameSearch", "pmSearchInput");
 }
 function chooseRealPM(i){
+  const c = PM_PICK_LIST[i];
+  if(!c) return;
   pushUndo("realpick", "首相の選択", {});
-  const c = PM_CANDIDATES[i];
   setup.pm = c;
   beginSetup({name:c.name, party:c.party, skill:c.skill, pop:c.pop, debate:c.debate, risk:c.risk, base:c.base, age:c.age, terms:c.terms||0, fictional:false});
 }
@@ -5932,7 +5988,7 @@ function renderMain(){
   <div class="hud">
     <div class="hud-top">
       <div class="hud-date">${S.year}年 ${S.month}月 <span class="mini">在任${S.turn+1}か月目</span></div>
-      <div class="hud-pm">${esc(S.pmName)} 首相（${esc(pmP.short)}・${S.pmAge + (S.year-2026)}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
+      <div class="hud-pm">${esc(S.pmName)} 首相${(S.pmHistory&&S.pmHistory.length)?`（第${S.pmHistory.length+1}代）`:""}（${esc(pmP.short)}・${S.pmAge + (S.year-2026)}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
     </div>
     <div class="approval-box">
       <div><div class="approval-num ${low?"low":""}">${S.approval}<span style="font-size:20px">%</span></div>
@@ -6000,11 +6056,12 @@ function renderMain(){
   <div class="card">
     ${S.policyLog.length? S.policyLog.slice(-6).reverse().map(l=>`<div class="log-item"><div class="lt">${esc(l.title)}</div><div class="ld">${esc(l.text)}</div></div>`).join("") : `<p class="mini">まだ記録はない。就任直後のフレッシュな政権だ。</p>`}
   </div>
+  ${lineageHtml()}
 
   <div class="resign-zone mt">
     <div class="rz-text">
       <div class="rz-title">退任を表明する</div>
-      <div class="rz-desc">支持率の低迷や選挙の敗北を待たず、自分の意思で政権を終えられます。理由を選んで退任でき、記録サマリーとランク判定に進みます。</div>
+      <div class="rz-desc">支持率の低迷や選挙の敗北を待たず、自分の意思で退任できます。理由を選んで退任でき、その際は後継首相を指名して政権を引き継ぐこともできます。</div>
     </div>
     <button class="btn red" onclick="confirmResign()">退任を表明する</button>
   </div>
@@ -7900,13 +7957,30 @@ function postCrisisCheck(){
   /* 選挙の到来チェック */
   if(S.hcTermLeft <= 0){ startElection("hc"); return; }
   if(S.hrTermLeft <= 0){ startElection("hr", false); return; }
-  /* 終了条件：支持率低迷の継続 → 退陣圧力 */
+  /* 退任の保留が残っている場合は、その分岐画面へ直行する */
+  ensureSuccessionFields();
+  if(S.pendingEnd){ renderSuccessionChoice(); return; }
+  /* 首相が90歳に達したら強制勇退（名誉ある引退）。判定は既存の年齢換算
+     （就任時年齢＋経過年数。HUD表示と同じ）に基づく。他の退任局面と同じく、
+     後継首相を指名すれば政権は引き継がれる */
+  if(pmCurrentAge() >= 90){
+    S.pendingEnd = { kind:"age90", endLabel:"90歳到達による勇退",
+      reasonText:`${S.pmName}首相は90歳を迎え、健康と体力への配慮から勇退した。長年にわたる国政への貢献に、与野党を超えて敬意と感謝の声が寄せられた。` };
+    renderAgeRetirementNews();
+    return;
+  }
+  /* 終了条件：支持率低迷の継続 → 退陣圧力。ただし選挙敗北と違い政権そのものは
+     終わっていないため、即ゲームオーバーにはせず、後継指名での引き継ぎも選べる分岐へ進む */
   if(S.lowStreak >= 3 || (S.approval < 18 && S.lowStreak>=2)){
-    gameOver("支持率の低迷が続き、党内から公然と退陣を求める声が上がった。首相は「責任を取る」として辞意を表明した。");
+    S.pendingEnd = { kind:"forced", endLabel:"支持率低迷による退陣",
+      reasonText:"支持率の低迷が続き、党内から公然と退陣を求める声が上がった。首相は「責任を取る」として辞意を表明した。" };
+    renderSuccessionChoice();
     return;
   }
   if(S.partyRel < 12){
-    gameOver("党内基盤が崩壊し、総裁の座を維持できなくなった。首相は辞意を表明した。");
+    S.pendingEnd = { kind:"forced", endLabel:"党内基盤の崩壊による退陣",
+      reasonText:"党内基盤が崩壊し、総裁の座を維持できなくなった。首相は辞意を表明した。" };
+    renderSuccessionChoice();
     return;
   }
   /* 党内基盤の自然変動：支持率が低いと確実に蝕まれる */
@@ -7916,6 +7990,280 @@ function postCrisisCheck(){
   /* 野党側からの連立・協力の打診（まれ）：少数与党・低迷・選挙接近のときに起こりうる */
   if(maybeIncomingOffer()) return;
   renderMain();
+}
+
+/* ---------------- 首相交代（後継指名による政権継続） ----------------
+   首相が退任する局面（任意退任／支持率低迷・党内基盤崩壊による退陣／90歳到達による勇退）では、
+   ゲーム終了のほかに「後継首相を指名して続ける」を選べる。選挙敗北など政権そのものが
+   終わる終了（gameOver に electionDefeat=true で来るもの）は対象外で、従来どおり即終了する。
+   後継は与党（自党＋現在の連立パートナー）の実在議員からのみ選べる（架空議員・民間人・
+   野党議員・引退済みの議員・現首相本人は候補に入らない）。
+   引き継ぐもの：支持率の流れ、実施済み・育成中の政策、連立の枠組み、経過月数、選挙の記録など政権側の状態。
+   切り替えるもの：首相個人のパラメータ（能力・人気・答弁・リスク・専門・年齢・当選回数）と党内基盤。
+   就任時には後継の人気に応じた小幅の「ご祝儀相場」（−2〜+5pt）が支持率に付く。
+   歴代首相の記録は S.pmHistory に積み、結果画面・プレイ中画面・アーカイブで代数が分かるようにする */
+function ensureSuccessionFields(){
+  if(!S) return;
+  if(!Array.isArray(S.pmHistory)) S.pmHistory = [];
+  if(typeof S.pmStartTurn!=="number") S.pmStartTurn = 0;
+  if(S.pendingEnd===undefined) S.pendingEnd = null;
+}
+/* 首相の現在の年齢（表示・HUDと同じ換算：就任時の年齢＋経過年数） */
+function pmCurrentAge(){ return S.pmAge ? S.pmAge + (S.year-2026) : 0; }
+/* 現在の首相が何代目か（1代目＝交代なし） */
+function pmGeneration(){ ensureSuccessionFields(); return S.pmHistory.length + 1; }
+/* 現首相の在任月数 */
+function pmTenureMonths(){ ensureSuccessionFields(); return Math.max(0, S.turn - S.pmStartTurn); }
+/* 歴代首相の一覧（前任たち＋最終の現首相）。結果画面とアーカイブで使う */
+function pmLineageList(){
+  ensureSuccessionFields();
+  const list = S.pmHistory.map(h=>({ name:h.name, partyName:h.partyName||"", months:h.months||0, endKind:h.endKind||"", endLabel:h.endLabel||"", past:true }));
+  list.push({ name:S.pmName, partyName:(partyById(S.pmParty)?partyById(S.pmParty).name:""), months:pmTenureMonths(), endKind:"final", endLabel:"", past:false });
+  return list;
+}
+function lineageEndText(e){
+  if(!e.past) return "最終の首相";
+  if(e.endKind==="age90") return "90歳で勇退";
+  if(e.endKind==="voluntary") return `自主退任${e.endLabel?`（${e.endLabel}）`:""}`;
+  if(e.endKind==="forced") return e.endLabel || "退陣";
+  return e.endLabel || "退任";
+}
+function lineageHtml(){
+  const list = pmLineageList();
+  if(list.length<=1) return "";
+  return `<div class="card mb"><h3 style="font-size:16px">歴代首相の記録（この政権）</h3>
+    <p class="mini mb">この政権は首相交代を重ね、${list.length}代続いた。</p>
+    ${list.map((e,i)=>`<div class="kv"><span>第${i+1}代 ${esc(e.name)} 首相（${esc(e.partyName)}）</span><b>在任${e.months}か月 ／ ${esc(lineageEndText(e))}</b></div>`).join("")}
+  </div>`;
+}
+/* 後継候補：与党（自党＋現在の連立パートナー）の実在議員のみ。
+   母集団は PM_PICK_LIST（実在の首相候補＋大臣候補プールの実在議員）で、所属は
+   現在のロスター（ministerPoolAll）の所属を優先して判定する（ゲーム内移籍に追従するため）。
+   架空議員は PM_PICK_LIST に含まれない。引退済み（rosterRetired）と現首相本人は除外する */
+function successorCandidates(){
+  ensureSuccessionFields();
+  const retired = new Set(S.rosterRetired||[]);
+  const gov = govPartyIds();
+  const liveByName = {};
+  ministerPoolAll().forEach(m=>{ liveByName[m.name] = m; });
+  const out = [];
+  PM_PICK_LIST.forEach(c=>{
+    if(!c || !c.name || c.name===S.pmName || retired.has(c.name)) return;
+    const live = liveByName[c.name];
+    const party = live ? live.party : c.party;
+    if(!gov.includes(party)) return;
+    const bio = BIO_DATA[c.name] || null;
+    out.push({
+      name:c.name, party:party, career:c.career||"",
+      skill:c.skill, pop:c.pop, debate:c.debate, risk:c.risk, base:c.base,
+      age: (live && live.age!=null) ? live.age : (c.age!=null ? c.age : (bio ? bio.age : null)),
+      terms: (live && live.terms!=null) ? live.terms : (c.terms!=null ? c.terms : (bio ? (bio.terms||0) : 0)),
+      spec: (live && live.spec) || c.spec || "",
+      specs: live ? specsOf(live) : ([c.spec].concat(c.specs||[]).filter(Boolean))
+    });
+  });
+  return out;
+}
+/* 大臣ポストの専門分野 → 政策分野（首相の得意分野 pmSpecFields 用）の対応 */
+const SPEC_FIELD_MAP = {
+  "財務":["税制","物価対策"], "外務":["外交・通商"],
+  "厚生労働":["年金・医療","医療・介護","賃金・労働","子育て支援"],
+  "経済産業":["経済・産業","科学技術・産業","エネルギー"], "防衛":["防衛・安全保障"],
+  "総務":["地方創生","デジタル・行政改革"], "法務":["治安・司法"],
+  "文部科学":["教育","教育・文化","科学技術・産業"], "農林水産":["農政"],
+  "国土交通":["インフラ・交通","住宅・都市","観光・文化"], "環境":["環境","エネルギー"],
+  "デジタル":["デジタル・行政改革"], "復興・防災":["防災・復興"],
+  "経済財政":["経済・産業","税制","物価対策"], "地方創生":["地方創生"], "官房":[]
+};
+function specFieldsOfSuccessor(c){
+  const out = [];
+  const specs = (c.specs && c.specs.length) ? c.specs : [c.spec];
+  specs.forEach(sp=>{ (SPEC_FIELD_MAP[sp]||[]).forEach(f=>{ if(!out.includes(f)) out.push(f); }); });
+  return out;
+}
+/* 退任局面の分岐画面：後継を指名して続けるか、ここで政権を終えるか */
+function renderSuccessionChoice(){
+  ensureSuccessionFields();
+  const pe = S.pendingEnd;
+  if(!pe){ renderMain(); return; }
+  const cands = successorCandidates();
+  const titles = { voluntary:"退任の表明を受けて", forced:"首相が辞意を表明", age90:"首相が勇退を表明" };
+  const leads = {
+    voluntary:`${esc(S.pmName)}首相は退任を表明した（理由：${esc(pe.endLabel||"")}）。政権そのものは、まだ続けることができる。後継首相を指名すれば、支持率の流れ・政策・連立の枠組みを引き継いで政権運営を続けられる。`,
+    forced:`${esc(pe.reasonText)} ただし、選挙で政権を失ったわけではなく、与党の政権そのものは続けることができる。後継首相を指名すれば、政権運営を引き継げる。`,
+    age90:`${esc(S.pmName)}首相は90歳を迎え、勇退することになった。不祥事や敗北による退陣ではなく、長年の国政への貢献をたたえられての名誉ある引退である。後継首相を指名すれば、政権はそのまま引き継がれる。`
+  };
+  show(`
+    <div class="newsflash mb"><div class="nf-k">${pe.kind==="age90"?"勇退":"政権の岐路"}</div><div class="nf-t">${titles[pe.kind]||"首相が退任を表明"}</div></div>
+    <div class="card mb">
+      <p style="font-size:14.5px">${leads[pe.kind]||""}</p>
+      <div class="kv"><span>引き継がれるもの</span><b>支持率の流れ／実施した政策と育成中の政策／連立の枠組み／経過月数と選挙の記録</b></div>
+      <div class="kv"><span>切り替わるもの</span><b>首相個人の能力・人気・答弁力・失言リスク・専門分野・年齢（後継本人のデータ）</b></div>
+      <p class="mini mt">後継は与党（自党と現在の連立パートナー）の実在議員からのみ選べます。野党議員や架空議員は選べません。就任時には、新首相への期待から支持率に小さな「ご祝儀相場」の変動があります。交代は何度でも繰り返せます。</p>
+    </div>
+    ${cands.length?`<button class="btn big" onclick="renderSuccessorPick()">後継首相を指名して政権を引き継ぐ（第${pmGeneration()+1}代へ）</button>`:`<p class="mini mb">後継に選べる与党の実在議員がいないため、政権を引き継ぐことはできません。</p>`}
+    <button class="btn ghost big mt" onclick="finishPendingEnd()">ここで政権を終える（記録サマリーへ）</button>
+  `);
+  setResume("succession", {});
+}
+/* 「政権を終える」を選んだ場合：従来どおりの終了処理へ（終わり方の種別を引き継ぐ） */
+function finishPendingEnd(){
+  ensureSuccessionFields();
+  const pe = S.pendingEnd || {kind:"forced", reasonText:"首相は退陣を表明した。"};
+  S.pendingEnd = null;
+  if(pe.kind==="voluntary"){ S.endType = "voluntary"; S.endReasonLabel = pe.endLabel||""; }
+  else if(pe.kind==="age90"){ S.endType = "age90"; S.endReasonLabel = pe.endLabel||"90歳到達による勇退"; }
+  gameOver(pe.reasonText);
+}
+/* 90歳勇退のニュース（不祥事・敗北の退陣とは区別し、名誉ある引退として報じる） */
+function renderAgeRetirementNews(){
+  ensureSuccessionFields();
+  setResume("ageRetire", {});
+  showTVNews({
+    band:"速報", kicker:"首相が重大な決断",
+    title:`${esc(S.pmName)}首相、90歳で勇退へ`,
+    sub:`在任${pmTenureMonths()}か月 ― 長年の国政への貢献に感謝と敬意`,
+    body:`${esc(S.pmName)}首相は記者会見し、90歳を迎えたことを機に勇退する意向を表明しました。「体力の衰えは隠せない。元気なうちに、次の世代へバトンを渡したい」と述べています。不祥事や選挙の敗北による退陣ではなく、長く国政を担ってきた末の名誉ある引退に、永田町では与野党を超えて労いの声が上がりました。後継の選出は、与党内で速やかに行われる見通しです。`,
+    quoteWho:"野党幹部", quote:"長年の国政への貢献に、心から敬意を表する。まずはゆっくり休んでいただきたい",
+    btn:"勇退を受け止める", fn:"renderSuccessionChoice()"
+  });
+}
+/* ---------------- 後継首相の指名画面 ----------------
+   首相候補の選択画面と同じ名前検索の仕組みを使い、結果リストだけを書き換える
+   （検索欄は常駐させ、漢字変換を妨げない）。候補の母集団は successorCandidates() のみで、
+   検索はその範囲内の絞り込みに限られる */
+let succNameQuery = "";
+let succListCache = [];
+function succSearchNoteText(){
+  if(!nameQueryNorm(succNameQuery)) return `名前の一部を入力すると、与党の実在議員 全${succListCache.length}人から絞り込めます（下に表示しているのは有力な顔ぶれです）。`;
+  const n = succListCache.filter(c=>nameMatchesQuery(c.name, succNameQuery)).length;
+  return `「${esc(succNameQuery)}」に一致する後継候補は ${n}人です。`;
+}
+function succCardHtml(c, idx){
+  const p = partyById(c.party);
+  return `<button class="pick" onclick="chooseSuccessor(${idx})">
+    <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
+    <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span>${c.party===S.pmParty?"":' <span class="tag navy">連立パートナー</span>'}</h4>
+    <div class="desc">${esc(c.career||"")}</div>
+    <div class="stat-chips">
+      <span class="chip">実務 <b>${c.skill}</b></span><span class="chip">人気 <b>${c.pop}</b></span>
+      <span class="chip">答弁 <b>${c.debate}</b></span><span class="chip ${c.risk>=35?"warn":""}">リスク <b>${c.risk}</b></span>${bioChips(c)}
+      <span class="chip">専門 <b>${esc((c.specs&&c.specs.length)?c.specs.join("・"):(c.spec||"なし"))}</b></span>
+    </div></div></button>`;
+}
+function succResultsHtml(){
+  const searching = !!nameQueryNorm(succNameQuery);
+  let disp = succListCache.map((c,i)=>({c:c, i:i})).filter(x=>nameMatchesQuery(x.c.name, succNameQuery));
+  if(!searching) disp = disp.slice(0, 30);
+  if(!disp.length) return `<p class="mini mb">「${esc(succNameQuery)}」に一致する後継候補はいません。検索をクリアすると有力な顔ぶれが表示されます。</p>`;
+  const membersOf = {};
+  disp.forEach(x=>{ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); });
+  const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
+  return (searching ? "" : `<p class="mini mb">与党の実在議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。名前検索で全員から探せます。</p>`)
+    + groups.map(p=>`<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${membersOf[p.id].length}人</small></h3>
+    <div class="pick-list">${membersOf[p.id].map(x=>succCardHtml(x.c, x.i)).join("")}</div>`).join("");
+}
+function succSearchInput(v){
+  succNameQuery = v;
+  const box = document.getElementById("succResults");
+  if(!box){ renderSuccessorPick(); return; }
+  box.innerHTML = succResultsHtml();
+  const note = document.getElementById("succSearchNote");
+  if(note) note.innerHTML = succSearchNoteText();
+  syncNameSearchClearBtn("succNameSearch", succNameQuery);
+}
+function renderSuccessorPick(){
+  ensureSuccessionFields();
+  if(!S.pendingEnd){ renderMain(); return; }
+  succListCache = successorCandidates();
+  show(`
+    <h2 class="section-title">後継首相の指名 <small>与党の実在議員 全${succListCache.length}人から選べます</small></h2>
+    <p class="mini mb">${esc(S.pmName)}首相の後継を選んでください。選べるのは与党（${govPartyIds().map(id=>esc(partyById(id).name)).join("・")}）の実在議員だけです。野党議員・架空議員・引退した議員は候補に含まれません。指名すると、その議員本人の能力・人気・答弁力・専門分野で政権運営が続行されます。</p>
+    ${nameSearchBoxHtml("succNameSearch", succNameQuery, "succSearchInput", succSearchNoteText(), "succSearchNote")}
+    <div id="succResults">${succResultsHtml()}</div>
+    <button class="btn ghost mt" onclick="renderSuccessionChoice()">← 戻る</button>
+  `);
+  bindNameSearch("succNameSearch", "succSearchInput");
+  setResume("successorPick", {});
+}
+function chooseSuccessor(i){
+  const c = succListCache[i];
+  if(!c) return;
+  /* 画面表示後に状態が変わっていても、与党の実在議員でなければ指名できないよう確定時に再検証する */
+  if(!successorCandidates().some(x=>x.name===c.name)){ renderSuccessorPick(); return; }
+  applySuccession(c);
+}
+function applySuccession(c){
+  ensureSuccessionFields();
+  const pe = S.pendingEnd || {kind:"voluntary", endLabel:""};
+  const outName = S.pmName;
+  const outPartyId = S.pmParty;
+  const retireWord = pe.kind==="age90" ? "勇退" : (pe.kind==="voluntary" ? "退任" : "退陣");
+  /* 前任を歴代首相の記録へ（終わり方の種別も残す：自主退任／退陣／90歳勇退） */
+  S.pmHistory.push({
+    name: outName, party: outPartyId,
+    partyName: partyById(outPartyId) ? partyById(outPartyId).name : "",
+    months: pmTenureMonths(),
+    endKind: pe.kind || "", endLabel: pe.endLabel || ""
+  });
+  /* 後継が閣僚・選挙対策委員長を務めている場合は、そのポストを空席にして後任人事につなぐ */
+  let vacated = "";
+  POSTS.forEach(p=>{ if(S.cabinet[p.id] && S.cabinet[p.id].name===c.name){ vacated = p.name; delete S.cabinet[p.id]; } });
+  let chiefVacated = false;
+  if(S.electionChief && S.electionChief.name===c.name){ S.electionChief = null; chiefVacated = true; }
+  if(vacated || chiefVacated) S.pendingReshuffle = true;
+  /* 後継が連立パートナー出身なら、政権の主軸となる党を入れ替える。
+     連立の顔ぶれ・議席・関係値はそのまま引き継ぎ、旧自党はパートナーへ回る */
+  if(c.party !== outPartyId && S.coalition){
+    const relMap = {}, sinceMap = {};
+    coalitionPartnerIds().forEach(pid=>{ relMap[pid] = coalitionRelOf(pid); sinceMap[pid] = 0; });
+    for(let i=0;i<COALITION_MAX_PARTNERS;i++){ const f = coalitionSlotFields(i); if(S.coalition[f.id]) sinceMap[S.coalition[f.id]] = S.coalition[f.since]||0; }
+    const partners = [outPartyId].concat(coalitionPartnerIds().filter(pid=>pid!==c.party));
+    relMap[outPartyId] = clamp(Math.round(S.partyRel||55), 15, 95);
+    sinceMap[outPartyId] = S.turn;
+    const nc = {};
+    partners.slice(0, COALITION_MAX_PARTNERS).forEach((pid,idx)=>{
+      const f = coalitionSlotFields(idx);
+      nc[f.id] = pid;
+      nc[f.rel] = (relMap[pid]!=null ? relMap[pid] : 55);
+      nc[f.since] = sinceMap[pid]||0;
+    });
+    S.coalition = nc;
+    if(S.coalitionTerms) delete S.coalitionTerms[c.party];
+    if(S.coalitionGrace) delete S.coalitionGrace[c.party];
+    S.coalitionHist.push(`${S.year}年${S.month}月、首相交代で${partyById(c.party).name}が政権の主軸に`);
+  }
+  /* 首相個人のパラメータは後継本人のデータへ切り替える。政権側の状態
+     （支持率・政策・連立・経過月数・選挙記録）はそのまま引き継ぐ */
+  S.pmName = c.name; S.pmParty = c.party;
+  S.pmSkill = c.skill; S.pmPop = c.pop; S.pmDebate = c.debate; S.pmRisk = c.risk;
+  S.fictional = false; S.pmCareer = null;
+  S.pmAge = (c.age!=null ? c.age : 0); S.pmTerms = c.terms||0;
+  S.pmSpecFields = specFieldsOfSuccessor(c);
+  S.pmStartTurn = S.turn;
+  S.endType = ""; S.endReasonLabel = "";
+  S.pendingEnd = null;
+  S.cabinetGen = (typeof S.cabinetGen==="number" ? S.cabinetGen : 1) + 1;
+  S.reshuffleCount = 0;
+  /* 新首相のもとで党内基盤は立て直され、低支持率による退陣圧力もリセットされる */
+  S.partyRel = clamp(Math.round(52 + (c.pop-55)/3), 38, 78);
+  S.lowStreak = 0;
+  S.freshnessTurn = S.turn;
+  /* ご祝儀相場：新首相への期待で支持率が小幅に動く（人気に応じて−2〜+5pt） */
+  const bonus = clamp(Math.round((c.pop-55)/5), -2, 5);
+  if(bonus !== 0){
+    SEGMENTS.forEach(g=>{ S.seg[g.id] = clamp(S.seg[g.id] + bonus, 15, 90); });
+    S.approval = clamp(S.approval + bonus, 5, 95);
+    recordApproval(bonus, `首相交代（${c.name}新首相の就任）による${bonus>0?"ご祝儀相場":"慎重な反応"}`);
+  }
+  S.approvalHist.push(S.approval);
+  S.policyLog.push({ title:`${c.name}首相が就任（第${pmGeneration()}代）`,
+    text:`${outName}首相の${retireWord}を受け、${partyById(c.party).name}の${c.name}氏が後継首相に就任した。政権の枠組みと政策は引き継がれる。${bonus>0?`新首相への期待から、支持率にはご祝儀相場の上昇（+${bonus}pt）が見られた。`:bonus<0?`新首相への反応は慎重で、支持率はわずかに下がった（${bonus}pt）。`:""}${vacated?`${vacated}は首相就任に伴い空席となり、後任人事が必要になった。`:""}` });
+  showPaper({
+    kicker:"一面", title:`${esc(c.name)}新首相が就任`, sub:`第${pmGeneration()}代の首相 ― ${esc(outName)}政権から${esc(c.name)}政権へ`,
+    body:`${esc(outName)}首相の${retireWord}を受け、与党は${esc(partyById(c.party).name)}の${esc(c.name)}氏を後継首相に指名した。${esc(cabinetName())}が発足し、支持率の流れや実施済みの政策、連立の枠組みはそのまま引き継がれる。${bonus>0?`世論調査では、新首相への期待を反映した「ご祝儀相場」で支持率が${bonus}ポイント上向いた。`:bonus<0?"世論の反応は慎重で、支持率はわずかに下がった。":""}首相個人の力量が改めて問われる政権運営が始まる。`,
+    btn:"政権運営に戻る", fn:"renderMain()"
+  });
 }
 
 /* ---------------- 任意退任 ----------------
@@ -7938,7 +8286,7 @@ function confirmResign(){
     <div class="newsflash mb"><div class="nf-k">重大な決断</div><div class="nf-t">退任の表明</div></div>
     <div class="card">
       <p style="font-size:14.5px">現在の内閣支持率は <b>${S.approval}%</b>、在任は <b>${S.turn}か月</b>。
-      退任を表明すれば、この政権はここで終わる。途中セーブは消え、記録は退陣サマリーと過去政権アーカイブに残る（通常の退陣と同じ扱い）。</p>
+      退任を表明すると、後継首相を指名して政権を引き継ぐか、ここで政権を終えるかを選べます。政権を終えた場合のみ、途中セーブは消え、記録は退陣サマリーと過去政権アーカイブに残ります。</p>
       <p class="mini mt">退任の理由を選んでください。理由によって、新聞とニュースでの報じられ方が変わります。</p>
       ${RESIGN_REASONS.map((r,i)=>`<button class="opt" onclick="doResign(${i})"><div class="olab">${esc(r.label)}</div><div class="odet">${esc(r.det)}</div></button>`).join("")}
       <button class="btn ghost big mt" onclick="renderMain()">やめる（政権運営に戻る）</button>
@@ -7966,20 +8314,23 @@ function doResign(i){
     sub:`在任${S.turn}か月 ― 内閣支持率${S.approval}%での表明`,
     body:bodies[r.id],
     quoteWho:r.quoteWho, quote:r.quote,
-    btn:"退任を受け止め、記録を見る", fn:"finishResign()"
+    btn:"退任を受け止める", fn:"finishResign()"
   });
 }
 function finishResign(){
   if(!pendingResign){ renderMain(); return; }
   const r = pendingResign; pendingResign = null;
-  S.endType = "voluntary"; S.endReasonLabel = r.label;
   const texts = {
     peak:`内閣支持率${S.approval}%と好調を保つ中、自らの意思で退任を表明した。「人気のピークで身を引く」花道の退任に、各界から惜しむ声が相次いだ。`,
     generation:`世代交代を掲げ、後進に道を譲る形で退任した。若手・中堅からは「時代が動いた」との声が上がり、ベテラン層には静かな動揺が広がった。`,
     health:`体調不良を理由に辞意を表明した。在任中は激務が続いており、国民からは回復を願う声が多く寄せられた。`,
     responsibility:`政権運営の責任を取る形で退任した。けじめをつける決断に、与野党双方から一定の評価の声が上がった。`
   };
-  gameOver(texts[r.id] || "自らの意思で退任を表明した。");
+  /* 即ゲームオーバーにはせず、後継指名で政権を引き継ぐか、ここで終えるかの分岐へ進む。
+     「政権を終える」を選んだ場合に、従来どおり endType="voluntary" で記録される */
+  ensureSuccessionFields();
+  S.pendingEnd = { kind:"voluntary", endLabel:r.label, reasonText: texts[r.id] || "自らの意思で退任を表明した。" };
+  renderSuccessionChoice();
 }
 
 /* ---------------- 解散 ---------------- */
@@ -9309,6 +9660,7 @@ function electionRecordRows(list){
   }).join("");
 }
 function gameOver(reason, electionDefeat){
+  ensureSuccessionFields();
   S.over = true; S.gameOverReason = reason;
   /* 衆院選敗北で政権を失った場合だけ、最後の新聞に「どの野党が手を組んで政権を奪ったか」を
      実際の議席から計算して添える（支持率退陣・任意退任には出さない） */
@@ -9331,11 +9683,11 @@ function gameOver(reason, electionDefeat){
     return `<div class="kv"><span>${esc(h.name)}</span><b>${h.days.toLocaleString()}日 ${you?"← あなたはこれより長期":""}</b></div>`;
   }).join("");
   show(`
-    <div class="newsflash mb"><div class="nf-k">号外</div><div class="nf-t">${esc(S.pmName)}首相が${S.endType==="voluntary"?"退任":"退陣"}を表明</div></div>
+    <div class="newsflash mb"><div class="nf-k">号外</div><div class="nf-t">${esc(S.pmName)}首相が${S.endType==="voluntary"?"退任":(S.endType==="age90"?"勇退":"退陣")}を表明</div></div>
     <div class="paper mb">
       <div class="p-head"><span>政権日報（フィクション）</span><span>${S.year}年${S.month}月</span><span>号外</span></div>
       <h2>政権、幕を閉じる</h2>
-      <div class="p-sub">在任 ${S.turn}か月 ― ${S.endType==="voluntary"?"自らの意思で政権に幕を引いた":"支持率の推移が政権の命運を分けた"}</div>
+      <div class="p-sub">在任 ${S.turn}か月 ― ${S.endType==="voluntary"?"自らの意思で政権に幕を引いた":(S.endType==="age90"?"90歳を迎え、名誉ある勇退で政権に幕を引いた":"支持率の推移が政権の命運を分けた")}</div>
       <p>${esc(reason)}</p>
       ${oppTakeover?`<p>${esc(oppTakeover)}</p>`:""}
       <p>在任期間は約${days.toLocaleString()}日。内閣支持率は最高${S.maxApproval}%、最低${S.minApproval}%を記録した。
@@ -9349,8 +9701,10 @@ function gameOver(reason, electionDefeat){
     <div class="card mb">
       <h3 style="font-size:16px">記録サマリー</h3>
       <div class="kv"><span>在任期間</span><b>${S.turn}か月（約${days.toLocaleString()}日）</b></div>
+      ${pmLineageList().length>1?`<div class="kv"><span>首相の代数</span><b>${pmLineageList().length}代（首相交代で政権を引き継いだ）</b></div>`:""}
       <div class="kv"><span>最終の内閣</span><b>${esc(cabinetName())}</b></div>
       ${S.endType==="voluntary"?`<div class="kv"><span>終わり方</span><b>自主退任（理由：${esc(S.endReasonLabel||"")}）</b></div>`:""}
+      ${S.endType==="age90"?`<div class="kv"><span>終わり方</span><b>90歳到達による勇退（名誉ある引退）</b></div>`:""}
       <div class="kv"><span>最高／最低 支持率</span><b>${S.maxApproval}% ／ ${S.minApproval}%</b></div>
       <div class="kv"><span>実現した政策</span><b>${S.policiesDone.length}件</b></div>
       <div class="kv"><span>選挙の戦績</span><b>${S.elections.length}戦 ${wins}勝 ${S.elections.length-wins}敗</b></div>
@@ -9364,6 +9718,7 @@ function gameOver(reason, electionDefeat){
       ${S.policiesDone.slice(0,10).map(p=>`<div class="kv"><span>${esc(p.when)}</span><b>${esc(p.title)}：${esc(p.choice)}${p.action==="pivot"?"（方向転換）":p.action==="evolve"?"（新たな取り組み）":p.followup?"（フォローアップ）":""}</b></div>`).join("")}
       ${S.policyHistory && S.policyHistory.some(h=>h.followup)?`<p class="mini mt">フォローアップ判断の経緯：${S.policyHistory.filter(h=>h.followup).slice(-5).map(h=>`${esc(h.title)}→${esc(h.choice)}${h.action==="pivot"?"（方向転換）":h.action==="evolve"?"（新たな取り組みへ発展）":""}（${esc(h.when)}）`).join("／")}</p>`:""}
     </div>
+    ${lineageHtml()}
     <div class="card mb">
       <h3 style="font-size:16px">歴代政権の在任期間と比較</h3>
       <div class="kv"><span><b>あなた（${esc(S.pmName)}政権）</b></span><b>約${days.toLocaleString()}日</b></div>
@@ -9516,6 +9871,8 @@ function resumeGame(){
   ensureIdeo();
   /* 不祥事履歴・ロスター新陳代謝より前のセーブには、新フィールドをデフォルトで補ってそのまま続けられるようにする */
   ensureRosterFields();
+  /* 首相交代（後継指名）より前のセーブには、歴代首相の記録などをデフォルトで補ってそのまま続けられるようにする */
+  if(typeof ensureSuccessionFields==="function") ensureSuccessionFields();
   /* 16ポスト化・内閣の代数より前のセーブには、新ポストを空席として補い、代数まわりもデフォルトで補う */
   if(typeof ensureCabinetFields==="function") ensureCabinetFields();
   /* 不祥事クールダウンより前のセーブには、発生月の記録をデフォルトで補う */
@@ -9566,6 +9923,9 @@ function resumeGame(){
         break;
       }
       case "postCrisis": postCrisisCheck(); break;
+      case "succession": if(S.pendingEnd) renderSuccessionChoice(); else renderMain(); break;
+      case "successorPick": if(S.pendingEnd) renderSuccessorPick(); else renderMain(); break;
+      case "ageRetire": if(S.pendingEnd) renderAgeRetirementNews(); else renderMain(); break;
       case "electionSetup":
         electionCtx = ctx.ctx || null;
         if(electionCtx) startElection(electionCtx.kind, electionCtx.dissolved); else renderMain();
@@ -9599,6 +9959,8 @@ function saveArchive(rank){
     arc.unshift({ pmName:S.pmName, partyName: partyById(S.pmParty).name, months:S.turn, rank,
       cabinet: (typeof cabinetName==="function" ? cabinetName() : ""),
       endType:S.endType||"", endLabel:S.endReasonLabel||"",
+      generations: (typeof pmLineageList==="function" ? pmLineageList().length : 1),
+      lineage: (typeof pmLineageList==="function" ? deepCopy(pmLineageList()) : []),
       maxApproval:S.maxApproval, minApproval:S.minApproval, policies:S.policiesDone.length,
       career: S.pmCareer ? S.pmCareer.summary : "",
       elections:S.elections.length, electionList: deepCopy(S.elections||[]),
