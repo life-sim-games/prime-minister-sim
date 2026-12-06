@@ -3007,13 +3007,12 @@ function coalitionDiscontentHtml(pid){
   </div>`;
 }
 /* 連立に誘える党かどうか。判定は衆院の議席だけでなく参院も見る：
-   参院選だけで議席を取った新党が、誘い先の画面から漏れないようにするため。
-   既存政党はどちらかの院で8議席以上、新党はどちらかで1議席以上が目安 */
+   参院だけで議席を取った党（日本保守党・社民党など）が、誘い先の画面から
+   漏れないようにするため。国会議員を持つ党（両院合計1議席以上）は誘える。 */
 function coalitionInvitable(p){
   if(!p || !S) return false;
   const hr = S.hrSeats[p.id]||0, hc = S.hcSeats[p.id]||0;
-  if(p.isNewParty) return hr>=1 || hc>=1;
-  return hr>=8 || hc>=8 || (hr+hc)>=6;
+  return (hr+hc)>=1;
 }
 function coalitionRelOf(pid){
   if(!S || !S.coalition) return 0;
