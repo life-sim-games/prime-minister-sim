@@ -4369,7 +4369,7 @@ function confirmCoalitionSelection(){
 }
 function coalitionCondition(partyId){
   const _np = partyById(partyId);
-  if(_np && _np.condField) return {field:_np.condField, label:_np.condLabel||"政策面での配慮", desc:_np.condDesc||"重視する政策への配慮を求める"};
+  if(_np && _np.condField) return withCondDir({field:_np.condField, label:_np.condLabel||"政策面での配慮", desc:_np.condDesc||"重視する政策への配慮を求める"});
   const map = {
     gomei:{field:"child", label:"子育て・福祉の拡充", desc:"子育て支援と社会保障の後退は認めない姿勢"},
     ishin:{field:"reform", label:"行財政改革の推進", desc:"改革に後ろ向きな政策が続くと不満が高まる"},
@@ -4384,7 +4384,13 @@ function coalitionCondition(partyId){
     hoshu:{field:"defense", label:"安全保障の強化と伝統の尊重", desc:"スパイ防止法の制定など安保強化と、伝統的価値観の後退は認めない姿勢"},
     sdp:{field:"welfare", label:"社会保障の充実と平和主義", desc:"社会保障の切り下げや防衛増強の推進は連立の継続を難しくする"},
   };
-  return map[partyId] || {field:"econ", label:"経済政策での協力", desc:"経済運営での協力を求める"};
+  return withCondDir(map[partyId] || {field:"econ", label:"経済政策での協力", desc:"経済運営での協力を求める"});
+}
+/* 防衛分野の協力条件は「増強を求める党」と「抑制を求める党（共産など）」で望む向きが真逆。
+   どちら向きの条件かを dir に持たせ、政策・予算の判定が増減の向きを取り違えないようにする */
+function withCondDir(cond){
+  if(cond && cond.field==="defense") cond.dir = /抑制|削減|縮小/.test(cond.label+" "+cond.desc) ? "restrain" : "build";
+  return cond;
 }
 function coalitionStability(partyId){
   const a = partyById(S.pmParty).stance, b = partyById(partyId).stance;
@@ -6717,7 +6723,9 @@ function budgetReactionHtml(f, draft){
       const cond = coalitionCondition(pid);
       const condMap = {child:"child", welfare:"welfare", defense:"defense", local:"local"};
       if(condMap[cond.field]===f.id){
-        return up ? `連立の${cp.name}は協力の条件（${cond.label}）に沿うため歓迎し、関係は安定寄り` : `連立の${cp.name}は協力の条件（${cond.label}）に関わる削減に反発し、関係が悪化する恐れ`;
+        /* 防衛費抑制が条件の党（共産など）は、増額が反発・減額が歓迎と逆になる */
+        const aligned = (cond.field==="defense" && cond.dir==="restrain") ? !up : up;
+        return aligned ? `連立の${cp.name}は協力の条件（${cond.label}）に沿うため歓迎し、関係は安定寄り` : `連立の${cp.name}は協力の条件（${cond.label}）に反する${up?"増額":"削減"}に反発し、関係が悪化する恐れ`;
       }
       const dotC = budgetIdeoDot(f, pid);
       return (up ? (dotC>=0.5 ? `連立の${cp.name}の立ち位置にも近く、理解を得やすい` : dotC<=-0.5 ? `連立の${cp.name}の立ち位置とはずれるため、説明と調整が必要` : `連立の${cp.name}とは大きな対立にはなりにくい`)
@@ -6842,7 +6850,11 @@ function confirmBudget(){
     coalitionPartnerIds().forEach(pid=>{
       const cond = coalitionCondition(pid);
       const condMap = {child:"child", welfare:"welfare", defense:"defense", local:"local"};
-      if(condMap[cond.field]===f.id) coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d*1.2, -5, 5);
+      if(condMap[cond.field]===f.id){
+        /* 防衛費抑制が条件の党（共産など）は、増額が違反・減額が履行と逆向きに効く */
+        const dirSign = (cond.field==="defense" && cond.dir==="restrain") ? -1 : 1;
+        coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d*1.2*dirSign, -5, 5);
+      }
       else coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d * budgetIdeoDot(f, pid) * 0.7, -3, 3);
     });
   });
@@ -7031,7 +7043,9 @@ function suppReactionHtml(f){
       const cp = partyById(pid);
       const cond = coalitionCondition(pid);
       const condMap = {child:"child", welfare:"welfare", defense:"defense", local:"local"};
-      if(condMap[cond.field]===f.id) return `連立の${cp.name}は協力の条件（${cond.label}）に沿うため歓迎し、関係は安定寄り`;
+      if(condMap[cond.field]===f.id) return (cond.field==="defense" && cond.dir==="restrain")
+        ? `連立の${cp.name}は協力の条件（${cond.label}）に反する重点配分に反発し、関係が悪化する恐れ`
+        : `連立の${cp.name}は協力の条件（${cond.label}）に沿うため歓迎し、関係は安定寄り`;
       const dotC = budgetIdeoDot(f, pid);
       return dotC>=0.5 ? `連立の${cp.name}の立ち位置にも近く、理解を得やすい` : dotC<=-0.5 ? `連立の${cp.name}の立ち位置とはずれるため、説明と調整が必要` : `連立の${cp.name}とは大きな対立にはなりにくい`;
     }).join("／");
@@ -7158,7 +7172,11 @@ function confirmSuppBudget(){
     coalitionPartnerIds().forEach(pid=>{
       const cond = coalitionCondition(pid);
       const condMap = {child:"child", welfare:"welfare", defense:"defense", local:"local"};
-      if(condMap[cond.field]===f.id) coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d*1.2, -5, 5);
+      if(condMap[cond.field]===f.id){
+        /* 防衛費抑制が条件の党（共産など）は、増額が違反・減額が履行と逆向きに効く */
+        const dirSign = (cond.field==="defense" && cond.dir==="restrain") ? -1 : 1;
+        coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d*1.2*dirSign, -5, 5);
+      }
       else coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d * budgetIdeoDot(f, pid) * 0.7, -3, 3);
     });
   });
@@ -7709,11 +7727,16 @@ function coalitionPolicyHit(cond, p, opt){
   if(cond.field==="energy" && p.id==="nuclear" && opt.label.includes("進める") && !opt.label.includes("慎重")) hit = -10;
   if(cond.field==="tax" && p.id==="tax" && opt.label.includes("減税")) hit = +7;
   if(cond.field==="tax" && p.id==="tax" && opt.label.includes("行わず")) hit = -6;
-  if(cond.field==="defense" && p.id==="defense" && opt.label.includes("抑え")) hit = -8;
-  if(cond.field==="defense" && p.id==="defense" && opt.cost>=3) hit = +6;
+  /* 防衛の向きは党の条件しだい：増強派（自民・保守など）は増額が履行・抑制が違反、
+     抑制派（共産など）はその逆。以前は増強派の向きで固定され、抑制派で判定が逆転していた */
+  if(cond.field==="defense" && p.id==="defense" && opt.label.includes("抑え")) hit = cond.dir==="restrain" ? 8 : -8;
+  if(cond.field==="defense" && p.id==="defense" && opt.cost>=3) hit = cond.dir==="restrain" ? -6 : 6;
   if(cond.field==="local" && p.id==="local" && opt.cost>=2) hit = +6;
   if(cond.field==="reform" && (opt.eff.fisc||0) >= 2) hit = +5;
   if(cond.field==="welfare" && (opt.cost||0)>=2) hit = +5;
+  /* 「平和主義」を条件に掲げる福祉系パートナー（社民など）は、防衛増強を条件への違反として扱う。
+     汎用の「支出の大きい政策＝歓迎」ルールよりこちらを優先する */
+  if(cond.field==="welfare" && p.id==="defense" && opt.cost>=3 && (cond.label+" "+cond.desc).includes("平和")) hit = -6;
   return hit;
 }
 /* 協力の条件への反応は、すべての連立パートナーそれぞれについて判定する */
