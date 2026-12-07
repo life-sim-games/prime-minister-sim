@@ -110,8 +110,44 @@ h1,h2,h3{font-family:"Shippori Mincho",serif;margin:0}
 .chip b{color:var(--ink)}
 .chip.warn b{color:var(--red)}
 
+/* ---------- タブ切り替え（長い選択画面の分割表示） ---------- */
+.tabbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabbtn{
+  flex:1 1 100px;border:1.5px solid var(--line2);background:var(--card);color:var(--ink2);
+  padding:9px 8px;border-radius:8px;font-size:13.5px;font-weight:700;text-align:center;
+}
+.tabbtn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.tabbtn .tab-badge{
+  display:inline-block;min-width:20px;padding:1px 6px;margin-left:5px;border-radius:10px;
+  background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:1.5;text-align:center;
+}
+.tabbtn.on .tab-badge{background:#fff;color:var(--red)}
+
 /* ---------- HUD ---------- */
-.hud{position:sticky;top:0;z-index:30;background:var(--bg);padding-top:10px}
+.hud{padding-top:10px}
+/* スクロール追従の細いステータスバー：大きなHUD全体を追従させるのはやめ、
+   HUDが画面外へ出たときだけ年月・支持率・与党の衆参議席を載せた細いバーを
+   画面上部に固定表示する。中身と表示切替はJS（refreshMiniHud）が担う */
+.mini-hud{
+  position:fixed;top:0;left:0;right:0;z-index:80;pointer-events:none;
+  background:var(--card);border-bottom:1px solid var(--line2);box-shadow:0 2px 8px rgba(40,32,18,.16);
+  transform:translateY(-110%);transition:transform .22s ease;
+  padding-top:env(safe-area-inset-top,0px);
+}
+.mini-hud.on{transform:translateY(0);pointer-events:auto;cursor:pointer}
+.mini-hud-in{
+  max-width:860px;margin:0 auto;padding:6px 14px;display:flex;align-items:center;gap:10px;
+  font-size:12.5px;white-space:nowrap;overflow:hidden;line-height:1.3;
+}
+.mini-hud .mh-date{font-family:"Shippori Mincho",serif;font-weight:800}
+.mini-hud .mh-appr{font-weight:900;color:var(--navy);font-size:14px}
+.mini-hud .mh-appr.low{color:var(--red)}
+.mini-hud .mh-sep{color:var(--line2)}
+.mini-hud .mh-lab{color:var(--ink2);font-size:11px}
+.mini-hud .mh-delta{font-weight:700;font-size:11.5px}
+.mini-hud .mh-delta.up{color:var(--good)}.mini-hud .mh-delta.down{color:var(--bad)}
+.mini-hud .mh-top{margin-left:auto;color:var(--ink3);font-size:11px;flex:0 0 auto}
+@media(max-width:560px){.mini-hud-in{gap:7px;font-size:12px;padding:5px 12px}.mini-hud .mh-appr{font-size:13px}}
 .hud-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .hud-date{font-family:"Shippori Mincho",serif;font-weight:800;font-size:19px}
 .hud-pm{font-size:13px;color:var(--ink2)}
@@ -173,7 +209,23 @@ button.stat-cell{text-align:left;font:inherit;color:inherit;width:100%}
 /* ---------- 狭い画面向けの圧縮（スマホ表示改善） ---------- */
 /* 出生率タイル：広い画面では従来どおり全幅、狭い画面では他のタイルと並ぶ半幅に */
 .birth-cell{grid-column:1/-1}
-.ideo-toggle{display:none}
+/* 政権の色カード：見出しと要点（ずれ・結束・好感）だけを初期表示し、詳細は開閉式にする。
+   開閉状態はJS側（ideoCardOpen）で保持し、画面の再描画ではリセットしない */
+.ideo-card .ideo-detail{display:none}
+.ideo-card.open .ideo-detail{display:block}
+.ideo-toggle{display:block;width:100%;margin-top:10px;background:transparent;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;color:var(--navy);font-family:inherit;cursor:pointer}
+.ideo-toggle .t-open{display:none}
+.ideo-card.open .ideo-toggle .t-open{display:inline}
+.ideo-card.open .ideo-toggle .t-closed{display:none}
+/* 仕様メモ：選択画面などの長いガイダンスの格納先。要約だけを常時表示し、詳細は開閉式。
+   開閉状態はJS側（specMemoOpen）で保持し、画面の再描画ではリセットしない */
+.spec-memo{margin-top:10px}
+.spec-memo .memo-body{display:none;margin-top:8px}
+.spec-memo.open .memo-body{display:block}
+.memo-toggle{display:block;width:100%;background:transparent;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;color:var(--navy);font-family:inherit;cursor:pointer}
+.memo-toggle .t-open{display:none}
+.spec-memo.open .memo-toggle .t-open{display:inline}
+.spec-memo.open .memo-toggle .t-closed{display:none}
 @media(max-width:560px){
   .birth-cell{grid-column:auto}
   /* HUDを約300px前後に圧縮：余白と文字を詰める */
@@ -197,13 +249,6 @@ button.stat-cell{text-align:left;font:inherit;color:inherit;width:100%}
   .cd b{font-size:13px}
   .twist-banner{padding:6px 10px;font-size:12px;margin-top:6px}
   .resign-zone{padding:11px 12px}
-  /* 政権の色カード：狭い画面では要約（ずれ・結束・好感）だけを初期表示し、タップで全文を開く */
-  .ideo-card .ideo-detail{display:none}
-  .ideo-card.open .ideo-detail{display:block}
-  .ideo-toggle{display:block;width:100%;margin-top:10px;background:transparent;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;color:var(--navy)}
-  .ideo-toggle .t-open{display:none}
-  .ideo-card.open .ideo-toggle .t-open{display:inline}
-  .ideo-card.open .ideo-toggle .t-closed{display:none}
 }
 
 /* ---------- 勢力図 ---------- */
@@ -423,6 +468,7 @@ label.fl{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin
 </head>
 <body>
 <div class="wrap" id="app"></div>
+<div id="miniHud" class="mini-hud" onclick="miniHudToTop()" title="画面上部（ステータス全体）へ戻る"></div>
 
 <script>
 "use strict";
@@ -433,33 +479,34 @@ label.fl{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin
    ========================================================= */
 
 /* ---------------- 政党データ ---------------- */
-/* seats: 衆院465 / 参院248。2026年11月現在の国会（衆参両院の公式会派名簿など）をもとに、政党単位へ整理したゲーム開始時点の勢力図。支持率はNHK 2026年10月調査が目安 */
+/* seats: 衆院465 / 参院248。2026年11月現在の国会（衆参両院の公式会派名簿など）をもとに、政党単位へ整理したゲーム開始時点の勢力図。支持率はNHK 2026年10月調査が目安
+   2026-12-07鮮度監査：議席数は衆院＝2026年9月28日時点の会派別構成、参院＝参議院公式の会派別所属議員数（2026年12月6日現在）と照合し、現行値が最新と一致することを確認（議長・副議長は所属政党に含める本作の集計方法どおり）。支持率はNHK 2026年11月6〜8日調査の値に更新 */
 const PARTIES = [
-  {id:"ldp",  name:"自由民主党", short:"自民", color:"#c0392b", hr:315, hc:101, support:35.3, ideo:{cons:1.3,hawk:1.1,gov:0.4,fisc:0.5},
+  {id:"ldp",  name:"自由民主党", short:"自民", color:"#c0392b", hr:315, hc:100, support:35.9, ideo:{cons:1.3,hawk:1.1,gov:0.4,fisc:0.5}, /* 参院は山崎正昭議員の死去（2026年11月13日）で福井選挙区が欠員となり100議席。欠員分は「その他・無所属」側で受ける */
    stance:{econ:"市場重視", welfare:"中庸", defense:"増強", energy:"原発活用", child:"中庸", local:"地方重視"}},
-  {id:"gomei",name:"公明党", short:"公明", color:"#e67e22", hr:28, hc:21, support:2.3, ideo:{cons:-0.2,hawk:-1.0,gov:1.0,fisc:0.8},
+  {id:"gomei",name:"公明党", short:"公明", color:"#e67e22", hr:28, hc:21, support:1.3, ideo:{cons:-0.2,hawk:-1.0,gov:1.0,fisc:0.8},
    stance:{econ:"中庸", welfare:"拡充", defense:"抑制", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"cdp",  name:"立憲民主党", short:"立憲", color:"#2471a3", hr:0, hc:39, support:3.0, ideo:{cons:-1.3,hawk:-0.7,gov:0.9,fisc:-0.5},
+  {id:"cdp",  name:"立憲民主党", short:"立憲", color:"#2471a3", hr:0, hc:39, support:3.5, ideo:{cons:-1.3,hawk:-0.7,gov:0.9,fisc:-0.5},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"minshu",name:"民主改革の会", short:"民主", color:"#4a7fb5", hr:18, hc:0, support:0.5, ideo:{cons:-0.7,hawk:-0.2,gov:0.6,fisc:0.3},
+  {id:"minshu",name:"民主改革の会", short:"民主", color:"#4a7fb5", hr:18, hc:0, support:0.4, ideo:{cons:-0.7,hawk:-0.2,gov:0.6,fisc:0.3},
    stance:{econ:"中庸", welfare:"拡充", defense:"中庸", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"ishin",name:"日本維新の会", short:"維新", color:"#27ae60", hr:36, hc:19, support:2.7, ideo:{cons:0.6,hawk:1.0,gov:-1.6,fisc:-0.9},
+  {id:"ishin",name:"日本維新の会", short:"維新", color:"#27ae60", hr:36, hc:19, support:2.4, ideo:{cons:0.6,hawk:1.0,gov:-1.6,fisc:-0.9},
    stance:{econ:"規制改革", welfare:"効率化", defense:"増強", energy:"原発活用", child:"中庸", local:"地方分権"}},
-  {id:"dpfp", name:"国民民主党", short:"国民", color:"#f1c40f", hr:28, hc:25, support:2.7, ideo:{cons:0.2,hawk:0.5,gov:-0.3,fisc:1.1},
+  {id:"dpfp", name:"国民民主党", short:"国民", color:"#f1c40f", hr:28, hc:25, support:3.4, ideo:{cons:0.2,hawk:0.5,gov:-0.3,fisc:1.1},
    stance:{econ:"減税", welfare:"中庸", defense:"中庸", energy:"原発活用", child:"拡充", local:"中庸"}},
-  {id:"inochi",name:"いのちの党", short:"いのち", color:"#d6336c", hr:1, hc:5, support:0.3, ideo:{cons:-1.2,hawk:-1.4,gov:1.9,fisc:1.5},
+  {id:"inochi",name:"いのちの党", short:"いのち", color:"#d6336c", hr:1, hc:5, support:0.6, ideo:{cons:-1.2,hawk:-1.4,gov:1.9,fisc:1.5},
    stance:{econ:"積極財政", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"jcp",  name:"日本共産党", short:"共産", color:"#922b21", hr:4, hc:7, support:2.6, ideo:{cons:-1.7,hawk:-1.9,gov:1.7,fisc:1.2},
+  {id:"jcp",  name:"日本共産党", short:"共産", color:"#922b21", hr:4, hc:7, support:2.8, ideo:{cons:-1.7,hawk:-1.9,gov:1.7,fisc:1.2},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"sansei",name:"参政党", short:"参政", color:"#e67e22", hr:15, hc:15, support:2.6, ideo:{cons:1.8,hawk:0.9,gov:0.3,fisc:1.0},
+  {id:"sansei",name:"参政党", short:"参政", color:"#e67e22", hr:15, hc:15, support:3.0, ideo:{cons:1.8,hawk:0.9,gov:0.3,fisc:1.0},
    stance:{econ:"中庸", welfare:"中庸", defense:"増強", energy:"慎重", child:"拡充", local:"地方重視"}},
-  {id:"mirai",name:"チームみらい", short:"みらい", color:"#0f9b8e", hr:11, hc:2, support:1.2, ideo:{cons:-0.2,hawk:0.0,gov:-0.2,fisc:-0.3},
+  {id:"mirai",name:"チームみらい", short:"みらい", color:"#0f9b8e", hr:11, hc:2, support:0.9, ideo:{cons:-0.2,hawk:0.0,gov:-0.2,fisc:-0.3},
    stance:{econ:"規制改革", welfare:"効率化", defense:"中庸", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"hoshu",name:"日本保守党", short:"保守", color:"#1a5276", hr:0, hc:2, support:0.7, ideo:{cons:1.9,hawk:1.2,gov:-0.4,fisc:-0.5},
+  {id:"hoshu",name:"日本保守党", short:"保守", color:"#1a5276", hr:0, hc:2, support:1.0, ideo:{cons:1.9,hawk:1.2,gov:-0.4,fisc:-0.5},
    stance:{econ:"減税", welfare:"中庸", defense:"増強", energy:"原発活用", child:"中庸", local:"中庸"}},
   {id:"sdp",  name:"社会民主党", short:"社民", color:"#e74c3c", hr:0, hc:2, support:0.3, ideo:{cons:-1.6,hawk:-1.8,gov:1.5,fisc:1.0},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"other",name:"その他・無所属", short:"他", color:"#888888", hr:9, hc:10, support:5, ideo:{cons:0,hawk:0,gov:0,fisc:0},
+  {id:"other",name:"その他・無所属", short:"他", color:"#888888", hr:9, hc:11, support:5, ideo:{cons:0,hawk:0,gov:0,fisc:0}, /* 参院11は自民の欠員1を含む（合計248を維持するための扱い） */
    stance:{econ:"中庸", welfare:"中庸", defense:"中庸", energy:"中庸", child:"中庸", local:"中庸"}},
 ];
 const HR_TOTAL = 465, HC_TOTAL = 248;
@@ -478,7 +525,6 @@ const PM_CANDIDATES = [
   {name:"上川 陽子", party:"ldp", career:"元外務大臣・法務大臣。国際派で、堅実な答弁に定評がある。", skill:80, pop:56, debate:70, risk:12, base:47},
   {name:"小林 鷹之", party:"ldp", career:"党政務調査会長・元経済安全保障担当大臣。次世代リーダーの一人として総裁選にも挑んだ政策通。", skill:76, pop:62, debate:74, risk:22, base:48},
   {name:"岸田 文雄", party:"ldp", career:"元内閣総理大臣・外務大臣。自民党総裁として政権を担い、外交と経済政策を主導した。", skill:80, pop:55, debate:70, risk:14, base:49},
-  {name:"菅 義偉", party:"ldp", career:"元内閣総理大臣・官房長官。歴代最長クラスの官房長官を務め、携帯料金の引き下げなど改革を実行した実務派。", skill:82, pop:60, debate:66, risk:16, base:50},
   {name:"加藤 勝信", party:"ldp", career:"財務大臣・元官房長官・厚生労働大臣。官邸と財政の両方を知る実務派。", skill:84, pop:52, debate:70, risk:12, base:48},
   {name:"野田 聖子", party:"ldp", career:"元総務大臣・少子化担当大臣。女性活躍と少子化対策を長く訴えてきた。", skill:74, pop:60, debate:68, risk:18, base:47},
   {name:"西村 康稔", party:"ldp", career:"元経済産業大臣・経済財政担当大臣。コロナ対策担当相も務めた政策通。", skill:78, pop:54, debate:72, risk:28, base:47},
@@ -486,10 +532,10 @@ const PM_CANDIDATES = [
   /* 立憲民主党（現在は参議院のみの政党） */
   {name:"水岡 俊一", party:"cdp", career:"立憲民主党代表・参議院議員。教職員出身で、参院を地盤に党の再建を率いる。", skill:70, pop:48, debate:68, risk:16, base:42},
   {name:"辻元 清美", party:"cdp", career:"元国土交通副大臣。立憲民主党副代表も務めた論客で、国会質疑の切れ味に定評がある。", skill:70, pop:58, debate:78, risk:22, base:43},
-  /* 公明党 */
-  {name:"岡本 三成", party:"gomei", career:"公明党代表。元外務副大臣・金融機関出身。国際金融と外交に通じる。", skill:74, pop:52, debate:62, risk:12, base:44},
-  {name:"斉藤 鉄夫", party:"gomei", career:"元国土交通大臣・環境大臣。科学技術出身の実務派で、与党内の調整役も担ってきた。", skill:74, pop:52, debate:62, risk:10, base:44},
-  {name:"竹谷 とし子", party:"gomei", career:"参議院議員・元財務副大臣。公認会計士出身で、財政と行政改革に通じる。", skill:76, pop:52, debate:64, risk:12, base:43},
+  /* 公明党（筆頭＝党首。現代表は岡本三成＝2026年10月3日の党大会で就任。竹谷とし子は代表代行） */
+  {name:"岡本 三成", party:"gomei", career:"公明党代表・衆議院議員。元外務副大臣で、金融機関出身。2026年10月の党大会で代表に就任した。国際金融と外交に通じる。", skill:74, pop:52, debate:62, risk:12, base:44},
+  {name:"竹谷 とし子", party:"gomei", career:"公明党代表代行・参議院議員。元財務副大臣で、公認会計士出身。財政と行政改革に通じる。", skill:76, pop:52, debate:64, risk:12, base:43},
+  {name:"斉藤 鉄夫", party:"gomei", career:"前公明党代表・元国土交通大臣・環境大臣。科学技術出身の実務派で、与党内の調整役も担ってきた。", skill:74, pop:52, debate:62, risk:10, base:44},
   /* 民主改革の会 */
   {name:"小川 淳也", party:"minshu", career:"民主改革の会代表。元総務省の官僚出身で、政策通として知られる。", skill:74, pop:56, debate:72, risk:16, base:44},
   {name:"野田 佳彦", party:"minshu", career:"元内閣総理大臣・元財務大臣。中道改革連合の初代共同代表を務めた。", skill:82, pop:58, debate:82, risk:16, base:46},
@@ -536,13 +582,11 @@ const MINISTER_POOL = [
   {name:"中谷 元", party:"ldp", spec:"防衛", skill:80, pop:50, debate:66, risk:14, ped:3},
   {name:"木原 稔", party:"ldp", spec:"官房", specs:["防衛","財務"], skill:76, pop:52, debate:68, risk:20, ped:3},
   {name:"福岡 資麿", party:"ldp", spec:"厚生労働", skill:72, pop:44, debate:60, risk:14, ped:3},
-  {name:"武見 敬三", party:"ldp", spec:"厚生労働", skill:76, pop:48, debate:64, risk:12, ped:3},
   {name:"武藤 容治", party:"ldp", spec:"経済産業", skill:70, pop:46, debate:60, risk:16, ped:3},
   {name:"村上 誠一郎", party:"ldp", spec:"総務", skill:74, pop:50, debate:72, risk:22, ped:3},
   {name:"平 将明", party:"ldp", spec:"デジタル", specs:["経済産業"], skill:72, pop:56, debate:66, risk:20, ped:2},
   {name:"西村 康稔", party:"ldp", spec:"経済産業", specs:["経済財政"], skill:78, pop:54, debate:70, risk:30, ped:3},
   {name:"上川 陽子", party:"ldp", spec:"外務", specs:["法務"], skill:78, pop:58, debate:72, risk:12, ped:3},
-  {name:"菅 義偉", party:"ldp", spec:"官房", specs:["総務"], skill:80, pop:60, debate:66, risk:14, ped:3},
   {name:"松野 博一", party:"ldp", spec:"官房", specs:["文部科学"], skill:74, pop:46, debate:64, risk:16, ped:3},
   {name:"岸田 文雄", party:"ldp", spec:"外務", skill:78, pop:55, debate:68, risk:12, ped:3},
   {name:"石破 茂", party:"ldp", spec:"防衛", specs:["農林水産","地方創生"], skill:78, pop:60, debate:78, risk:20, ped:3},
@@ -554,7 +598,6 @@ const MINISTER_POOL = [
   {name:"高市 早苗", party:"ldp", spec:"総務", skill:74, pop:72, debate:80, risk:36, ped:3},
   {name:"金子 恭之", party:"ldp", spec:"総務", specs:["国土交通"], skill:72, pop:48, debate:62, risk:12, ped:3},
   {name:"野田 聖子", party:"ldp", spec:"総務", skill:74, pop:60, debate:66, risk:18, ped:3},
-  {name:"松本 剛明", party:"ldp", spec:"総務", specs:["外務"], skill:74, pop:48, debate:64, risk:14, ped:3},
   {name:"後藤 茂之", party:"ldp", spec:"厚生労働", specs:["経済財政"], skill:74, pop:48, debate:64, risk:12, ped:3},
   {name:"小泉 進次郎", party:"ldp", spec:"防衛", specs:["環境","農林水産"], skill:66, pop:82, debate:64, risk:32, ped:3},
   {name:"萩生田 光一", party:"ldp", spec:"経済産業", specs:["文部科学"], skill:74, pop:52, debate:66, risk:32, ped:3},
@@ -564,9 +607,7 @@ const MINISTER_POOL = [
   {name:"平井 卓也", party:"ldp", spec:"経済産業", specs:["デジタル"], skill:72, pop:52, debate:64, risk:16, ped:3},
   {name:"稲田 朋美", party:"ldp", spec:"防衛", skill:68, pop:52, debate:62, risk:28, ped:3},
   {name:"小野寺 五典", party:"ldp", spec:"防衛", skill:78, pop:52, debate:68, risk:12, ped:3},
-  {name:"佐藤 正久", party:"ldp", spec:"防衛", specs:["外務"], skill:72, pop:54, debate:64, risk:16, ped:2},
   {name:"長島 昭久", party:"ldp", spec:"防衛", skill:72, pop:50, debate:68, risk:16, ped:2},
-  {name:"宇都 隆史", party:"ldp", spec:"防衛", specs:["外務"], skill:68, pop:50, debate:60, risk:14, ped:2},
   {name:"武部 新", party:"ldp", spec:"総務", skill:72, pop:50, debate:62, risk:16, ped:3},
   {name:"城内 実", party:"ldp", spec:"財務", skill:74, pop:48, debate:64, risk:14, ped:3},
   {name:"赤澤 亮正", party:"ldp", spec:"経済産業", specs:["経済財政"], skill:72, pop:48, debate:62, risk:14, ped:3},
@@ -574,6 +615,15 @@ const MINISTER_POOL = [
   {name:"村井 英樹", party:"ldp", spec:"官房", skill:70, pop:48, debate:64, risk:14, ped:2},
   {name:"細野 豪志", party:"ldp", spec:"復興・防災", specs:["環境"], skill:82, pop:58, debate:74, risk:24, ped:3},
   {name:"江渡 聡徳", party:"ldp", spec:"防衛", specs:["外務"], skill:76, pop:48, debate:64, risk:14, ped:3},
+  /* 第2次高市改造内閣の現職大臣のうち未収録だった7人（2026-12-07裏取りで追加）。
+     2024年総選挙シナリオ側の名簿には含めない（ROSTER_2024.exclude で除外） */
+  {name:"藤井 比早之", party:"ldp", spec:"総務", skill:74, pop:48, debate:64, risk:12, ped:3},
+  {name:"関 芳弘", party:"ldp", spec:"文部科学", skill:72, pop:46, debate:62, risk:12, ped:3},
+  {name:"上野 賢一郎", party:"ldp", spec:"厚生労働", skill:74, pop:48, debate:64, risk:12, ped:3},
+  {name:"井林 辰憲", party:"ldp", spec:"国土交通", skill:72, pop:48, debate:62, risk:12, ped:3},
+  {name:"笹川 博義", party:"ldp", spec:"環境", specs:["農林水産"], skill:72, pop:46, debate:62, risk:14, ped:3},
+  {name:"古川 俊治", party:"ldp", spec:"デジタル", specs:["厚生労働"], skill:74, pop:48, debate:62, risk:12, ped:3},
+  {name:"葉梨 康弘", party:"ldp", spec:"法務", skill:74, pop:48, debate:64, risk:12, ped:3},
   /* 公明党（実在） */
   {name:"斉藤 鉄夫", party:"gomei", spec:"総務", specs:["国土交通","環境"], skill:74, pop:52, debate:62, risk:10, ped:3},
   {name:"岡本 三成", party:"gomei", spec:"外務", skill:74, pop:50, debate:62, risk:12, ped:3},
@@ -581,7 +631,7 @@ const MINISTER_POOL = [
   {name:"赤羽 一嘉", party:"gomei", spec:"国土交通", specs:["経済産業"], skill:72, pop:48, debate:60, risk:12, ped:3},
   {name:"西田 実仁", party:"gomei", spec:"官房", skill:72, pop:46, debate:64, risk:10, ped:2},
   {name:"中野 洋昌", party:"gomei", spec:"国土交通", specs:["総務"], skill:72, pop:52, debate:62, risk:12, ped:3},
-  {name:"竹谷 とし子", party:"gomei", spec:"財務", skill:76, pop:52, debate:64, risk:10, ped:2},
+  {name:"竹谷 とし子", party:"gomei", spec:"財務", skill:76, pop:52, debate:64, risk:10, ped:3},
   {name:"谷合 正明", party:"gomei", spec:"経済産業", specs:["農林水産"], skill:70, pop:48, debate:62, risk:12, ped:2},
   {name:"秋野 公造", party:"gomei", spec:"厚生労働", specs:["復興・防災"], skill:72, pop:46, debate:62, risk:12, ped:2},
   {name:"里見 隆治", party:"gomei", spec:"経済産業", skill:66, pop:46, debate:58, risk:12, ped:1},
@@ -599,7 +649,7 @@ const MINISTER_POOL = [
   {name:"小川 淳也", party:"minshu", spec:"総務", skill:74, pop:56, debate:72, risk:16, ped:2},
   {name:"野田 佳彦", party:"minshu", spec:"財務", skill:82, pop:58, debate:82, risk:16, ped:3},
   {name:"長妻 昭", party:"minshu", spec:"厚生労働", skill:76, pop:50, debate:74, risk:18, ped:3},
-  {name:"階 猛", party:"minshu", spec:"総務", skill:72, pop:48, debate:66, risk:14, ped:2},
+  {name:"階 猛", party:"minshu", spec:"財務", skill:72, pop:48, debate:66, risk:14, ped:2}, /* 日銀出身で財務・金融が専門（ネクスト財務大臣。2026-12-07にプレイヤー指摘で総務→財務へ修正） */
   {name:"後藤 祐一", party:"minshu", spec:"経済産業", skill:72, pop:48, debate:66, risk:14, ped:2},
   {name:"落合 貴之", party:"minshu", spec:"財務", skill:70, pop:48, debate:64, risk:12, ped:2},
   {name:"重徳 和彦", party:"minshu", spec:"財務", skill:74, pop:50, debate:68, risk:12, ped:2},
@@ -633,7 +683,6 @@ const MINISTER_POOL = [
   {name:"青柳 仁士", party:"ishin", spec:"外務", skill:68, pop:50, debate:62, risk:16, ped:1},
   {name:"前原 誠司", party:"ishin", spec:"外務", specs:["国土交通"], skill:78, pop:56, debate:72, risk:20, ped:3},
   {name:"遠藤 敬", party:"ishin", spec:"官房", skill:70, pop:46, debate:62, risk:14, ped:2},
-  {name:"柳ヶ瀬 裕文", party:"ishin", spec:"財務", skill:68, pop:48, debate:66, risk:16, ped:2},
   {name:"馬場 伸幸", party:"ishin", spec:"総務", skill:70, pop:52, debate:64, risk:20, ped:2},
   {name:"猪瀬 直樹", party:"ishin", spec:"総務", specs:["地方創生"], skill:70, pop:60, debate:68, risk:26, ped:2},
   {name:"片山 大介", party:"ishin", spec:"総務", skill:64, pop:46, debate:60, risk:12, ped:1},
@@ -653,7 +702,6 @@ const MINISTER_POOL = [
   {name:"田村 智子", party:"jcp", spec:"厚生労働", skill:74, pop:56, debate:78, risk:16, ped:3},
   {name:"小池 晃", party:"jcp", spec:"厚生労働", skill:74, pop:54, debate:78, risk:14, ped:2},
   {name:"大門 実紀史", party:"jcp", spec:"財務", skill:72, pop:48, debate:72, risk:12, ped:2},
-  {name:"山下 芳生", party:"jcp", spec:"総務", skill:68, pop:46, debate:66, risk:12, ped:2},
   {name:"塩川 鉄也", party:"jcp", spec:"総務", skill:66, pop:46, debate:62, risk:12, ped:1},
   {name:"吉良 よし子", party:"jcp", spec:"厚生労働", specs:["文部科学"], skill:66, pop:56, debate:68, risk:14, ped:1},
   {name:"岩渕 友", party:"jcp", spec:"経済産業", skill:62, pop:48, debate:62, risk:12, ped:1},
@@ -697,6 +745,7 @@ const MINISTER_POOL = [
   {name:"生稲 晃子", party:"ldp", spec:"外務", skill:58, pop:68, debate:56, risk:16, ped:1},
   {name:"今井 絵理子", party:"ldp", spec:"厚生労働", skill:56, pop:70, debate:54, risk:18, ped:1},
   {name:"鈴木 馨祐", party:"ldp", spec:"法務", skill:74, pop:52, debate:66, risk:14, ped:3},
+  {name:"山下 貴司", party:"ldp", spec:"法務", skill:76, pop:50, debate:68, risk:12, ped:3},
   {name:"江藤 拓", party:"ldp", spec:"農林水産", skill:74, pop:50, debate:64, risk:22, ped:3},
   {name:"加藤 鮎子", party:"ldp", spec:"厚生労働", skill:68, pop:56, debate:62, risk:14, ped:3},
   {name:"英利 アルフィヤ", party:"ldp", spec:"外務", skill:66, pop:60, debate:64, risk:16, ped:1},
@@ -711,32 +760,17 @@ const MINISTER_POOL = [
   {name:"小西 洋之", party:"cdp", spec:"総務", specs:["法務"], skill:68, pop:54, debate:76, risk:20, ped:2},
   {name:"杉尾 秀哉", party:"cdp", spec:"総務", skill:66, pop:56, debate:68, risk:16, ped:2},
   /* 民主改革の会（実在・追加） */
-  {name:"泉 健太", party:"minshu", spec:"官房", skill:72, pop:58, debate:72, risk:16, ped:3},
-  {name:"玄葉 光一郎", party:"minshu", spec:"外務", skill:74, pop:50, debate:66, risk:12, ped:3},
-  {name:"大串 博志", party:"minshu", spec:"財務", skill:74, pop:50, debate:68, risk:12, ped:2},
-  {name:"山井 和則", party:"minshu", spec:"厚生労働", skill:70, pop:48, debate:72, risk:14, ped:2},
-  {name:"米山 隆一", party:"minshu", spec:"厚生労働", specs:["総務"], skill:70, pop:56, debate:72, risk:22, ped:1},
-  {name:"吉田 晴美", party:"minshu", spec:"総務", skill:64, pop:58, debate:62, risk:14, ped:1},
+  {name:"泉 健太", party:"other", spec:"官房", skill:72, pop:58, debate:72, risk:16, ped:3},
   /* 日本維新の会（実在・追加） */
   {name:"嘉田 由紀子", party:"ishin", spec:"地方創生", specs:["環境"], skill:68, pop:56, debate:64, risk:14, ped:2},
   {name:"金村 龍那", party:"ishin", spec:"経済産業", skill:64, pop:52, debate:62, risk:16, ped:1},
   /* 国民民主党（実在・追加） */
   {name:"牛田 茉友", party:"dpfp", spec:"厚生労働", skill:60, pop:62, debate:60, risk:12, ped:0},
   /* いのちの党（実在・追加） */
-  {name:"櫛渕 万里", party:"inochi", spec:"外務", skill:64, pop:54, debate:66, risk:16, ped:2},
-  {name:"大石 あきこ", party:"inochi", spec:"総務", skill:62, pop:56, debate:70, risk:22, ped:1},
-  {name:"やはた 愛", party:"inochi", spec:"厚生労働", skill:56, pop:62, debate:58, risk:20, ped:0},
   /* 日本共産党（実在・追加） */
-  {name:"志位 和夫", party:"jcp", spec:"総務", skill:76, pop:56, debate:80, risk:14, ped:3},
-  {name:"本村 伸子", party:"jcp", spec:"厚生労働", skill:62, pop:50, debate:62, risk:12, ped:1},
-  {name:"赤嶺 政賢", party:"jcp", spec:"防衛", skill:66, pop:48, debate:62, risk:10, ped:3},
-  {name:"田村 貴昭", party:"jcp", spec:"農林水産", skill:64, pop:48, debate:62, risk:12, ped:1},
-  {name:"井上 哲士", party:"jcp", spec:"外務", specs:["防衛"], skill:66, pop:46, debate:72, risk:10, ped:2},
   /* 参政党（実在・追加） */
-  {name:"鈴木 敦", party:"sansei", spec:"財務", skill:62, pop:52, debate:64, risk:18, ped:1},
   /* 無所属（実在・追加。新垣クニオは2025年11月に社民党を離党し無所属のため、
      ゲーム内の「その他・無所属」(other) として登録） */
-  {name:"新垣 クニオ", party:"other", spec:"防衛", skill:60, pop:48, debate:58, risk:12, ped:1},
   /* 架空の若手議員枠（各党の候補数をそろえるための補充。すべて架空の人物） */
   {name:"佐伯 涼子", party:"ldp", spec:"厚生労働", skill:80, pop:64, debate:70, risk:20, ped:1, fic:true, note:"架空の人物：元厚労官僚の若手議員"},
   {name:"堂島 健吾", party:"ldp", spec:"経済産業", skill:74, pop:60, debate:64, risk:36, fic:true, note:"架空の人物：元商社マンの当選2回"},
@@ -987,7 +1021,7 @@ const CIVILIAN_POOL = [
 const BIO_DATA = {
   "高市 早苗":{age:65,terms:10}, "石破 茂":{age:69,terms:13}, "小泉 進次郎":{age:45,terms:7}, "林 芳正":{age:65,terms:7},
   "河野 太郎":{age:63,terms:10}, "野田 佳彦":{age:69,terms:11}, "玉木 雄一郎":{age:57,terms:6}, "吉村 洋文":{age:51,terms:1},
-  "小林 鷹之":{age:52,terms:5}, "枝野 幸男":{age:62,terms:11}, "泉 健太":{age:52,terms:9},
+  "小林 鷹之":{age:52,terms:5}, "枝野 幸男":{age:62,terms:11}, "泉 健太":{age:52,terms:10},
   "田村 智子":{age:61,terms:5}, "神谷 宗幣":{age:49,terms:1},
   "茂木 敏充":{age:71,terms:11}, "加藤 勝信":{age:71,terms:8}, "鈴木 俊一":{age:73,terms:11},
   "岩屋 毅":{age:69,terms:9}, "中谷 元":{age:69,terms:11}, "木原 稔":{age:57,terms:6},
@@ -1000,30 +1034,30 @@ const BIO_DATA = {
   /* 実在議員（年齢は2026年開始時点の実年齢・当選回数は衆参通算の公表値の目安） */
   "菅 義偉":{age:78,terms:10}, "松野 博一":{age:64,terms:8}, "岸田 文雄":{age:69,terms:11},
   "麻生 太郎":{age:86,terms:16}, "片山 さつき":{age:67,terms:4}, "宮沢 洋一":{age:76,terms:6},
-  "金子 恭之":{age:65,terms:9}, "野田 聖子":{age:66,terms:11}, "松本 剛明":{age:67,terms:10},
+  "金子 恭之":{age:65,terms:9}, "野田 聖子":{age:66,terms:11}, "松本 剛明":{age:67,terms:9},
   "後藤 茂之":{age:71,terms:8}, "萩生田 光一":{age:63,terms:7}, "斎藤 健":{age:67,terms:6},
   "平井 卓也":{age:68,terms:9}, "稲田 朋美":{age:67,terms:7}, "小野寺 五典":{age:66,terms:9},
-  "佐藤 正久":{age:66,terms:3}, "長島 昭久":{age:64,terms:8}, "宇都 隆史":{age:52,terms:3},
-  "細野 豪志":{age:55,terms:10}, "江渡 聡徳":{age:70,terms:10},
+  "佐藤 正久":{age:66,terms:3}, "長島 昭久":{age:64,terms:8}, "宇都 隆史":{age:52,terms:2},
+  "細野 豪志":{age:55,terms:10}, "江渡 聡徳":{age:70,terms:10}, "山下 貴司":{age:60,terms:5},
   "西田 実仁":{age:64,terms:4}, "中野 洋昌":{age:48,terms:5}, "竹谷 とし子":{age:57,terms:3},
   "谷合 正明":{age:53,terms:4}, "秋野 公造":{age:59,terms:3}, "里見 隆治":{age:59,terms:2},
   "三浦 信祐":{age:51,terms:2}, "高橋 光男":{age:49,terms:2},
   "福山 哲郎":{age:64,terms:5}, "大串 博志":{age:61,terms:7}, "玄葉 光一郎":{age:62,terms:11},
   "安住 淳":{age:64,terms:10}, "重徳 和彦":{age:56,terms:6}, "馬淵 澄夫":{age:66,terms:7},
   "辻元 清美":{age:66,terms:8}, "小川 淳也":{age:55,terms:7},
-  "蓮舫":{age:59,terms:5}, "山井 和則":{age:58,terms:9}, "西村 智奈美":{age:59,terms:7},
+  "蓮舫":{age:59,terms:5}, "山井 和則":{age:64,terms:9}, "西村 智奈美":{age:59,terms:7},
   "中島 克仁":{age:59,terms:5}, "渡辺 周":{age:65,terms:10}, "後藤 祐一":{age:57,terms:7},
-  "田嶋 要":{age:65,terms:8}, "長浜 博行":{age:68,terms:7},
+  "田嶋 要":{age:65,terms:8}, "長浜 博行":{age:68,terms:8},
   "浜口 誠":{age:61,terms:2}, "田村 まみ":{age:50,terms:2}, "伊藤 孝恵":{age:51,terms:2},
   "川合 孝典":{age:62,terms:3}, "舟山 康江":{age:60,terms:3}, "浅野 哲":{age:44,terms:3},
   "礒﨑 哲史":{age:57,terms:2}, "足立 康史":{age:61,terms:5}, "西岡 秀子":{age:62,terms:3},
-  "前原 誠司":{age:64,terms:11}, "遠藤 敬":{age:58,terms:5}, "柳ヶ瀬 裕文":{age:52,terms:2},
+  "前原 誠司":{age:64,terms:11}, "遠藤 敬":{age:58,terms:5}, "柳ヶ瀬 裕文":{age:52,terms:1},
   "馬場 伸幸":{age:61,terms:5}, "猪瀬 直樹":{age:80,terms:1}, "片山 大介":{age:60,terms:2},
   "浦野 靖人":{age:49,terms:4}, "高木 かおり":{age:54,terms:2},
-  "櫛渕 万里":{age:59,terms:2}, "伊勢崎 賢治":{age:69,terms:1}, "大石 あきこ":{age:49,terms:2},
+  "櫛渕 万里":{age:59,terms:3}, "伊勢崎 賢治":{age:69,terms:1}, "大石 あきこ":{age:49,terms:2},
   "高井 たかし":{age:57,terms:4}, "木村 英子":{age:61,terms:2}, "舩後 靖彦":{age:69,terms:2},
   "天畠 大輔":{age:45,terms:1},
-  "小池 晃":{age:66,terms:5}, "大門 実紀史":{age:70,terms:4}, "山下 芳生":{age:66,terms:5},
+  "小池 晃":{age:66,terms:5}, "大門 実紀史":{age:70,terms:4}, "山下 芳生":{age:66,terms:4},
   "塩川 鉄也":{age:65,terms:10}, "吉良 よし子":{age:44,terms:3}, "宮本 徹":{age:54,terms:4},
   "本村 伸子":{age:54,terms:4}, "赤嶺 政賢":{age:79,terms:9}, "田村 貴昭":{age:65,terms:4},
   "岩渕 友":{age:50,terms:2},
@@ -1052,8 +1086,12 @@ const BIO_DATA = {
   "浮島 智子":{age:63,terms:6}, "平木 大作":{age:52,terms:3},
   "小西 洋之":{age:54,terms:3}, "杉尾 秀哉":{age:69,terms:2},
   "米山 隆一":{age:59,terms:2}, "吉田 晴美":{age:54,terms:2},
+  /* 第2次高市改造内閣の現職大臣7人（2026-12-07追加。年齢は裏取り指定値、当選回数は衆参通算） */
+  "藤井 比早之":{age:55,terms:6}, "関 芳弘":{age:61,terms:7}, "上野 賢一郎":{age:61,terms:7},
+  "井林 辰憲":{age:50,terms:6}, "笹川 博義":{age:60,terms:6}, "古川 俊治":{age:63,terms:4},
+  "葉梨 康弘":{age:67,terms:8},
   "嘉田 由紀子":{age:76,terms:2}, "金村 龍那":{age:47,terms:2}, "牛田 茉友":{age:41,terms:1},
-  "やはた 愛":{age:39,terms:1}, "志位 和夫":{age:72,terms:11}, "井上 哲士":{age:68,terms:5},
+  "やはた 愛":{age:39,terms:1}, "志位 和夫":{age:72,terms:11}, "井上 哲士":{age:68,terms:4},
   "鈴木 敦":{age:38,terms:2}, "新垣 クニオ":{age:70,terms:2},
 };
 function applyBioData(list){ list.forEach(p=>{ const b = BIO_DATA[p.name]; if(b){ if(b.age!=null) p.age=b.age; if(b.terms!=null) p.terms=b.terms; } }); }
@@ -1079,8 +1117,10 @@ fillBio(CIVILIAN_POOL, 42, 68);
 const ORIG_PARTY = {};
 MINISTER_POOL.forEach(m=>{ ORIG_PARTY[m.name] = m.party; });
 function resetPoolParties(){ MINISTER_POOL.forEach(m=>{ if(ORIG_PARTY[m.name]) m.party = ORIG_PARTY[m.name]; }); }
-/* 年齢はゲーム開始時点（2026年）の値を持ち、経過年数ぶん加算して表示する */
-function ageOf(p){ return (p && p.age!=null) ? p.age + (S ? Math.max(0, S.year-2026) : 0) : null; }
+/* 年齢はゲーム開始時点（シナリオの基準年：現行=2026年／2024年総選挙シナリオ=2024年）の
+   値を持ち、経過年数ぶん加算して表示する。基準年は ageBaseYear() に一元化する */
+function ageBaseYear(){ return (S && S.scenario==="2024") ? 2024 : 2026; }
+function ageOf(p){ return (p && p.age!=null) ? p.age + (S ? Math.max(0, S.year-ageBaseYear()) : 0) : null; }
 function termsOf(p){ if(!p) return 0; return (p.terms||0) + (S && S.termBonus ? (S.termBonus[p.name]||0) : 0); }
 function termsLabel(p){ const t = termsOf(p); return t<=0 ? "新人" : "当選"+t+"回"; }
 function bioChips(p){
@@ -1131,7 +1171,7 @@ const REAL_BIOS = {
   "西村 康稔":{bg:"元経済産業大臣・経済産業省の官僚出身", trait:"政策通として知られる実務派", group:"実務派", elec:"地盤の固いベテラン型"},
   "上川 陽子":{bg:"元外務大臣・法務大臣", trait:"国際派で、堅実な答弁に定評がある", group:"実務派", elec:"着実型"},
   "斉藤 鉄夫":{bg:"前公明党代表・元国土交通大臣", trait:"行政実務に通じた堅実派", group:"実務派", elec:"組織の堅い着実型"},
-  "岡本 三成":{bg:"公明党代表・元外務副大臣・金融機関出身", trait:"国際金融と外交に通じる", group:"実務派", elec:"着実型"},
+  "岡本 三成":{bg:"公明党代表・元外務副大臣・金融機関出身", trait:"2026年10月の党大会で代表に就任。国際金融と外交に通じる", group:"実務派", elec:"着実型"},
   "長妻 昭":{bg:"元厚生労働大臣", trait:"年金・社会保障の論客として知られる", group:"社会保障重視", elec:"論客型"},
   "岡田 克也":{bg:"元外務大臣・副総理・党代表", trait:"外交と行政に通じたベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
   "古川 元久":{bg:"元国家戦略担当大臣・財務官僚出身", trait:"経済財政の政策通として知られる", group:"実務派", elec:"着実型"},
@@ -1160,7 +1200,7 @@ const REAL_BIOS = {
   "西田 実仁":{bg:"党参議院議員会長", trait:"参院運営と党内調整に通じた実務派", group:"実務派", elec:"組織の堅い着実型"},
   "中野 洋昌":{bg:"国土交通大臣を務めた衆議院議員", trait:"国土交通と地方の実務に通じる", group:"実務派", elec:"着実型"},
   "細野 豪志":{bg:"復興大臣・初代防災大臣（現職）・元環境大臣・原発事故の収束及び再発防止担当大臣", trait:"環境・エネルギーと復興・防災に通じた政策通のベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
-  "竹谷 とし子":{bg:"公認会計士出身・元財務大臣政務官", trait:"財政の専門家として知られる", group:"実務派", elec:"専門家型"},
+  "竹谷 とし子":{bg:"公明党代表代行・公認会計士出身・元財務副大臣", trait:"財政の専門家として知られる", group:"実務派", elec:"専門家型"},
   "谷合 正明":{bg:"元農林水産副大臣・党参議院幹事長", trait:"農政と参院運営を担ってきた", group:"実務派", elec:"組織の堅い着実型"},
   "秋野 公造":{bg:"医師・元復興副大臣", trait:"医療と復興政策に通じる", group:"実務派", elec:"専門家型"},
   "里見 隆治":{bg:"元経済産業大臣政務官", trait:"中小企業政策に通じた実務派", group:"実務派", elec:"着実型"},
@@ -1234,7 +1274,16 @@ const REAL_BIOS = {
   "生稲 晃子":{bg:"参議院議員・俳優出身", trait:"知名度が高く、外交分野の政務官も務めた", group:"実務派", elec:"人気者型"},
   "今井 絵理子":{bg:"参議院議員・歌手出身", trait:"障害のある子を持つ当事者として福祉を訴えてきた", group:"実務派", elec:"人気者型"},
   "鈴木 馨祐":{bg:"元法務大臣・衆議院議員", trait:"法務と外交・安保を担ってきた実務派", group:"実務派", elec:"着実型"},
+  "山下 貴司":{bg:"元検事。岡山2区選出の衆議院議員で、第4次安倍改造内閣と高市内閣で法務大臣を務めた", trait:"法務・司法制度に通じた実務派", group:"実務派", elec:"着実型"},
   "江藤 拓":{bg:"元農林水産大臣・衆議院議員", trait:"農政の実務に通じたベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
+  "藤井 比早之":{bg:"総務大臣・衆議院議員（兵庫4区）", trait:"地方行政と情報通信政策に通じた実務派", group:"実務派", elec:"着実型"},
+  "関 芳弘":{bg:"文部科学大臣・衆議院議員（兵庫3区）", trait:"教育と科学技術政策に通じた実務派", group:"実務派", elec:"着実型"},
+  "上野 賢一郎":{bg:"厚生労働大臣・衆議院議員（滋賀2区）", trait:"社会保障と医療政策に通じた実務派", group:"実務派", elec:"着実型"},
+  "井林 辰憲":{bg:"国土交通大臣・衆議院議員（静岡2区）", trait:"インフラと地域交通に通じた実務派", group:"実務派", elec:"着実型"},
+  "笹川 博義":{bg:"環境大臣・衆議院議員（群馬3区）", trait:"環境政策に通じ、農林水産にも詳しい実務派", group:"実務派", elec:"着実型"},
+  "古川 俊治":{bg:"デジタル大臣・参議院議員（埼玉県選挙区）。医師・弁護士の資格も持つ", trait:"医療とデジタル政策に通じた実務派", group:"実務派", elec:"専門家型"},
+  "葉梨 康弘":{bg:"国家公安委員会委員長・衆議院議員（茨城3区）。元法務大臣", trait:"法務と治安政策に通じた実務派", group:"実務派", elec:"地盤の固いベテラン型"},
+  "和田 政宗":{bg:"参政党の衆議院議員（比例東北ブロック）。参議院議員を2期務め、2026年2月の総選挙で衆院に初当選し、党の衆院国対委員長を務める", trait:"外交・安全保障と地方の課題に取り組んできた", group:"保守・草の根派", elec:"着実型"},
   "加藤 鮎子":{bg:"元こども政策担当大臣・衆議院議員", trait:"少子化対策を担ってきた若手閣僚経験者", group:"実務派", elec:"着実型"},
   "英利 アルフィヤ":{bg:"元国連職員・衆議院議員", trait:"国際経験を生かす若手として注目される", group:"改革派", elec:"人気者型"},
   "鈴木 貴子":{bg:"衆議院議員・鈴木宗男氏の長女", trait:"北方領土と外交に取り組む若手", group:"実務派", elec:"着実型"},
@@ -1243,7 +1292,7 @@ const REAL_BIOS = {
   "平木 大作":{bg:"参議院議員・元復興副大臣", trait:"復興と経済産業の実務を担ってきた", group:"実務派", elec:"組織の堅い着実型"},
   "小西 洋之":{bg:"参議院議員・元総務官僚", trait:"歯に衣着せぬ質疑で知られる論客", group:"リベラル派", elec:"論客型"},
   "杉尾 秀哉":{bg:"参議院議員・元TBSアナウンサー", trait:"メディア出身で発信力のある論客", group:"リベラル派", elec:"論客型"},
-  "泉 健太":{bg:"元立憲民主党代表・衆議院議員", trait:"党代表を務めた中道派のリーダー", group:"中道・リベラル", elec:"着実型"},
+  "泉 健太":{bg:"元立憲民主党代表。中道改革連合の代議士会長を経て、現在は無所属（衆院会派「志士の会」）", trait:"野党の橋渡し役を担う元党代表", group:"中道・リベラル", elec:"着実型"},
   "米山 隆一":{bg:"元新潟県知事・医師・弁護士・衆議院議員", trait:"SNSでの発信と論戦で知られる", group:"中道・リベラル", elec:"論客型"},
   "吉田 晴美":{bg:"衆議院議員", trait:"東京で大物議員を破って注目された実務派", group:"中道・リベラル", elec:"着実型"},
   "嘉田 由紀子":{bg:"元滋賀県知事・参議院議員", trait:"環境と地方自治を担ってきた元知事", group:"改革派", elec:"地盤の固いベテラン型"},
@@ -1265,26 +1314,37 @@ const PARTY_HISTORY = {
   "高市 早苗":"無所属 → 新進党 → 自由民主党",
   "松本 剛明":"民主党 → 無所属 → 自由民主党",
   "城内 実":"自由民主党 → 無所属 → 自由民主党",
-  "野田 佳彦":"日本新党 → 新進党 → 民主党 → 民進党 → 無所属 → 立憲民主党 → 民主改革の会",
+  "野田 佳彦":"日本新党 → 新進党 → 民主党 → 民進党 → 無所属 → 立憲民主党 → 中道改革連合 → 民主改革の会",
   "枝野 幸男":"日本新党 → 民主党 → 民進党 → 立憲民主党",
-  "泉 健太":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党",
+  "泉 健太":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党 → 中道改革連合 → 無所属",
   "蓮舫":"民主党 → 民進党 → 立憲民主党",
   "辻元 清美":"社会民主党 → 無所属 → 民主党 → 民進党 → 立憲民主党",
-  "小川 淳也":"民主党 → 民進党 → 希望の党 → 無所属 → 立憲民主党 → 民主改革の会",
-  "長妻 昭":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "階 猛":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党 → 民主改革の会",
-  "重徳 和彦":"日本維新の会 → 民進党 → 無所属 → 立憲民主党 → 民主改革の会",
-  "後藤 祐一":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党 → 民主改革の会",
-  "落合 貴之":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "西村 智奈美":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "金子 恵美":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "近藤 和也":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "田嶋 要":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "菊田 真紀子":"民主党 → 民進党 → 無所属 → 立憲民主党 → 民主改革の会",
-  "野間 健":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "山岡 達丸":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "笠 浩史":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
-  "早稲田 夕季":"民主党 → 民進党 → 立憲民主党 → 民主改革の会",
+  "小川 淳也":"民主党 → 民進党 → 希望の党 → 無所属 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "長妻 昭":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "階 猛":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "重徳 和彦":"日本維新の会 → 民進党 → 無所属 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "後藤 祐一":"民主党 → 民進党 → 希望の党 → 国民民主党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "落合 貴之":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "西村 智奈美":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "金子 恵美":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "近藤 和也":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "田嶋 要":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "菊田 真紀子":"民主党 → 民進党 → 無所属 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "野間 健":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "山岡 達丸":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "笠 浩史":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "早稲田 夕季":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "神谷 裕":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  "有田 芳生":"民主党 → 民進党 → 立憲民主党 → 中道改革連合 → 民主改革の会",
+  /* 公明党の衆院議員は、2026年にいったん中道改革連合へ合流し、その後公明党へ復帰した。
+     参院議員は中道改革連合に所属していないため登録しない */
+  "斉藤 鉄夫":"公明党 → 中道改革連合 → 公明党",
+  "岡本 三成":"公明党 → 中道改革連合 → 公明党",
+  "石井 啓一":"公明党 → 中道改革連合 → 公明党",
+  "赤羽 一嘉":"公明党 → 中道改革連合 → 公明党",
+  "中野 洋昌":"公明党 → 中道改革連合 → 公明党",
+  "浮島 智子":"公明党 → 中道改革連合 → 公明党",
+  "山本 香苗":"公明党 → 中道改革連合 → 公明党",
   "玉木 雄一郎":"民主党 → 民進党 → 希望の党 → 国民民主党",
   "古川 元久":"民主党 → 民進党 → 国民民主党",
   "榛葉 賀津也":"民主党 → 民進党 → 国民民主党",
@@ -1297,7 +1357,7 @@ const PARTY_HISTORY = {
   "新垣 クニオ":"社会民主党 → 無所属",
   "梅村 みずほ":"日本維新の会 → 参政党",
   "豊田 真由子":"自由民主党 → 無所属 → 参政党",
-  "和田 政宗":"みんなの党 → 自由民主党 → 参政党",
+  "和田 政宗":"みんなの党 → 次世代の党 → 日本のこころを大切にする党 → 無所属 → 自由民主党 → 参政党",
   "安藤 裕":"自由民主党 → 参政党",
 };
 function partyHistOf(m){
@@ -1395,7 +1455,11 @@ function profileChips(p){ const pr = profileOf(p); return `<span class="chip">${
    ※ REAL_BIOS を参照するため、このブロックは REAL_BIOS の定義より後ろに置くこと */
 const PM_PICK_LIST = [];
 const PM_PICK_INDEX = {}; /* 名前 → PM_PICK_LIST 内の位置（選択ボタンの受け渡し用） */
-(function(){
+/* 首相候補リストはシナリオ切替（名簿の差し替え）のたびに作り直せるよう関数化した。
+   中身の作り方は従来どおり：有力候補（PM_CANDIDATES）を先に、大臣プールの実在議員を後ろに */
+function buildPmPickList(){
+  PM_PICK_LIST.length = 0;
+  Object.keys(PM_PICK_INDEX).forEach(k=>{ delete PM_PICK_INDEX[k]; });
   PM_CANDIDATES.forEach(c=>{ PM_PICK_INDEX[c.name] = PM_PICK_LIST.length; PM_PICK_LIST.push(c); });
   const partyBaseAvg = {};
   PARTIES.forEach(p=>{
@@ -1419,7 +1483,265 @@ const PM_PICK_INDEX = {}; /* 名前 → PM_PICK_LIST 内の位置（選択ボタ
       fromPool:true
     });
   });
-})();
+}
+buildPmPickList();
+
+/* =========================================================
+   シナリオ（開始時点の国会構成）
+   "2026"＝現行（従来どおり。挙動・バランスは一切変えない）
+   "2024"＝2024年総選挙後。議席・政党支持率は2024年10月27日の総選挙結果と
+   2024年末時点の参院構成に合わせ、実名議員の名簿も2024年11月時点の状態
+   （当落・所属・当選回数・党首）へ巻き戻した専用差分を使う。実在モード専用で、
+   架空モード（政党作成を含む）は現行シナリオ側の機能として維持する。
+   シナリオ種別は S.scenario としてセーブに保存され、フィールドの無い旧セーブは
+   現行（"2026"）として読み込む。
+   ========================================================= */
+let pendingScenario = "2026"; /* シナリオ選択で選ばれた値。beginSetup で S.scenario に移る */
+/* 2024年総選挙シナリオの政党表：hr は2024年10月27日総選挙の実結果（合計465）、
+   hc は2025年改選前の2024年末時点の構成（合計248）、support は2024年末ごろの
+   政党支持率の水準（NHK等の調査が目安）。inochi は当時の党名「れいわ新選組」に戻す。
+   hc の出典（2026-12-07照合済み）：総務省「政党助成法に基づく政党の届出
+   （令和7年1月1日現在）」別紙2の党別・参議院所属議員数（自民113・立憲39・維新18・
+   公明27・国民9・れいわ5・参政1・社民2・保守0）。共産党は同届出の対象外のため、
+   参議院公式の会派別所属議員数（2024年11月28日・第216回国会時点）の11人を用い、
+   残余（無所属・沖縄の風・NHK党・教育無償化を実現する会・欠員8など）は
+   「その他・無所属」に計上した（合計248に一致） */
+const PARTY_TABLE_2024 = {
+  ldp:   {hr:191, hc:113, support:29.5},
+  gomei: {hr:24,  hc:27,  support:2.6},
+  cdp:   {hr:148, hc:39,  support:7.8},
+  minshu:{hr:0,   hc:0,   support:0},
+  ishin: {hr:38,  hc:18,  support:3.6},
+  dpfp:  {hr:28,  hc:9,   support:6.2},
+  inochi:{hr:9,   hc:5,   support:2.4, name:"れいわ新選組", short:"れいわ"},
+  jcp:   {hr:8,   hc:11,  support:2.4},
+  sansei:{hr:3,   hc:1,   support:1.3},
+  mirai: {hr:0,   hc:0,   support:0},
+  hoshu: {hr:3,   hc:0,   support:1.4},
+  sdp:   {hr:1,   hc:2,   support:0.6},
+  other: {hr:12,  hc:23,  support:3.0},
+};
+/* 2024年11月時点への名簿差分（現行名簿に対する監査結果）。
+   exclude: 2024年11月時点で国会議員ではなかった人（2025年参院選での初当選、
+     2024年総選挙での落選・不出馬引退など）。
+   party: 2024年11月時点の所属に戻す人。
+   terms: 2024年選挙時点の当選回数に戻す人（2025年参院選で再選した分を差し引く）。
+   career: 首相候補の略歴を2024年時点の役職・立場に直す人。
+   leaders: 2024年11月時点の党首（partyLeaderName は党の筆頭候補を党首として扱うため、
+     筆頭に並べ替える）。
+   addCandidates/addPool/addBios: 2024年11月時点では在籍していたが現行名簿にいない人
+     （2025年参院選で落選した倉林明子、当時の党首の山本太郎・河村たかし等）の復帰分。
+   年齢は全員一律で2歳巻き戻す（現行の年齢は2026年基準、2024年11月時点はちょうど2歳若い） */
+const ROSTER_2024 = {
+  exclude: [
+    "石井 啓一",   /* 公明：2024年総選挙で落選し代表を辞任。国会議員ではなくなった */
+    "蓮舫",       /* 立憲：2024年7月に参院を辞職して都知事選に出馬、総選挙でも落選。復帰は2025年参院選 */
+    "伊勢崎 賢治", /* れいわ：初当選は2025年参院選 */
+    "牛田 茉友",   /* 国民：初当選は2025年参院選 */
+    "安野 貴博", "古川 あおい", "高山 聡史", "河合 道雄", "宇佐美 登", "峰島 侑也", /* チームみらい：2024年11月時点で国会議員はいなかった */
+    "百田 尚樹", "北村 晴男", /* 保守：初当選は2025年参院選 */
+    "ラサール 石井", /* 社民：初当選は2025年参院選 */
+    "松田 学", "安藤 裕", "豊田 真由子", /* 参政：国政復帰・初当選は2025年参院選 */
+    "白川 容子",   /* 共産：初当選は2025年参院選（比例区。参議院公式プロフィールで照合済み） */
+    "畑野 君枝",   /* 共産：2021年総選挙で落選した元職。2024年総選挙も比例南関東ブロック単独2位で出馬したが落選（不出馬引退ではない。2026-12-07照合）。2024年11月時点では国会議員ではなかった */
+    "藤井 比早之", "関 芳弘", "上野 賢一郎", "井林 辰憲", "笹川 博義", "古川 俊治", "葉梨 康弘", /* 第2次高市改造内閣の現職大臣として2026-12-07に現行名簿へ追加した7人。当時の所属・立場と異なるため2024年側には含めない */
+  ],
+  party: {
+    /* 民主改革の会の面々は、2024年11月時点では全員が立憲民主党に所属していた */
+    "小川 淳也":"cdp", "野田 佳彦":"cdp", "重徳 和彦":"cdp", "西村 智奈美":"cdp",
+    "長妻 昭":"cdp", "階 猛":"cdp", "後藤 祐一":"cdp", "落合 貴之":"cdp",
+    "有田 芳生":"cdp", "金子 恵美":"cdp", "近藤 和也":"cdp", "野間 健":"cdp",
+    "山岡 達丸":"cdp", "神谷 裕":"cdp", "菊田 真紀子":"cdp", "田嶋 要":"cdp",
+    "笠 浩史":"cdp", "早稲田 夕季":"cdp", "泉 健太":"cdp", "玄葉 光一郎":"cdp",
+    "大串 博志":"cdp", "山井 和則":"cdp", "米山 隆一":"cdp", "吉田 晴美":"cdp",
+    "西村 康稔":"other", /* 自民の公認を得られず無所属で出馬・当選。復党は2025年 */
+    "萩生田 光一":"other", /* 同上 */
+    "鈴木 宗男":"other",  /* 2023年10月に日本維新の会を離党しており、2024年11月時点では無所属（2025年に自民へ移籍。2026-12-07裏取りで修正） */
+    "梅村 みずほ":"ishin", /* 2025年に参政へ移る前は日本維新の会の参院議員 */
+    "和田 政宗":"ldp",    /* 2025年に参政へ移る前は自民党の参院議員 */
+    "新垣 クニオ":"sdp",  /* 2025年11月の離党前は社会民主党。2024年総選挙で社民唯一の衆院議席を獲得 */
+  },
+  terms: {
+    /* 2026-12-07照合済み。福岡資麿は参院2010・2016・2022年当選（参議院公式）で
+       2025年は非改選のため巻き戻し不要（基準値3のまま）。佐藤正久は参院2007・2013・
+       2019年当選の3回で、2025年は再選ではなく落選（次点）のため巻き戻し不要
+       （基準値3のまま）。この2人は前回監査の前提が誤っていたため対象から外した */
+    "西田 昌司":3, /* 参院2007・2013・2019当選。2025年の再選分を差し引く（照合済み） */
+    "田村 まみ":1, /* 参院2019年初当選。2025年の再選分を差し引く（照合済み） */
+    "吉良 よし子":2, /* 参院2013・2019当選。2025年の再選分を差し引く（照合済み） */
+    "長浜 博行":7, /* 実績は衆院4回＋参院4回（2007・2013・2019・2025年）＝通算8回（参議院公式で照合済み）。現行側の基準値8から2025年再選分を差し引くため、2024年総選挙シナリオ時点では7回 */
+    "山下 貴司":4, /* 衆院2012・2014・2017・2021年当選の4回で2024年総選挙を迎えた（同選挙で5回目の当選）。2026年基準の5回から、2024年総選挙時点の4回に巻き戻す */
+    "泉 健太":9, /* 2026年2月の総選挙で10回目の当選。2024年総選挙時点では9回 */
+  },
+  age: {
+    /* 年齢の個別補正：通常は2026年基準から一律2歳を巻き戻すが、誕生日の兼ね合いで
+       2024年総選挙時点の実年齢とずれる人物だけをここで補正する */
+    "山下 貴司":59, /* 1965年9月8日生まれ。2024年総選挙（10月）時点では59歳（2026年基準60歳からの一律巻き戻しでは58歳になってしまうため補正） */
+  },
+  career: {
+    "石破 茂":"内閣総理大臣・自民党総裁。元防衛大臣・地方創生担当大臣。総選挙で自公過半数割れとなった結果を受け、少数与党政権を率いる。",
+    "高市 早苗":"元総務大臣・経済安全保障担当大臣。2024年の総裁選では決選投票で石破氏に敗れた。保守派の論客として知られる。",
+    "小泉 進次郎":"党選挙対策委員長。元環境大臣・農林水産大臣。若い世代への発信力が持ち味。",
+    "野田 佳彦":"立憲民主党代表。元内閣総理大臣・財務大臣。2024年総選挙で立憲民主党を148議席へ躍進させた。",
+    "水岡 俊一":"参議院議員。立憲民主党の参議院議員会長を務める。教職員出身で、参院を地盤に党を支える。",
+    "岡本 三成":"元外務副大臣・金融機関出身。国際金融と外交に通じる。",
+    "竹谷 とし子":"参議院議員・元財務副大臣。公認会計士出身で、財政と行政改革に通じる。",
+    "斉藤 鉄夫":"公明党代表・国土交通大臣。科学技術出身の実務派で、与党内の調整役も担ってきた。",
+    "馬場 伸幸":"日本維新の会代表。大阪の行財政改革を国政で推進し、選挙と党運営を率いてきた。",
+    "吉村 洋文":"大阪府知事。行財政改革の実行力をアピール。党の全国化の顔として注目を集める。",
+    "小川 淳也":"元総務省の官僚出身で、政策通として知られる。立憲民主党の政務調査会長を務めた。",
+    "山本 譲司":"れいわ新選組の衆議院議員。元民主党衆院議員で都議も務めた。2024年総選挙で国政に復帰した。",
+  },
+  leaders: { ldp:"石破 茂", cdp:"野田 佳彦", gomei:"斉藤 鉄夫", ishin:"馬場 伸幸",
+             dpfp:"玉木 雄一郎", inochi:"山本 太郎", jcp:"田村 智子", sansei:"神谷 宗幣",
+             hoshu:"河村 たかし", sdp:"福島 瑞穂" },
+  /* 復帰4人の年齢・当選回数は2026-12-07に生年・選挙歴で照合済み：
+     山本太郎＝1974年11月24日生（2024年中に50歳）・当選通算3回（参院2回＝2013・2022
+     ＋衆院1回＝2021。2019年比例は本人落選。terms は河村たかし等と同じく通算で計上）、
+     河村たかし＝1948年11月3日生（2024年11月時点で76歳）・衆院当選6回（1993・1996・
+     2000・2003・2005・2024）、倉林明子＝1960年12月3日生（2024年中に64歳）・参院当選
+     2回（2013・2019）、大椿ゆうこ＝1973年8月14日生（51歳）・参院当選1回（2023年に
+     繰り上げ当選）。出典は Wikipedia・時事ドットコム議員情報・参議院公式プロフィール */
+  addCandidates: [
+    {name:"山本 太郎", party:"inochi", career:"れいわ新選組代表・参議院議員。俳優出身。消費税廃止を掲げ、街頭での訴えに熱量がある。", skill:62, pop:74, debate:72, risk:34, base:44, age:50, terms:3},
+    {name:"河村 たかし", party:"hoshu", career:"日本保守党共同代表・衆議院議員。元名古屋市長。減税と地域主権を掲げる。", skill:68, pop:66, debate:70, risk:30, base:42, age:76, terms:6},
+    {name:"菅 義偉", party:"ldp", career:"元内閣総理大臣・官房長官。歴代最長クラスの官房長官を務め、携帯料金の引き下げなど改革を実行した実務派。", skill:82, pop:60, debate:66, risk:16, base:50, age:76, terms:10},
+  ],
+  addPool: [
+    {name:"山本 太郎", party:"inochi", spec:"総務", skill:62, pop:74, debate:72, risk:34, ped:3, age:50, terms:3},
+    {name:"河村 たかし", party:"hoshu", spec:"総務", specs:["地方創生"], skill:68, pop:66, debate:70, risk:30, ped:3, age:76, terms:6},
+    {name:"倉林 明子", party:"jcp", spec:"厚生労働", skill:66, pop:48, debate:66, risk:10, ped:2, age:64, terms:2},
+    {name:"大椿 ゆうこ", party:"sdp", spec:"厚生労働", skill:60, pop:50, debate:62, risk:14, ped:1, age:51, terms:1},
+    /* 2026-12-07 鮮度監査の移設分：2024年11月時点では現職だったが、2025年参院選・
+       2026年2月衆院選を経て現行名簿から外れた人（所属・能力・年齢・当選回数は
+       2024年時点の実効値のまま複製）。
+       ※宇都隆史は2022年参院選で落選して以来非議員で、2024年11月時点でも国会議員では
+       なかったため、移設分から除外した（2026-12-07再検証で判明） */
+    {name:"菅 義偉", party:"ldp", spec:"官房", specs:["総務"], skill:80, pop:60, debate:66, risk:14, ped:3, age:76, terms:10},
+    {name:"武見 敬三", party:"ldp", spec:"厚生労働", skill:76, pop:48, debate:64, risk:12, ped:3, age:73, terms:5},
+    {name:"松本 剛明", party:"ldp", spec:"総務", specs:["外務"], skill:74, pop:48, debate:64, risk:14, ped:3, age:65, terms:9},
+    {name:"佐藤 正久", party:"ldp", spec:"防衛", specs:["外務"], skill:72, pop:54, debate:64, risk:16, ped:2, age:64, terms:3},
+    {name:"柳ヶ瀬 裕文", party:"ishin", spec:"財務", skill:68, pop:48, debate:66, risk:16, ped:2, age:50, terms:1},
+    {name:"玄葉 光一郎", party:"cdp", spec:"外務", skill:74, pop:50, debate:66, risk:12, ped:3, age:60, terms:11},
+    {name:"大串 博志", party:"cdp", spec:"財務", skill:74, pop:50, debate:68, risk:12, ped:2, age:59, terms:7},
+    {name:"山井 和則", party:"cdp", spec:"厚生労働", skill:70, pop:48, debate:72, risk:14, ped:2, age:62, terms:9},
+    {name:"米山 隆一", party:"cdp", spec:"厚生労働", specs:["総務"], skill:70, pop:56, debate:72, risk:22, ped:1, age:57, terms:2},
+    {name:"吉田 晴美", party:"cdp", spec:"総務", skill:64, pop:58, debate:62, risk:14, ped:1, age:52, terms:2},
+    {name:"櫛渕 万里", party:"inochi", spec:"外務", skill:64, pop:54, debate:66, risk:16, ped:2, age:57, terms:3},
+    {name:"大石 あきこ", party:"inochi", spec:"総務", skill:62, pop:56, debate:70, risk:22, ped:1, age:47, terms:2},
+    {name:"やはた 愛", party:"inochi", spec:"厚生労働", skill:56, pop:62, debate:58, risk:20, ped:0, age:37, terms:1},
+    {name:"志位 和夫", party:"jcp", spec:"総務", skill:76, pop:56, debate:80, risk:14, ped:3, age:70, terms:11},
+    {name:"本村 伸子", party:"jcp", spec:"厚生労働", skill:62, pop:50, debate:62, risk:12, ped:1, age:52, terms:4},
+    {name:"赤嶺 政賢", party:"jcp", spec:"防衛", skill:66, pop:48, debate:62, risk:10, ped:3, age:77, terms:9},
+    {name:"田村 貴昭", party:"jcp", spec:"農林水産", skill:64, pop:48, debate:62, risk:12, ped:1, age:63, terms:4},
+    {name:"井上 哲士", party:"jcp", spec:"外務", specs:["防衛"], skill:66, pop:46, debate:72, risk:10, ped:2, age:66, terms:4},
+    {name:"山下 芳生", party:"jcp", spec:"総務", skill:68, pop:46, debate:66, risk:12, ped:2, age:64, terms:4},
+    {name:"新垣 クニオ", party:"sdp", spec:"防衛", skill:60, pop:48, debate:58, risk:12, ped:1, age:68, terms:2},
+    {name:"鈴木 敦", party:"sansei", spec:"財務", skill:62, pop:52, debate:64, risk:18, ped:1, age:36, terms:2},
+  ],
+  addBios: {
+    "山本 太郎":{bg:"俳優出身。参議院議員を経て、れいわ新選組を結党し代表を務める", trait:"消費税廃止と積極財政を掲げる", group:"積極財政派", elec:"街頭で熱量を伝える人気者型"},
+    "河村 たかし":{bg:"衆議院議員を経て名古屋市長を長く務め、日本保守党の共同代表", trait:"減税と地域主権を掲げる", group:"減税・地域主権派", elec:"地盤の固いベテラン型"},
+    "倉林 明子":{bg:"看護師・京都市議を経て、参議院議員（日本共産党）", trait:"医療・介護と社会保障に通じる", group:"社会保障重視", elec:"組織の堅い着実型"},
+    "大椿 ゆうこ":{bg:"労働組合の役員を経て、参議院議員（社会民主党副党首）", trait:"非正規雇用と労働問題に取り組む", group:"労働・社会民主主義", elec:"組織の堅い着実型"},
+  },
+  /* 選対委員長リストの復帰分（2026-12-07鮮度監査の移設。大串博志・高井崇志は
+     2024年総選挙時点では現職で委員長候補だったが、現行名簿にはいない） */
+  addChiefs: [
+    {name:"大串 博志", party:"cdp", skill:76, note:"選挙対策の責任者を務めた党幹部（ゲーム内評価）"},
+    {name:"高井 崇志", party:"inochi", skill:64, note:"党幹事長として候補者擁立を担う（ゲーム内評価）"},
+  ],
+  chiefExclude: ["高山 聡史", "北村 晴男", "ラサール 石井"], /* 選対委員長リスト側も同じ基準でそろえる。
+    なお高井崇志（れいわ幹事長）は2024年総選挙で当選したため除外せず、addChiefs で
+    復帰させる（2026年2月の総選挙を経て現行名簿からは外れた。2026-12-07照合済み） */
+  chiefParty: { "階 猛":"cdp" },
+};
+/* 読み込み時の初期名簿・政党表の控え。シナリオ切替のたびに、まずここへ戻してから
+   差分を当てることで、切替を何度繰り返しても同じ状態になる（冪等）。
+   控えは、読み込み時の自動生成（架空議員・選対委員長の補充）がすべて済んだ時点で取る */
+let ROSTER_SNAP = null;
+function captureRosterSnapshot(){
+  if(ROSTER_SNAP) return;
+  const clone = o => JSON.parse(JSON.stringify(o));
+  ROSTER_SNAP = {
+    pm: clone(PM_CANDIDATES),
+    pool: clone(MINISTER_POOL),
+    chiefs: clone(ELECTION_CHIEFS),
+    parties: PARTIES.map(p=>({id:p.id, hr:p.hr, hc:p.hc, support:p.support, name:p.name, short:p.short})),
+  };
+}
+function replaceArrayContents(arr, items){
+  arr.length = 0;
+  items.forEach(it=>arr.push(JSON.parse(JSON.stringify(it))));
+}
+/* シナリオをグローバルな政党表・名簿へ反映する。新規開始のシナリオ選択時と、
+   セーブ再開時（S.scenario の復元）に呼ぶ。現行シナリオでは初期状態に戻すだけなので、
+   従来の挙動は変わらない */
+function applyScenario(id){
+  captureRosterSnapshot();
+  if(!ROSTER_SNAP) return;
+  const snap = ROSTER_SNAP;
+  replaceArrayContents(PM_CANDIDATES, snap.pm);
+  replaceArrayContents(MINISTER_POOL, snap.pool);
+  replaceArrayContents(ELECTION_CHIEFS, snap.chiefs);
+  snap.parties.forEach(sp=>{
+    const p = partyById(sp.id);
+    if(p){ p.hr = sp.hr; p.hc = sp.hc; p.support = sp.support; p.name = sp.name; p.short = sp.short; }
+  });
+  Object.keys(ROSTER_2024.addBios).forEach(nm=>{ delete REAL_BIOS[nm]; });
+  if(id === "2024"){
+    /* 政党表（議席・支持率・当時の党名） */
+    Object.keys(PARTY_TABLE_2024).forEach(pid=>{
+      const t = PARTY_TABLE_2024[pid], p = partyById(pid);
+      if(!p) return;
+      p.hr = t.hr; p.hc = t.hc; p.support = t.support;
+      if(t.name) p.name = t.name;
+      if(t.short) p.short = t.short;
+    });
+    /* 名簿差分：年齢の巻き戻し（実在者全員・2歳）→所属・当選回数・略歴→除外→復帰追加 */
+    const rewind = e => { if(e && !e.fic && !e.civilian && typeof e.age === "number") e.age -= 2; };
+    PM_CANDIDATES.forEach(rewind); MINISTER_POOL.forEach(rewind); ELECTION_CHIEFS.forEach(rewind);
+    const applyDiff = e => {
+      if(!e || e.fic) return;
+      if(ROSTER_2024.party[e.name]) e.party = ROSTER_2024.party[e.name];
+      if(ROSTER_2024.terms[e.name] != null) e.terms = ROSTER_2024.terms[e.name];
+      if(ROSTER_2024.age && ROSTER_2024.age[e.name] != null) e.age = ROSTER_2024.age[e.name];
+    };
+    PM_CANDIDATES.forEach(e=>{ applyDiff(e); if(ROSTER_2024.career[e.name]) e.career = ROSTER_2024.career[e.name]; });
+    MINISTER_POOL.forEach(applyDiff);
+    ELECTION_CHIEFS.forEach(e=>{
+      if(ROSTER_2024.chiefParty[e.name]) e.party = ROSTER_2024.chiefParty[e.name];
+      else applyDiff(e);
+    });
+    const dropExcluded = arr => {
+      for(let i=arr.length-1;i>=0;i--){ if(ROSTER_2024.exclude.includes(arr[i].name)) arr.splice(i,1); }
+    };
+    dropExcluded(PM_CANDIDATES); dropExcluded(MINISTER_POOL);
+    for(let i=ELECTION_CHIEFS.length-1;i>=0;i--){ if(ROSTER_2024.chiefExclude.includes(ELECTION_CHIEFS[i].name)) ELECTION_CHIEFS.splice(i,1); }
+    ROSTER_2024.addCandidates.forEach(c=>PM_CANDIDATES.push(JSON.parse(JSON.stringify(c))));
+    ROSTER_2024.addPool.forEach(m=>MINISTER_POOL.push(JSON.parse(JSON.stringify(m))));
+    (ROSTER_2024.addChiefs || []).forEach(c=>{
+      const cc = JSON.parse(JSON.stringify(c));
+      const b = BIO_DATA[cc.name];
+      if(b){ if(b.age!=null) cc.age = b.age - 2; if(b.terms!=null) cc.terms = b.terms; }
+      ELECTION_CHIEFS.push(cc);
+    });
+    Object.keys(ROSTER_2024.addBios).forEach(nm=>{ REAL_BIOS[nm] = ROSTER_2024.addBios[nm]; });
+    /* 党首を各党の筆頭候補へ並べ替える（partyLeaderName・首班指名の対抗馬表示が当時の党首になる） */
+    Object.keys(ROSTER_2024.leaders).forEach(pid=>{
+      const li = PM_CANDIDATES.findIndex(c=>c.name===ROSTER_2024.leaders[pid]);
+      if(li < 0) return;
+      const first = PM_CANDIDATES.findIndex(c=>c.party===pid);
+      if(first < 0 || first === li) return;
+      const leader = PM_CANDIDATES.splice(li,1)[0];
+      PM_CANDIDATES.splice(first,0,leader);
+    });
+  }
+  /* 所属の初期値を取り直し、首相候補リストを作り直す */
+  Object.keys(ORIG_PARTY).forEach(k=>{ delete ORIG_PARTY[k]; });
+  MINISTER_POOL.forEach(m=>{ ORIG_PARTY[m.name] = m.party; });
+  buildPmPickList();
+}
 
 const POSTS = [
   {id:"kanbo", name:"官房長官", desc:"政権のスポークスマン。答弁力と人気が支持率を下支えする"},
@@ -1519,7 +1841,6 @@ const ELECTION_CHIEFS = [
   {name:"西田 実仁", party:"gomei", skill:80, note:"参議院議員会長として選挙と国会運営に通じる（ゲーム内評価）"},
   {name:"北原 仁", party:"gomei", skill:68, fic:true, note:"架空の人物：公明党の議員。組織選挙の調整に強い"},
   {name:"長谷川 友紀", party:"gomei", skill:64, fic:true, note:"架空の人物：公明党の議員。地域回りに徹する実務派"},
-  {name:"大串 博志", party:"cdp", skill:76, note:"選挙対策の責任者を務めた党幹部（ゲーム内評価）"},
   {name:"青海 拓郎", party:"cdp", skill:70, fic:true, note:"架空の人物：立憲民主党の議員。候補者調整の経験が豊富"},
   {name:"椎名 ほのか", party:"cdp", skill:66, fic:true, note:"架空の人物：立憲民主党の議員。街頭演説と世論形成に強い"},
   {name:"榛葉 賀津也", party:"dpfp", skill:78, note:"幹事長として選挙実務を取り仕切る（ゲーム内評価）"},
@@ -1528,7 +1849,6 @@ const ELECTION_CHIEFS = [
   {name:"馬場 伸幸", party:"ishin", skill:72, note:"前代表として選挙を指揮した経験を持つ（ゲーム内評価）"},
   {name:"浪速 剛志", party:"ishin", skill:74, fic:true, note:"架空の人物：日本維新の会の議員。大阪の組織運営に通じる"},
   {name:"港 奏太", party:"ishin", skill:68, fic:true, note:"架空の人物：日本維新の会の議員。SNS発信に強い"},
-  {name:"高井 崇志", party:"inochi", skill:64, note:"党幹事長として候補者擁立を担う（ゲーム内評価）"},
   {name:"嵐山 桃香", party:"inochi", skill:62, fic:true, note:"架空の人物：いのちの党の議員。街頭での訴えに熱量がある"},
   {name:"岬 あかり", party:"inochi", skill:60, fic:true, note:"架空の人物：いのちの党の議員。草の根の動員が得意"},
   {name:"小池 晃", party:"jcp", skill:74, note:"書記局長として全国の選挙を統括（ゲーム内評価）"},
@@ -1562,6 +1882,8 @@ fillBio(ELECTION_CHIEFS, 40, 68);
   });
   fillBio(ELECTION_CHIEFS, 38, 66);
 })();
+/* 読み込み時の生成がすべて済んだので、シナリオ切替用の初期名簿スナップショットをここで確定させる */
+captureRosterSnapshot();
 
 /* ---------------- タレント候補（架空） ---------------- */
 /* seg: 知名度が特に効く層（youth/parents/elderly/business/rural/urban/all）。タイプごとに人気・実務・失言リスクと年齢層が違う */
@@ -1789,7 +2111,7 @@ function seedCustomPartyMinisters(){
     used.add(name);
     const h = hashName(name + pid + i);
     S.rosterNew.push({name, party:pid, spec:sp, skill:58+(h%19), pop:48+((h>>3)%20), debate:56+((h>>5)%18), risk:12+((h>>7)%20), fic:true, fresh:true,
-      note:`架空の人物：${partyById(pid)?partyById(pid).name:pid}の議員（結党メンバー）`, age: age - (S.year-2026), terms: ri(1,3)});
+      note:`架空の人物：${partyById(pid)?partyById(pid).name:pid}の議員（結党メンバー）`, age: age - (S.year-ageBaseYear()), terms: ri(1,3)});
   });
 }
 /* 新党が登場した際に、その党の大臣候補（架空議員）を最低限そろえる。
@@ -1804,7 +2126,7 @@ function seedNewPartyMinisters(pid){
     used.add(name);
     const h = hashName(name + pid);
     S.rosterNew.push({name, party:pid, spec:specs[k], skill:56+(h%17), pop:46+((h>>3)%20), debate:54+((h>>5)%18), risk:12+((h>>7)%20), fic:true, fresh:true,
-      note:`架空の人物：${partyById(pid)?partyById(pid).name:pid}の議員（新党の初期メンバー）`, age: ri(34,58) - (S.year-2026), terms:1});
+      note:`架空の人物：${partyById(pid)?partyById(pid).name:pid}の議員（新党の初期メンバー）`, age: ri(34,58) - (S.year-ageBaseYear()), terms:1});
   }
 }
 
@@ -2018,12 +2340,20 @@ function applyIdeoPolicy(p, opt, idx){
     if(opt.eff.all) effPop += opt.eff.all;
     if(opt.eff.seg) Object.keys(opt.eff.seg).forEach(k=>{ effPop += (opt.eff.seg[k]||0)/6; });
   }
-  const reception = clamp(segBonusAvg*0.8 + clamp(effPop,-2,2)*0.35 + ((S.approval||45)-45)/70, -1, 1);
+  /* 政務調査会長が就いている場合は、政策の取りまとめの巧さが「世間の受け」に小さく上乗せされる */
+  const reception = clamp(segBonusAvg*0.8 + clamp(effPop,-2,2)*0.35 + ((S.approval||45)-45)/70 + seichoReceptionBonus(), -1, 1);
   /* 岩盤の「固まり」は世間に人気の政策でこそ効く（人気のない一致は弱まる）。
      逆に色違いでも世間に人気なら、岩盤の失望は実績で少し緩む（トレードオフ） */
   const popGate = clamp(0.3 + 0.7*Math.max(0, reception), 0.3, 1);
   if(coreD>0) coreD = Math.round(coreD*popGate*10)/10;
   else if(coreD<0) coreD = Math.round(coreD*(1 - 0.35*Math.max(0, reception))*10)/10;
+  /* 総務会長が就いている場合は、党内の取りまとめで結束の動きが下支えされる：
+     色違いの政策で岩盤が冷める幅は抑えられ、色が合う政策での固まりは少し強まる */
+  const _somuG = somuGuard();
+  if(_somuG > 0){
+    if(coreD < 0) coreD = Math.round(coreD * (1 - _somuG*0.6) * 10) / 10;
+    else if(coreD > 0) coreD = Math.round(coreD * (1 + _somuG*0.25) * 10) / 10;
+  }
   S.ideoCore = clamp((S.ideoCore||55)+coreD, 5, 97);
   S.ideoCenter = clamp((S.ideoCenter||50)+centerD, 5, 97);
   /* ---- 政策色の政党支持率への反映：世間（浮動層）と岩盤（自党支持層）の二層＋野党の対立構図 ----
@@ -2116,15 +2446,19 @@ function applyIdeoPolicy(p, opt, idx){
   S.lastOptIdeo = v;
   return note;
 }
+/* 政権の色カードの開閉状態。DOMのクラスだけだと renderMain の再描画のたびに
+   閉じた状態へ戻ってしまうため、ここで保持して描画時に反映する */
+let ideoCardOpen = false;
 function toggleIdeoCard(btn){
+  ideoCardOpen = !ideoCardOpen;
   const c = btn && btn.closest ? btn.closest(".ideo-card") : null;
-  if(c) c.classList.toggle("open");
+  if(c) c.classList.toggle("open", ideoCardOpen);
 }
 function ideoGovCardHtml(){
   ensureIdeo();
   const base = partyIdeo(S.pmParty); const gov = govIdeoVec();
   const drift = ideoDist(gov, base);
-  return `<div class="card mb ideo-card"><h3 style="font-size:16px">政権の色（イデオロギー）</h3>
+  return `<div class="card mb ideo-card${ideoCardOpen?" open":""}"><h3 style="font-size:16px">政権の色（イデオロギー）</h3>
   <div class="ideo-detail">
   <p class="mini">自党（${esc(partyById(S.pmParty).name)}）本来の立ち位置と、選んできた政策の蓄積で動く「現在の政権の色」。岩盤は色が合う政策で固まり、中間層・無党派は真ん中から離れすぎると離れる。財政（健全化か積極財政か）は、政府の大きさとは別の軸として数える。</p>
   ${ideoBarHtml(gov,true)}
@@ -3337,6 +3671,7 @@ function newState(){
   resetPoolParties(); /* 前のプレイで移籍した議員の所属を初期状態に戻す（新規ゲームでは全員復活する） */
   return {
     started:false, over:false,
+    scenario:"2026", /* シナリオ種別 "2026"=現行／"2024"=2024年総選挙後。開始時にだけ決まり、セーブに保存される。旧セーブには無いので読み込み時に "2026" を補う */
     difficulty:"normal", /* 難易度 "easy"|"normal"|"hard"。開始時にだけ決まり、途中変更は不可。旧セーブには無いので読み込み時に "normal" を補う */
     pmName:"", pmParty:"ldp", pmSkill:70, pmPop:60, pmDebate:70, pmRisk:25, fictional:false,
     customPartyDef:null, /* 架空モードでプレイヤーが作った政党の定義 {id:"custom", name, short, color, ideo, stance, hr, hc, support, scale}。作成した場合だけ入る。旧セーブには無いので、読み込み側は undefined を null と同じ扱いにすること */
@@ -3359,6 +3694,7 @@ function newState(){
     coalitionGrace:{}, /* 離脱の予兆が出たパートナーの猶予期限 {partyId: 離脱判定を行うターン}。予兆→猶予（約2か月）→離脱の流れに使う */
     coalitionNextReview:0, /* 連立の見直しを次に実行できるターン（クールダウン） */
     cabinet:{}, electionChief:null,
+    partyOfficers:{secgen:null, somu:null, seicho:null, kokutai:null}, /* 党役員：幹事長／総務会長／政務調査会長／国会対策委員長の就任者。選対委員長は従来どおり electionChief に保持する。党役員より前のセーブには無いので、読み込み側は ensureOfficerFields で空席として補う */
     cabinetGen:1, /* 内閣の代数（第◯次）。政権発足時は1。衆院選を経て政権が継続するたびに+1 */
     reshuffleCount:0, /* 現在の代の中での内閣改造の回数。代数が上がると0に戻る */
     histMilestones:[], /* 在任日数で歴代トップ5を超えたことを報じた済みの元首相名（1政権で各1回だけ報じる） */
@@ -3400,6 +3736,7 @@ function newState(){
     expBonus:{}, /* 議員名 → 在任・選挙を重ねて積み上がった経験ボーナス（実務能力に加算） */
     rosterLog:[], /* 顔ぶれの入れ替わりの記録文（組閣画面で見せる） */
     pendingRetireNews:[], /* 勇退した実在議員のニュース待ち [{name, party, age, replacement}]。判定は年次・選挙の節目で行い、世論調査の後に新聞で一度だけ報じる */
+    pendingAge90News:[], /* 90歳を迎えて勇退した現職大臣・党役員のニュース待ち [{name, postName, age, civilian}]。判定は世論調査の後の postCrisisCheck で行い、新聞で一度だけ報じる */
     partyHistExtra:{}, /* 政党移籍で党歴に自動追加された分 {議員名: " → 移籍先党名"}。このセーブの中だけの記録 */
     pendingTurnoverNews:[], /* 移籍・知事選出馬辞職のニュース待ち。判定は年次・選挙の節目で行い、世論調査の後に新聞で一度だけ報じる */
     pendingTransferOffer:null, /* 自党への移籍打診 {name, from, fromName}。プレイヤーが受け入れるか断るかを選ぶ */
@@ -3721,7 +4058,33 @@ function show(html, opts){
   } else {
     window.scrollTo(0,0);
   }
+  /* 追従バー：いまの画面に大きなHUDがあるかを取り直し、中身と表示状態を最新化する */
+  miniHudOnMain = !!app.querySelector(".hud");
+  refreshMiniHud();
+  if(window.requestAnimationFrame) requestAnimationFrame(refreshMiniHud);
 }
+/* ---------------- スクロール追従の細いステータスバー ----------------
+   大きなHUD全体を sticky で追従させると画面の半分近くが埋まってしまうため、
+   HUD自体はページ上部に置いたまま（上に戻れば見える）、HUDが画面外へ出た
+   ときだけ、年月・内閣支持率・与党の衆参議席だけを載せた細いバーを画面上部に
+   固定表示する。バーは #app の外に常駐させ、show() のたびに「いまの画面に
+   HUDがあるか」と中身を最新化するので、月が進む・支持率が変わるといった
+   再描画にもそのまま追従する。バーを押すと画面上部へ戻れる */
+let miniHudOnMain = false;
+function miniHudToTop(){ window.scrollTo({top:0, behavior:"smooth"}); }
+function refreshMiniHud(){
+  const bar = document.getElementById("miniHud");
+  if(!bar) return;
+  if(!miniHudOnMain || typeof S==="undefined" || !S || !S.started){ bar.classList.remove("on"); return; }
+  const delta = S.approval - S.prevApproval;
+  const low = S.approval < 30;
+  bar.innerHTML = `<div class="mini-hud-in"><span class="mh-date">${S.year}年${S.month}月</span><span class="mh-sep">｜</span><span><span class="mh-lab">支持率 </span><span class="mh-appr ${low?"low":""}">${S.approval}%</span> <span class="mh-delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲+":(delta<0?"▼":"±")}${Math.abs(delta)}</span></span><span class="mh-sep">｜</span><span><span class="mh-lab">衆院 </span><b>${totalGovHR()}</b></span><span><span class="mh-lab">参院 </span><b>${totalGovHC()}</b></span><span class="mh-top">▲ 上部へ</span></div>`;
+  const hud = app.querySelector(".hud");
+  const hudBottom = hud ? hud.getBoundingClientRect().bottom + (window.scrollY || window.pageYOffset || 0) : 0;
+  bar.classList.toggle("on", (window.scrollY || window.pageYOffset || 0) > hudBottom - 8);
+}
+window.addEventListener("scroll", refreshMiniHud, {passive:true});
+window.addEventListener("resize", refreshMiniHud);
 function undoBarHtml(){
   if(!undoStack.length) return "";
   const t = undoTarget();
@@ -3834,12 +4197,15 @@ function showTitle(){
   currentUndoUid = null;
   const arc = loadArchive();
   const sv = loadSave();
+  /* 進行中セーブが2024シナリオなら、政党表・名簿もそのシナリオに合わせてから表示する
+     （「つづきから」の党名表示や、そのまま再開したときの顔ぶれをそろえるため） */
+  if(sv && sv.S) applyScenario(sv.S.scenario==="2024" ? "2024" : "2026");
   let continueHtml = "";
   if(sv){
     const s = sv.S;
     continueHtml = `<div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">プレイ中の政権があります</h3>
-      <p class="mini" style="font-size:13px">${esc(s.pmName)} 首相（${esc(partyById(s.pmParty)?partyById(s.pmParty).name:"")}）／ ${s.year}年${s.month}月・在任${s.turn+1}か月目 ／ 内閣支持率 ${s.approval}%${DIFFS[s.difficulty]?` ／ 難易度：${esc(DIFFS[s.difficulty].label)}`:""}</p>
+      <p class="mini" style="font-size:13px">${esc(s.pmName)} 首相（${esc(partyById(s.pmParty)?partyById(s.pmParty).name:"")}）／ ${s.year}年${s.month}月・在任${s.turn+1}か月目 ／ 内閣支持率 ${s.approval}%${DIFFS[s.difficulty]?` ／ 難易度：${esc(DIFFS[s.difficulty].label)}`:""}${s.scenario==="2024"?" ／ シナリオ：2024年総選挙":""}</p>
       <p class="mini">進行状況は自動で保存されています。ページを再読み込みしても、ここから続けられます。</p>
       <button class="btn big mt" onclick="resumeGame()">つづきから始める</button>
     </div>`;
@@ -3863,7 +4229,7 @@ function showTitle(){
   <div class="mode-grid">
     <button class="card mode-card" onclick="requestNewGame('real')">
       <h3>実在の政治家で首相になる</h3>
-      <p>全政党の代表・党首級を含む実在の政治家から選び、その所属政党の政権を率いる。有力候補に名前が無くても、名前検索で実在議員全員から探して首相に選べる。閣僚候補や野党にも実在の政治家が登場する。政党と議席は2026年11月現在の国会に合わせた。</p>
+      <p>全政党の代表・党首級を含む実在の政治家から選び、その所属政党の政権を率いる。有力候補に名前が無くても、名前検索で実在議員全員から探して首相に選べる。閣僚候補や野党にも実在の政治家が登場する。政党と議席は2026年11月現在の国会が基本で、開始時に「2024年総選挙後」の国会（自公過半数割れ・名簿も当時仕様）を選ぶこともできる。</p>
     </button>
     <button class="card mode-card" onclick="requestNewGame('fiction')">
       <h3>架空のオリジナル首相で始める</h3>
@@ -3901,7 +4267,7 @@ function confirmNewGame(){
   clearUndo();
   const m = pendingNewMode; pendingNewMode = null;
   const d = document.getElementById("newGameConfirm"); if(d) d.remove();
-  if(m==="real") pmNameQuery = "";
+  if(m==="real"){ pmNameQuery = ""; pmTabParty = "all"; }
   showDifficultyStep(m);
 }
 function cancelNewGame(){
@@ -3917,7 +4283,26 @@ let pendingDesignation = false; /* 政権の発足方法の選択（true＝首�
 function showDifficultyStep(mode){
   pendingGameMode = mode || "real";
   if(!DIFFS[pendingDifficulty]) pendingDifficulty = "normal";
+  /* 架空モードは現行シナリオ側の機能として維持する（2024シナリオは実在モード専用）。
+     実在モードでは、選択中のシナリオを政党表・名簿へ反映してから画面を出す
+     （首相候補の選択画面で、議席も顔ぶれもシナリオ側のものが並ぶようにするため） */
+  if(pendingGameMode==="fiction") pendingScenario = "2026";
+  applyScenario(pendingScenario);
   show(`
+    ${pendingGameMode==="real" ? `
+    <h2 class="section-title">シナリオを選ぶ</h2>
+    <p class="mini mb">政権発足時点の国会構成です。「2024年総選挙後」では、議席・政党支持率に加えて、議員名簿と各党の党首も2024年11月時点の顔ぶれ（当落・所属・当選回数を巻き戻した専用名簿）になります。シナリオはゲーム開始時にだけ選べます。</p>
+    <div class="diff-list">
+      <button class="card diff-card ${pendingScenario!=="2024"?"sel":""}" onclick="selectScenario('2026')">
+        <h3>現行（2026年） ${pendingScenario!=="2024"?'<span class="diff-state">― 選択中</span>':""}</h3>
+        <p>自民党が衆院315議席を持つ安定多数の国会。従来どおりの勢力図と名簿で始まります。</p>
+      </button>
+      <button class="card diff-card ${pendingScenario==="2024"?"sel":""}" onclick="selectScenario('2024')">
+        <h3>2024年総選挙後 ${pendingScenario==="2024"?'<span class="diff-state">― 選択中</span>':""}</h3>
+        <p>2024年10月27日の総選挙結果を再現した国会。自民191・公明24で与党も過半数割れ、立憲148・維新38・国民28が野党に並びます。自民党で始めても最初から少数与党で、首班指名や連立交渉が政権運営の中心になります。党首も自民＝石破茂、立憲＝野田佳彦など当時の顔ぶれです。</p>
+      </button>
+    </div>` : `
+    <p class="mini mb">架空モードは現行（2026年）の国会構成で始まります。</p>`}
     <h2 class="section-title">難易度を選ぶ</h2>
     <p class="mini mb">難易度はゲーム開始時にだけ選べます。途中で変更はできません。「ふつう」はこれまでの公開版と同じバランスです。</p>
     <div class="diff-list">
@@ -3945,6 +4330,13 @@ function showDifficultyStep(mode){
 }
 function selectDesignation(on){
   pendingDesignation = !!on;
+  showDifficultyStep(pendingGameMode);
+}
+/* シナリオの選択（実在モードのみ）。選んだ時点で政党表・名簿へ反映し、
+   続く首相候補の選択画面がそのシナリオの顔ぶれになるようにする */
+function selectScenario(id){
+  pendingScenario = (id==="2024") ? "2024" : "2026";
+  applyScenario(pendingScenario);
   showDifficultyStep(pendingGameMode);
 }
 function selectDifficulty(id){
@@ -4045,9 +4437,31 @@ function nameSearchBoxHtml(id, value, oninputFn, noteText, noteId){
 /* ---------------- スタート: 実在 ---------------- */
 let setup = {};
 let pmNameQuery = ""; /* 首相候補の選択画面の名前検索（表示だけの絞り込み） */
+let pmTabParty = "all"; /* 首相候補の選択画面の政党タブ（表示だけの絞り込み。検索中はタブをまたいで全員から探す） */
+/* 政党タブのHTML。有力候補がいる政党だけをタブにし、人数も添える */
+function pmTabsHtml(){
+  const counts = {};
+  PM_CANDIDATES.forEach(c=>{ counts[c.party] = (counts[c.party]||0)+1; });
+  const tabs = [{id:"all", name:"すべての政党"}].concat(PARTIES.filter(p=>counts[p.id]).map(p=>({id:p.id, name:p.name, n:counts[p.id]})));
+  return `<div class="tabbar" role="tablist">${tabs.map(t=>`<button class="tabbtn ${pmTabParty===t.id?"on":""}" role="tab" aria-selected="${pmTabParty===t.id}" onclick="pmSetTab('${t.id}')">${esc(t.name)}${t.n?` <small>${t.n}人</small>`:""}</button>`).join("")}</div>`;
+}
+/* 政党タブの切り替え：タブバーと結果リストだけを書き換える（検索欄には触れない） */
+function pmSetTab(pid){
+  pmTabParty = pid;
+  const tb = document.getElementById("pmTabs");
+  if(tb) tb.innerHTML = pmTabsHtml();
+  const box = document.getElementById("pmResults");
+  if(box) box.innerHTML = pmResultsHtml();
+  else startRealFlow(true);
+  const note = document.getElementById("pmSearchNote");
+  if(note) note.innerHTML = pmSearchNoteText();
+}
 /* 検索欄の下に出る件数メモの文面。検索の対象は有力候補だけでなく実在議員全員 */
 function pmSearchNoteText(){
-  if(!nameQueryNorm(pmNameQuery)) return `名前の一部を入力すると、政党をまたいで実在議員全${PM_PICK_LIST.length}人から絞り込めます（いま表示しているのは有力候補${PM_CANDIDATES.length}人です）。`;
+  if(!nameQueryNorm(pmNameQuery)){
+    if(pmTabParty!=="all"){ const tp = partyById(pmTabParty); return `「${esc(tp?tp.name:pmTabParty)}」のタブを表示中です。名前の一部を入力すると、政党をまたいで実在議員全${PM_PICK_LIST.length}人から絞り込めます。`; }
+    return `名前の一部を入力すると、政党をまたいで実在議員全${PM_PICK_LIST.length}人から絞り込めます（いま表示しているのは有力候補${PM_CANDIDATES.length}人です）。`;
+  }
   const totalMatch = PM_PICK_LIST.filter(c=>nameMatchesQuery(c.name, pmNameQuery)).length;
   return `「${esc(pmNameQuery)}」に一致する候補は、実在議員全${PM_PICK_LIST.length}人中 ${totalMatch}人です。`;
 }
@@ -4084,7 +4498,11 @@ function pmGroupHtml(list){
    「その他の実在議員」として後ろに分けて出す */
 function pmResultsHtml(){
   const searching = !!nameQueryNorm(pmNameQuery);
-  if(!searching) return pmGroupHtml(PM_CANDIDATES);
+  if(!searching){
+    /* 政党タブで絞り込んでいるときは、その党の有力候補だけを出す */
+    const list = pmTabParty==="all" ? PM_CANDIDATES : PM_CANDIDATES.filter(c=>c.party===pmTabParty);
+    return pmGroupHtml(list);
+  }
   const matches = PM_PICK_LIST.filter(c=>nameMatchesQuery(c.name, pmNameQuery));
   if(!matches.length) return `<p class="mini mb">「${esc(pmNameQuery)}」に一致する実在議員はいません。検索をクリアすると有力候補が表示されます。</p>`;
   const star = matches.filter(c=>!c.fromPool);
@@ -4110,6 +4528,7 @@ function startRealFlow(keepScroll){
     <h2 class="section-title">誰として首相に就くか <small>有力候補 ${PM_CANDIDATES.length}人を表示中／検索で実在議員全${PM_PICK_LIST.length}人から選べます</small></h2>
     <p class="mini mb">登場する全政党の代表・党首級を中心に、各党の有力議員をそろえた。政党ごとに候補が並んでいるので、応援したい党の「顔」から選んでみよう。少数政党の首相は連立協議から始まる分、政権運営は綱渡りになる。有力候補にいない議員も、上の名前検索で探せばそのまま首相に選べる（対象は、大臣候補プールなどに登場する実在議員全員）。</p>
     ${nameSearchBoxHtml("pmNameSearch", pmNameQuery, "pmSearchInput", pmSearchNoteText(), "pmSearchNote")}
+    <div id="pmTabs">${pmTabsHtml()}</div>
     <div id="pmResults">${pmResultsHtml()}</div>
     <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
     <p class="tiny mt">略歴は公表されている経歴をもとにしています。能力値は、経歴や公知のイメージを参考に設定したゲーム内のパラメータであり、実在の人物の評価を示すものではありません。</p>
@@ -4485,6 +4904,14 @@ function beginSetup(pm){
   for(let i=PARTIES.length-1;i>=0;i--){ if(PARTIES[i].isNewParty || PARTIES[i].isCustomParty) PARTIES.splice(i,1); }
   S = newState();
   resumeScreen = null;
+  /* シナリオの確定：2024年総選挙シナリオでは、発足時点を2024年11月（総選挙直後）に置き、
+     出生率も2024年の実績値（合計特殊出生率1.15）から始める。年齢の基準年は ageBaseYear() が
+     S.scenario を見て切り替えるので、名簿側の年齢（2024年基準）とそのまま整合する */
+  S.scenario = pendingScenario==="2024" ? "2024" : "2026";
+  if(S.scenario==="2024"){
+    S.year = 2024; S.month = 11;
+    S.birthRate = 1.15; S.birthStart = 1.15; S.birthNewsMark = 1.15;
+  }
   /* 架空モードで政党を作った場合は、その党を通常の政党として登録してから議席を配る。
      定義は S.customPartyDef に保持され、セーブ・読み込みでも復元される */
   if(pm.customParty){
@@ -4522,6 +4949,9 @@ function beginSetup(pm){
   /* 衆院は直近選挙後という設定で残り任期をランダム化、参院選も */
   S.hrTermLeft = ri(10, 44);
   S.hcTermLeft = ri(8, 34);
+  /* 2024年総選挙シナリオは総選挙の直後が起点：衆院は任期のほぼ全期間が残り、
+     次の参院選は2025年7月（8か月後）に控えている */
+  if(S.scenario==="2024"){ S.hrTermLeft = ri(42, 47); S.hcTermLeft = 8; }
   /* 作成政党には結党メンバー（大臣候補の架空議員）をそろえておく */
   if(pm.customParty) seedCustomPartyMinisters();
   /* 発足方法で「首班指名選挙から始める」を選んだ場合は、連立協議の前に
@@ -4796,7 +5226,28 @@ function dzRivalFluidShare(){
   const dz = S.designation; if(!dz) return 0.3;
   let locked = S.hrSeats[S.pmParty]||0;
   designationParties().forEach(p=>{ if(dz.deals[p.id]) locked += S.hrSeats[p.id]||0; });
-  return clamp(0.38 + (S.approval-50)/120 + (S.pmPop-60)/250 + (locked/HR_TOTAL)*0.6, 0.05, 0.85);
+  /* 世論（支持率・首相の人気）と勢い（確保した議席）への感度は、2026-12-07の
+     バランス調整でやや強めた。交渉で議席を固めるほど流動票も寄ってくる手応えを
+     強めるためで、対抗馬の結束率（0.32）自体は変えていない */
+  return clamp(0.38 + (S.approval-50)/110 + (S.pmPop-60)/220 + (locked/HR_TOTAL)*0.7, 0.05, 0.85);
+}
+/* 交渉できる回数：少数党は取り付けなければならない合意が多いため、自党の
+   衆院議席が小さいほど回数を増やす（2026-12-07のバランス調整。一律8回では
+   小政党に勝ち筋が見えなかった）。単独過半数の短縮版（3回）は従来どおり */
+function dzActionCount(own){
+  if(own < 30) return 12;
+  if(own < 100) return 10;
+  return 8;
+}
+/* 「もともと身内」の党同士は、出自が同じで合意を取り付けやすい。
+   立憲民主党と民主改革の会は、もともと立憲出身のグループ同士（中道改革連合の
+   分裂で分かれた経緯）なので、相互の合意成功率に大きなボーナスを与える
+   （2026-12-07のバランス調整。立憲は衆院0議席スタートで、この優遇がないと
+   勝ち筋がほぼなかった） */
+const DZ_KINDRED = { cdp:["minshu"], minshu:["cdp"] };
+function dzKindredBonus(pid){
+  const mine = DZ_KINDRED[S.pmParty] || [];
+  return mine.includes(pid) ? 20 : 0;
 }
 /* 票の集計。expected=true なら流動票のブレなしの「予想」、false なら実際の投票として
    小さなブレを入れる。runoff=true は決選投票用（流動票が二大候補へ寄り、自党党首への
@@ -4833,13 +5284,13 @@ function dzTally(expected, runoff){
 function dzPredict(){ return dzTally(true, false); }
 function dzChanceSupport(pid){
   const dz = S.designation;
-  let c = 85 - coalitionDistTo(pid)*11 + oppRelOf(pid)*0.4 - (dz.tried[pid]||0)*10;
+  let c = 85 - coalitionDistTo(pid)*11 + oppRelOf(pid)*0.4 - (dz.tried[pid]||0)*10 + dzKindredBonus(pid);
   if(dz.stance[pid]==="against") c -= 15;
   return clamp(Math.round(c), 15, 97);
 }
 function dzChanceCoalition(pid){
   const dz = S.designation;
-  let c = coalitionOfferTerms(pid).success - 10 - (dz.tried[pid]||0)*10;
+  let c = coalitionOfferTerms(pid).success - 10 - (dz.tried[pid]||0)*10 + dzKindredBonus(pid);
   if(dz.stance[pid]==="against") c -= 15;
   return clamp(Math.round(c), 10, 95);
 }
@@ -4853,7 +5304,7 @@ function designationStart(){
   S.designation = {
     active:true, done:false, won:false, applied:false, result:null,
     rivalId:rival.id, rivalName:partyLeaderName(rival.id),
-    actionsLeft: shortForm ? 3 : 8,
+    actionsLeft: shortForm ? 3 : dzActionCount(own),
     shortForm:shortForm, divided:divided,
     unified:false, unifyStage:0,
     deals:{}, dealOrder:[], stance:{}, tried:{},
@@ -4861,6 +5312,7 @@ function designationStart(){
       `国会で首相指名選挙が行われる。対抗馬には、最大野党・${rival.name}の${partyLeaderName(rival.id)}党首の擁立が取り沙汰されている。`,
       ...(divided ? [`ただし${rival.name}は、前首相の辞任と後継選びの混乱で足並みがそろっていない。主流派以外の票は流動的で、各党の思惑が交錯する政局になっている。`] : []),
       ...(shortForm ? [`${partyById(S.pmParty).name}は衆院で単独過半数を確保しており、指名は確実な情勢だ。政局は短く終わる見通しだが、指名の前に連立や閣外協力の合意を取り付けておくこともできる。`] : []),
+      ...(!shortForm && dzActionCount(own) > 8 ? [`${partyById(S.pmParty).name}は衆院${own}議席と基盤が小さい分、根回しに使える時間は多めに確保できた（交渉は全${dzActionCount(own)}回まで）。`] : []),
     ],
   };
   renderDesignation();
@@ -4934,7 +5386,7 @@ function renderDesignation(){
           <h4><span class="party-dot" style="background:${p.color};display:inline-block"></span> ${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""}</h4>
           <span class="tag ${dzStanceTag(p.id)}">${esc(dzStanceLabel(p.id))}</span>
         </div>
-        <div class="desc">衆院${S.hrSeats[p.id]||0}議席・参院${S.hcSeats[p.id]||0}議席 ／ 自党とのイデオロギー距離：<b>${esc(coalitionDistLabelTo(p.id))}</b></div>
+        <div class="desc">衆院${S.hrSeats[p.id]||0}議席・参院${S.hcSeats[p.id]||0}議席 ／ 自党とのイデオロギー距離：<b>${esc(coalitionDistLabelTo(p.id))}</b>${dzKindredBonus(p.id)?` ／ <b>もともと身内の党同士で、合意を取り付けやすい</b>`:""}</div>
         <div class="desc">協力の条件：<b>${esc(cond.label)}</b> ― ${esc(cond.desc)}</div>
         ${deal
           ? `<div class="desc" style="margin-top:4px"><b>合意済み：</b>${deal.kind==="coalition"
@@ -5138,7 +5590,9 @@ function coalitionOfferTerms(pid){
   /* パートナーが増えても、要求ポストの合計が上限（8ポスト）を超えないよう頭打ちにする。
      組閣は全16ポストしかなく、要求の総量が膨らむと配分自体が破綻するため */
   postDemand = cappedPostDemand(pid, postDemand);
-  const success = clamp(Math.round(93 - dist*13 + (S.approval-50)*0.35 + (totalGovHR()<233?6:0) - postDemand*3), 42, 96);
+  /* 幹事長が就いている場合は、その調整・交渉力が成立の見通しに小さく上乗せされる
+     （組閣前＝首班指名や発足時の連立協議では役員が未定のため0で、従来と変わらない） */
+  const success = clamp(Math.round(93 - dist*13 + (S.approval-50)*0.35 + (totalGovHR()<233?6:0) - postDemand*3 + secgenCoalBonus()), 42, 96);
   /* 交渉の場で相手が口にする提示条件：協力条件（その党のイデオロギー・看板分野）から生成する。
      受け入れると S.coalitionTerms に「約束」として記録され、履行状況が見直し画面の内訳で追える */
   return {cond, dist, postDemand, success,
@@ -5213,7 +5667,7 @@ function renderCoalitionOffer(pid){
       <div class="kv"><span>政策面の提示条件（約束）</span><b>${esc(t.want)}／${esc(t.avoid)}</b></div>
       <p class="mini">受け入れて連立が成立すると、この提示条件は${esc(p.name)}との「約束」として記録される。履行状況（守れている／まだ／反した）は連立の見直し画面の「関係の内訳」で追え、条件に沿う政策判断は関係を温め、反する判断は不満として記録され関係を冷やす。</p>
       <div class="kv"><span>自党とのイデオロギー距離</span><b>${t.dist.toFixed(1)} ― ${esc(coalitionDistLabelTo(pid))}</b></div>
-      <div class="kv"><span>成立の見通し</span><b>${t.success}%</b></div>
+      <div class="kv"><span>成立の見通し</span><b>${t.success}%${secgenCoalBonus()>0?`（幹事長・${esc(officerOf("secgen").name)}氏の調整力で+${secgenCoalBonus()}pt）`:secgenCoalBonus()<0?`（幹事長の調整力不足で${secgenCoalBonus()}pt）`:""}</b></div>
       <div class="kv"><span>成立した場合の与党 衆院議席</span><b>${after}議席（${after>=need?"過半数を確保":"過半数には届かない"}）</b></div>
       <p class="mini mt">成立すれば議席は安定する代わりに、組閣では連立枠が増え、政策の自由度は下がる。イデオロギー距離が遠い相手ほど条件は重く、成立しても関係が揺れやすくなる。協議を実行すると<b>今月の行動を消費</b>し、次に見直せるのは3か月後から。不調に終わった場合も同様。</p>
     </div>
@@ -5397,6 +5851,7 @@ function ensureRosterFields(){
   if(!S.expBonus || typeof S.expBonus!=="object") S.expBonus = {};
   if(!Array.isArray(S.rosterLog)) S.rosterLog = [];
   if(!Array.isArray(S.pendingRetireNews)) S.pendingRetireNews = [];
+  if(!Array.isArray(S.pendingAge90News)) S.pendingAge90News = [];
   if(!S.partyHistExtra || typeof S.partyHistExtra!=="object") S.partyHistExtra = {};
   if(!Array.isArray(S.pendingTurnoverNews)) S.pendingTurnoverNews = [];
   if(!("pendingTransferOffer" in S)) S.pendingTransferOffer = null;
@@ -5419,7 +5874,7 @@ function ministerPoolAll(){
   ensureRosterFields();
   const retired = new Set(S.rosterRetired||[]);
   const serving = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
-  if(S.electionChief) serving.add(S.electionChief.name);
+  officerNames().forEach(n=>serving.add(n)); /* 党役員（選対委員長＋三役）も現職として引退扱いにしない */
   return MINISTER_POOL.concat(S.rosterNew||[]).filter(m=> !retired.has(m.name) || serving.has(m.name));
 }
 function scarcestSpec(partyId){
@@ -5438,7 +5893,7 @@ function makeNewcomer(partyId){
     skill: ri(54, 67), pop: ri(48, 66), debate: ri(52, 68), risk: ri(12, 30),
     fic:true, fresh:true,
     note: `架空の人物：${S.year}年に初当選した新人議員`,
-    age: dispAge - (S.year-2026), terms: 1,
+    age: dispAge - (S.year-ageBaseYear()), terms: 1,
   };
 }
 /* 選挙・年次の節目でロスターを入れ替える：与党各党に新人を1人ずつ補充し（最も候補が薄い分野へ）、
@@ -5454,13 +5909,13 @@ function rosterTurnover(reason){
     added.push(`${partyById(pid)?partyById(pid).short:pid}の${nc.name}（${nc.spec}担当・新人）`);
   });
   POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && !m.civilian) S.expBonus[m.name] = (S.expBonus[m.name]||0) + 1; });
-  if(S.electionChief) S.expBonus[S.electionChief.name] = (S.expBonus[S.electionChief.name]||0) + 1;
+  officerNames().forEach(n=>{ S.expBonus[n] = (S.expBonus[n]||0) + 1; }); /* 党役員（選対委員長＋三役）も在任の経験を積む */
   let retiredMsg = "";
   if(Math.random() < (isElection ? 0.6 : 0.35)){
     const serving = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
     /* 架空議員の引退はこちらで扱う。実在議員は下の「勇退」判定（年齢確率・ニュース付き）に一本化する */
     const cands = MINISTER_POOL.filter(m=> m.fic && !serving.has(m.name) && m.name!==S.pmName
-      && !(S.electionChief && m.name===S.electionChief.name)
+      && !isOfficerName(m.name)
       && !S.rosterRetired.includes(m.name)
       && ((ageOf(m)||0) >= 72 || termsOf(m) >= 11));
     if(cands.length){
@@ -5471,13 +5926,13 @@ function rosterTurnover(reason){
   }
   /* 実在議員の勇退：75歳から年齢に応じて確率が上がり（75〜79歳8%／80〜84歳25%／85〜89歳50%／
      90歳以上90%）、90歳を超えて残るのは稀なケースになる。
-     現職大臣・選対委員長・首相・党首級（首相候補）は対象外。一度に去るのは最大2人まで。
+     現職大臣・党役員・首相・党首級（首相候補）は対象外。一度に去るのは最大2人まで。
      勇退した議員は rosterRetired に残り続け、二度と候補に戻らない（セーブを再開しても復活しない）。
      与党の議員が勇退した場合は、その党の大臣候補プールに新人の架空議員を1人補充する（議席数は変えない） */
   const leaderNames = new Set(PM_CANDIDATES.map(c=>c.name));
   const servingNow = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
   const realCands = shuffle(MINISTER_POOL.filter(m=> !m.fic && !servingNow.has(m.name)
-    && m.name!==S.pmName && !(S.electionChief && m.name===S.electionChief.name)
+    && m.name!==S.pmName && !isOfficerName(m.name)
     && !leaderNames.has(m.name) && !S.rosterRetired.includes(m.name)));
   const retirees = [];
   realCands.forEach(m=>{
@@ -5504,7 +5959,7 @@ function rosterTurnover(reason){
   turnoverMoves();
 }
 /* ---------------- 議員の新陳代謝：政党移籍・知事選出馬による辞職 ----------------
-   勇退と同じ設計：判定は年次・選挙の節目だけ（月次では起きない）、対象は現職大臣・選対委員長・
+   勇退と同じ設計：判定は年次・選挙の節目だけ（月次では起きない）、対象は現職大臣・党役員・
    首相・党首級（首相候補）を除くプール議員、退場は rosterRetired に記録してこのセーブでは復活しない。
    発生確率：移籍は節目ごとに30%で最大1人、知事選辞職は節目ごとに22%で最大1人 */
 const GOVERNOR_PREF = { "細野 豪志":"静岡県", "石破 茂":"鳥取県", "河野 太郎":"神奈川県", "小泉 進次郎":"神奈川県",
@@ -5515,7 +5970,7 @@ function turnoverEligible(){
   const serving = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
   const leaderNames = new Set(PM_CANDIDATES.map(c=>c.name));
   return ministerPoolAll().filter(m=> !m.civilian && m.party!=="civilian" && !serving.has(m.name)
-    && m.name!==S.pmName && !(S.electionChief && m.name===S.electionChief.name)
+    && m.name!==S.pmName && !isOfficerName(m.name)
     && !leaderNames.has(m.name) && !(S.rosterRetired||[]).includes(m.name));
 }
 function turnoverMoves(){
@@ -5686,6 +6141,125 @@ function isEligibleChief(c){
    セーブに残る S.rosterNew から毎回作るので、読み込み直後でも同じ候補が出る。
    選挙のうまさは他党の架空候補と同じ決め方（名前ハッシュで58〜81）にそろえ、
    強い順に並べて初期表示（上位5人）に有力どころが来るようにする */
+/* ---------------- 党役員（党四役＋選挙対策委員長） ----------------
+   党役員は従来の選対委員長だけだったものを5枠に拡張したもの。候補プール・適格判定
+   （自党の議員だけ／引退者は不可）は選対委員長と共通で、chiefPoolAll が母集団。
+   大臣との兼任・党役員同士の兼任は不可（組閣画面の候補表示と確定時の最終チェックで担保）。
+   就任者の保持先：選対委員長は従来どおり S.electionChief、新しい四役は
+   S.partyOfficers（{secgen, somu, seicho, kokutai}）。四役は空席でも進行でき（効果は付かない）、
+   旧セーブは読み込み時に空席として補完される。
+   効果はどれも控えめな範囲に収め、誰を選んでも政権運営が破綻しないようにしてある：
+   ・幹事長：選挙での自党の得票に小ボーナス（地力）＋連立交渉の成功率に加点
+   ・総務会長：岩盤支持の結束が冷めにくくなる（政策での結束低下を抑制＋月次の自然減衰を緩和）
+   ・政務調査会長：政策を実施したときの「世間の受け」（支持率への反映）に小ボーナス
+   ・国会対策委員長：国会運営の円滑化（ねじれ国会・少数与党の支持率ペナルティを緩和）＋野党との関係の月次下支え
+   ・選対委員長：従来どおり選挙戦への効果（戦略ボーナス等） */
+const OFFICER_ROLES = [
+  {id:"secgen", name:"幹事長", abLabel:"調整・交渉力", desc:"党運営の要。選挙での地力（自党の得票への小ボーナス）と、連立交渉の成功率に効く。"},
+  {id:"somu", name:"総務会長", abLabel:"党内統率力", desc:"党の最高意思決定を取りまとめる。岩盤支持の維持に効き、自党の色から離れた政策で身内が冷める動きも抑える。"},
+  {id:"seicho", name:"政務調査会長", abLabel:"政策立案力", desc:"党の政策を取りまとめる。政策を実施したときの世間の受け（支持率への反映）に小さく効く。"},
+  {id:"kokutai", name:"国会対策委員長", abLabel:"国会運営力", desc:"野党との折衝と国会日程を取り仕切る。ねじれ国会や少数与党のときに政権運営の重荷を和らげ、野党との関係も少しずつ温める。"},
+  {id:"chief", name:"選挙対策委員長", abLabel:"選挙のうまさ", desc:"選挙戦の司令塔。能力が高いほど戦略が効き、接戦区を拾いやすくなる。"},
+];
+function officerRoleDef(roleId){ return OFFICER_ROLES.find(r=>r.id===roleId) || OFFICER_ROLES[3]; }
+/* 党役員フィールドの補完（旧セーブ・旧スナップショット対策。何度呼んでも安全。
+   国対委員長より前のセーブでは kokutai キー自体が無いので、空席として補う） */
+function ensureOfficerFields(){
+  if(!S) return;
+  if(!S.partyOfficers || typeof S.partyOfficers!=="object") S.partyOfficers = {secgen:null, somu:null, seicho:null, kokutai:null};
+  ["secgen","somu","seicho","kokutai"].forEach(k=>{ if(!(k in S.partyOfficers)) S.partyOfficers[k] = null; });
+}
+/* その役職の現在の就任者（選対委員長は S.electionChief 側を見る） */
+function officerOf(roleId){
+  if(!S) return null;
+  if(roleId==="chief") return S.electionChief || null;
+  ensureOfficerFields();
+  return S.partyOfficers[roleId] || null;
+}
+function setOfficerState(roleId, person){
+  if(!S) return;
+  if(roleId==="chief"){ S.electionChief = person || null; return; }
+  ensureOfficerFields();
+  S.partyOfficers[roleId] = person || null;
+}
+/* 就任中の党役員全員の名前（選対委員長を含む）。引退・移籍・落選の対象外判定や
+   経験ボーナスの付与で、大臣と同じ「現職」として扱うために使う */
+function officerNames(){
+  if(!S) return [];
+  return OFFICER_ROLES.map(r=>officerOf(r.id)).filter(Boolean).map(p=>p.name);
+}
+function isOfficerName(name){ return !!name && officerNames().includes(name); }
+/* その人物を党役員から外す（落選・首相就任などで人が抜けたとき用）。外した役職名の一覧を返す */
+function vacateOfficerByName(name){
+  const out = [];
+  OFFICER_ROLES.forEach(r=>{
+    const o = officerOf(r.id);
+    if(o && o.name===name){ setOfficerState(r.id, null); out.push(r.name); }
+  });
+  return out;
+}
+/* 役職ごとの能力値。選対委員長は従来どおり本人の「選挙のうまさ（skill）」。
+   他の三役は、選挙スキルを土台に、大臣候補プールに同名の人物がいればその実務・人気・
+   答弁も織り込み、最後に名前ハッシュで決定的な個体差（-10〜+10）を付ける。
+   候補プール（chiefPoolAll）の人物なら誰でも 35〜95 の範囲に収まる */
+function officerAbility(person, roleId){
+  if(!person) return 0;
+  if(roleId==="chief") return person.skill || 60;
+  const base = person.skill || 60;
+  let ref = base;
+  const mp = (S && typeof ministerPoolAll==="function") ? ministerPoolAll().find(m=>m.name===person.name) : null;
+  if(mp){
+    if(roleId==="secgen") ref = Math.round(base*0.45 + (mp.debate||60)*0.30 + effSkill(mp)*0.25);
+    else if(roleId==="somu") ref = Math.round(base*0.45 + (mp.pop||55)*0.25 + effSkill(mp)*0.30);
+    else if(roleId==="seicho") ref = Math.round(base*0.45 + effSkill(mp)*0.30 + (mp.debate||60)*0.25);
+    else if(roleId==="kokutai") ref = Math.round(base*0.40 + (mp.debate||60)*0.40 + effSkill(mp)*0.20); /* 国会運営は折衝・答弁が軸 */
+  }
+  const spread = (hashName(person.name + "#" + roleId) % 21) - 10;
+  return clamp(Math.round(ref + spread), 35, 95);
+}
+function officerAbilityOf(roleId){
+  const p = officerOf(roleId);
+  return p ? officerAbility(p, roleId) : 0;
+}
+/* 幹事長：連立交渉の成功率への加点（pt）。不在なら0。能力55を基準に、最大でも+8ptまで */
+function secgenCoalBonus(){
+  const ab = officerAbilityOf("secgen");
+  return ab ? clamp(Math.round((ab-55)/4), -4, 8) : 0;
+}
+/* 幹事長：選挙での地力（自党シェアへの相対補正）。能力が高いほど基礎票が厚くなる */
+function secgenGroundBonus(){
+  const ab = officerAbilityOf("secgen");
+  return ab ? clamp((ab-55)*0.00045, -0.009, 0.018) : 0;
+}
+/* 総務会長：岩盤の結束ガード（0〜0.5）。結束の下げを抑え、自然減衰を緩める強さ */
+function somuGuard(){
+  const ab = officerAbilityOf("somu");
+  return ab ? clamp((ab-45)/100, 0, 0.5) : 0;
+}
+/* 政務調査会長：政策実施時の「世間の受け」への小ボーナス（reception は -1〜1 の指標） */
+function seichoReceptionBonus(){
+  const ab = officerAbilityOf("seicho");
+  return ab ? clamp((ab-55)*0.0012, -0.03, 0.05) : 0;
+}
+/* 国会対策委員長：国会運営の円滑化。ねじれ国会（-1.2）・少数与党（-0.8）の
+   支持率ペナルティを、能力に応じて最大0.6ptまで和らげる。不在なら0 */
+function kokutaiDietRelief(){
+  const ab = officerAbilityOf("kokutai");
+  return ab ? clamp((ab-50)*0.012, 0, 0.6) : 0;
+}
+/* 国会対策委員長：野党との関係の月次の下支え。野党各党との好感度（oppRel）が
+   少しずつ温まる量（能力が低いとわずかに冷えることもある）。不在なら0 */
+function kokutaiOppDrift(){
+  const ab = officerAbilityOf("kokutai");
+  return ab ? clamp((ab-55)*0.008, -0.08, 0.3) : 0;
+}
+/* 名簿表示用：役職の就任者1行分のテキスト（役職ごとの能力・年齢・当選回数つき） */
+function officerRosterText(roleId){
+  const o = officerOf(roleId);
+  if(!o) return "-";
+  const role = officerRoleDef(roleId);
+  return `${o.name}（${role.abLabel}${officerAbility(o, roleId)}／${ageOf(o)}歳／${termsLabel(o)}）`;
+}
 function chiefPoolAll(){
   const list = ELECTION_CHIEFS.slice();
   if(S && S.customPartyDef){
@@ -5706,11 +6280,63 @@ function chiefPoolAll(){
 }
 let cabinetDraft = {};
 let cabinetNotice = "";
-let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／選対委員長は "__chief"） */
+let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／党役員は "__off_<役職id>"） */
+/* 選択画面の「仕様メモ」の開閉状態（キー：メモid）。組閣画面は候補の選択のたびに
+   再描画されるため、DOMのクラスだけだと開いたメモが閉じてしまう。ここで保持し、
+   描画時に反映することで、再描画をまたいでも開閉状態が維持される */
+let specMemoOpen = {};
+function toggleSpecMemo(btn, key){
+  specMemoOpen[key] = !specMemoOpen[key];
+  const c = btn && btn.closest ? btn.closest(".spec-memo") : null;
+  if(c) c.classList.toggle("open", !!specMemoOpen[key]);
+}
+function specMemoHtml(key, innerHtml){
+  return `<div class="spec-memo${specMemoOpen[key]?" open":""}"><button type="button" class="memo-toggle" onclick="toggleSpecMemo(this,'${key}')"><span class="t-closed">仕様メモを開く ▾</span><span class="t-open">仕様メモを閉じる ▴</span></button><div class="memo-body">${innerHtml}</div></div>`;
+}
 let cabinetNameQuery = ""; /* 組閣画面の名前検索（表示だけの絞り込み。セーブには含めない） */
+/* ---------------- 組閣画面のタブ切り替え ----------------
+   大臣16ポスト＋党役員5枠をすべて縦に並べると画面が非常に長くなるため、
+   ポストを分野ごとのタブに分けて表示する。タブは「いま表示している区分」だけの
+   表示状態で、下書き（cabinetDraft）や確定条件には一切影響しない（確定時は
+   全ポスト・全役職をタブに関係なくチェックする）。名前検索中は従来どおり
+   タブをまたいで全ポスト・全役職を表示する（検索フローと競合させない）。
+   タブの状態は画面の再描画（renderCabinetKeep）でも保持され、組閣画面に
+   入り直したときは cabinetStep が初期タブ（更迭時はそのポストのタブ）に戻す */
+const CABINET_TABS = [
+  {id:"core", name:"中枢・経済", posts:["kanbo","zaimu","keizai","keisan","digital"]},
+  {id:"diplo", name:"外交・安保・法務", posts:["gaimu","bouei","houmu"]},
+  {id:"social", name:"社会・暮らし", posts:["kousei","monka","kankyo"]},
+  {id:"local", name:"地方・インフラ", posts:["soumu","nosui","kokko","fukko","chiho"]},
+  {id:"officers", name:"党役員", posts:[]},
+];
+let cabinetTab = "core";
+function cabinetTabOfPost(postId){
+  const t = CABINET_TABS.find(t=>t.posts.includes(postId));
+  return t ? t.id : "core";
+}
+function cabinetTabDef(){ return CABINET_TABS.find(t=>t.id===cabinetTab) || CABINET_TABS[0]; }
+/* タブバーのHTML。各タブには、その区分でまだ決まっていないポスト数（党役員タブは
+   必須の選対委員長が未定のとき1）をバッジで出し、隠れたタブに未定が残っていても
+   気づけるようにする */
+function cabinetTabBarHtml(searching){
+  if(searching) return `<p class="mini mb">名前検索中は、タブ分けをせず全ポスト・全役職の候補を表示しています。</p>`;
+  return `<div class="tabbar" role="tablist">${CABINET_TABS.map(t=>{
+    const missing = t.id==="officers" ? (cabinetDraft.chief ? 0 : 1) : t.posts.filter(pid=>!cabinetDraft[pid]).length;
+    return `<button class="tabbtn ${cabinetTab===t.id?"on":""}" role="tab" aria-selected="${cabinetTab===t.id}" onclick="setCabinetTab('${t.id}')">${esc(t.name)}${missing?`<span class="tab-badge">未定${missing}</span>`:""}</button>`;
+  }).join("")}</div>
+  <p class="mini mb">ポストは分野ごとのタブに分かれています。タブを切り替えても、選んだ内容はそのまま残ります（確定は全タブ分をまとめて行われます）。</p>`;
+}
+/* タブ切り替え：候補エリアだけを書き換える（検索欄・おまかせ編成カードには触れない） */
+function setCabinetTab(id){
+  if(!CABINET_TABS.some(t=>t.id===id)) return;
+  cabinetTab = id;
+  const box = document.getElementById("cabinetPickArea");
+  if(box) box.innerHTML = cabinetPickAreaHtml();
+  else renderCabinetKeep();
+}
 /* 検索欄の下に出るメモの文面 */
 function cabinetSearchNoteText(){
-  return nameQueryNorm(cabinetNameQuery) ? `「${esc(cabinetNameQuery)}」で絞り込み中 ― 各ポストと選挙対策委員長は、名前が一致する候補だけを表示しています（おすすめ表示の人数上限は解除中）。` : "各ポストの候補と選挙対策委員長を、名前の一部で絞り込めます。探している議員がおすすめ候補に出ていないときも、ここから直接見つけられます。";
+  return nameQueryNorm(cabinetNameQuery) ? `「${esc(cabinetNameQuery)}」で絞り込み中 ― 各ポストと党役員は、名前が一致する候補だけを表示しています（おすすめ表示の人数上限は解除中）。` : "各ポストの候補と党役員（幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長）を、名前の一部で絞り込めます。探している議員がおすすめ候補に出ていないときも、ここから直接見つけられます。";
 }
 /* 名前検索の反映：ポスト別候補リスト部分とメモだけを書き換え、検索欄は差し替えない
    （入力欄が常駐するので、値・フォーカス・IMEの確定後イベントが保持される） */
@@ -5816,6 +6442,21 @@ function autoFillCabinet(){
     else if(mode==="exp") cabinetDraft.chief = chiefPool.slice().sort((a,b)=> (termsOf(b)-termsOf(a)) || ((ageOf(b)||0)-(ageOf(a)||0)) || (b.skill-a.skill))[0];
     else cabinetDraft.chief = chiefPool.slice().sort((a,b)=> (b.skill-a.skill) || (termsOf(b)-termsOf(a)))[0];
   }
+  if(cabinetDraft.chief) used.add(cabinetDraft.chief.name);
+  /* 党役員（幹事長・総務会長・政務調査会長・国会対策委員長）も自動で選ぶ。大臣・選対委員長と重ならない
+     候補から、役職ごとの能力が高い順（経験順では当選回数、ランダムでは抽選）に配置する。
+     候補が残っていない役職は空席のままにする（四役は空席でも確定できるため、
+     自動編成が理由で組閣が止まることはない） */
+  ["secgen","somu","seicho","kokutai"].forEach(roleId=>{
+    const free = chiefCands.filter(c=>!used.has(c.name));
+    if(!free.length){ cabinetDraft[roleId] = null; return; }
+    let pickedOfficer;
+    if(mode==="random") pickedOfficer = pick(shuffle(free));
+    else if(mode==="exp") pickedOfficer = free.slice().sort((a,b)=> (termsOf(b)-termsOf(a)) || ((ageOf(b)||0)-(ageOf(a)||0)) || (officerAbility(b,roleId)-officerAbility(a,roleId)))[0];
+    else pickedOfficer = free.slice().sort((a,b)=> (officerAbility(b,roleId)-officerAbility(a,roleId)) || (b.skill-a.skill))[0];
+    cabinetDraft[roleId] = pickedOfficer;
+    used.add(pickedOfficer.name);
+  });
   cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました。気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
   renderCabinetKeep();
 }
@@ -5828,6 +6469,8 @@ function cabinetStep(first){
   cabinetDraft = {};
   cabinetExpanded = {};
   cabinetNameQuery = "";
+  /* タブの初期位置：更迭で交代必須のポストがあるときはそのポストのタブ、それ以外は先頭のタブ */
+  cabinetTab = S.pendingDismissal ? cabinetTabOfPost(S.pendingDismissal.postId) : "core";
   cabinetNotice = "";
   cabinetAutoNote = "";
   const dropped = [];
@@ -5847,6 +6490,20 @@ function cabinetStep(first){
     S.electionChief = null;
   }
   cabinetDraft.chief = S.electionChief || null;
+  /* 党三役も同じ扱い：自党の議員でなくなった役員は退任扱いにし、後任を選ばせる
+     （旧セーブでは partyOfficers 自体が無いので、空席として補ってから下書きに載せる） */
+  ensureOfficerFields();
+  OFFICER_ROLES.forEach(r=>{
+    if(r.id==="chief") return;
+    const cur = S.partyOfficers[r.id] || null;
+    if(cur && !isEligibleChief(cur)){
+      dropped.push(`${r.name}の${cur.name}氏`);
+      S.partyOfficers[r.id] = null;
+      cabinetDraft[r.id] = null;
+    } else {
+      cabinetDraft[r.id] = cur;
+    }
+  });
   if(S.pendingDismissal){
     /* 更迭が決まったポストは空席として扱い、後任の選択を必須にする（本人は候補から除外する） */
     cabinetDraft[S.pendingDismissal.postId] = null;
@@ -5858,20 +6515,67 @@ function cabinetStep(first){
   const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice});
   markUndoHere(_cu);
 }
-/* 各ポストの候補リストと選挙対策委員長の部分HTML。名前検索の部分更新でも使い回す。
-   usedNames・chiefOptions・searching はここで求める（候補の母集団・並び順・適格ルールは従来どおり） */
+/* 党役員の就任者カード（組閣画面用）。役職ごとの能力と選挙のうまさ・年齢・当選回数を出す */
+function officerPersonCard(person, role){
+  const ab = officerAbility(person, role.id);
+  const stats = role.id==="chief"
+    ? `選挙のうまさ${ab}／${ageOf(person)}歳／${termsLabel(person)}`
+    : `${esc(role.abLabel)}${ab}／選挙のうまさ${person.skill}／${ageOf(person)}歳／${termsLabel(person)}`;
+  return `<div><div class="flex" style="align-items:center;justify-content:space-between">
+    <div><b>${esc(person.name)}</b> <span class="mini">${stats}</span></div>
+    <button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="clearOfficer('${role.id}')">変更する</button></div>
+    <div class="mini" style="margin-top:3px">${esc(profileLine(person))}／${esc(profileOf(person).group)}／選挙：${esc(profileOf(person).elec)}</div>${partyHistHtml(person)}${scandalHtml(person)}</div>`;
+}
+/* 党役員の候補ボタン（組閣画面用）。その役職での能力を主指標として出す */
+function officerPickHtml(c, i, role, cur){
+  const ab = officerAbility(c, role.id);
+  return `<button class="pick ${cur&&cur.name===c.name?"sel":""}" onclick="setOfficer('${role.id}',${i})">
+    <div class="avatar" style="background:${partyById(c.party)?partyById(c.party).color:"#555"}">${esc(c.name.replace("架空：","")[0])}</div>
+    <div class="grow"><h4 style="font-size:15px">${esc(c.name)} <span class="tag">${esc(partyById(c.party)?partyById(c.party).short:"")}</span>${c.fic?'<span class="tag">架空</span>':""}</h4><div class="desc">${esc(c.note)}</div>
+    <div class="desc">${esc(profileLine(c))}</div>
+    ${scandalHtml(c)}
+    <div class="stat-chips"><span class="chip">${esc(role.abLabel)} <b>${ab}</b></span>${role.id!=="chief"?`<span class="chip">選挙のうまさ <b>${c.skill}</b></span>`:""}${scandalChip(c)}${bioChips(c)}${profileChips(c)}</div></div></button>`;
+}
+/* 党役員1枠分のセクション（組閣画面用）。候補の母集団は chiefPoolAll（カスタム政党の
+   結党メンバーを含む）で全役職共通。大臣ポストや他の役職に編成済みの人物は兼任防止の
+   ため候補から外す（大臣側が usedNames で役員を除外しているのと対称。カスタム政党では
+   候補が大臣候補と同じ結党メンバーなので、この除外がないと全員が兼任可能になってしまう）。
+   ただし現在その役職に選ばれている本人は常に残す。
+   並び順：選対委員長は従来どおりプールの順番。三役は役職ごとの能力が高い順に並べ、
+   初期表示の上位5人に有力どころが来るようにする */
+function officerSectionHtml(role, usedNames, searching){
+  const cur = cabinetDraft[role.id] || null;
+  let options = chiefPoolAll().map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c)
+    && (!usedNames.includes(x.c.name) || (cur && cur.name===x.c.name)));
+  if(role.id!=="chief") options = options.slice().sort((a,b)=> (officerAbility(b.c, role.id)-officerAbility(a.c, role.id)) || (b.c.skill-a.c.skill) || (termsOf(b.c)-termsOf(a.c)));
+  const list = searching ? options.filter(x=>nameMatchesQuery(x.c.name, cabinetNameQuery)) : options;
+  const key = "__off_" + role.id;
+  const expanded = !!cabinetExpanded[key];
+  const shown = (expanded || searching) ? list : list.slice(0,5);
+  const required = role.id==="chief";
+  return `<div class="card mb">
+      <h3 style="font-size:17px">${esc(role.name)}（党役員）${required?"":' <span class="tag">任意</span>'}</h3>
+      <div class="mini">${esc(role.desc)}党役員のため、候補は${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}の議員だけです。大臣・他の党役員との兼任はできません。</div>
+      <div class="mt">${cur? officerPersonCard(cur, role) : `<span class="tag ${required?"red":""}">${required?"未定":"空席（効果は付きません）"}</span>`}</div>
+      <div class="pick-list mt">
+      ${shown.map(({c,i})=>officerPickHtml(c, i, role, cur)).join("")}
+      </div>${searching && !list.length ? `<p class="mini mt">「${esc(cabinetNameQuery)}」に一致する候補はいません。</p>` : ""}${!searching && list.length>5 ? (expanded
+        ? `<button class="btn sub big mt" onclick="toggleCabinetList('${key}')">候補を絞る（上位5人だけ表示）</button>`
+        : `<button class="btn sub big mt" onclick="toggleCabinetList('${key}')">候補を全員見る（全${list.length}人中 あと${list.length-5}人）</button>`) : ""}
+    </div>`;
+}
+/* 各ポストの候補リストと党役員の部分HTML。名前検索の部分更新でも使い回す。
+   usedNames・searching はここで求める（候補の母集団・並び順・適格ルールは従来どおり） */
 function cabinetPickAreaHtml(){
   const usedNames = Object.values(cabinetDraft).filter(Boolean).map(m=>m.name);
-  /* 候補の母集団は chiefPoolAll（カスタム政党の結党メンバーを含む）。
-     大臣ポストに編成済みの人物は選対委員長と兼任させない（大臣側が委員長を
-     usedNames で除外しているのと対称。カスタム政党では候補が大臣候補と
-     同じ結党メンバーなので、この除外がないと全員が兼任可能になってしまう）。
-     ただし現在選ばれている委員長本人は常に残す */
-  const chiefOptions = chiefPoolAll().map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c)
-    && (!usedNames.includes(x.c.name) || (cabinetDraft.chief && cabinetDraft.chief.name===x.c.name)));
   const searching = !!nameQueryNorm(cabinetNameQuery);
+  /* タブ表示：検索していないときは、アクティブなタブの区分のポストだけを出す。
+     党役員は「党役員」タブのときだけ出す（検索中は従来どおり全部出す） */
+  const tab = cabinetTabDef();
+  const visiblePosts = searching ? POSTS : POSTS.filter(p=>tab.posts.includes(p.id));
   return `
-    ${POSTS.map(post=>{
+    ${cabinetTabBarHtml(searching)}
+    ${visiblePosts.map(post=>{
       const cur = cabinetDraft[post.id];
       const isReq = !!(S.pendingDismissal && S.pendingDismissal.postId===post.id);
       return `<div class="card mb" ${isReq?'style="border-color:var(--red);border-width:1.5px"':""}>
@@ -5927,28 +6631,7 @@ function cabinetPickAreaHtml(){
         <button class="btn sub big mt" onclick="openPoolPicker('${post.id}')">プール全体から選ぶ ― 与党議員全員が対象（新人の大抜擢も可）</button>
         </div>`;
     }).join("")}
-    <div class="card mb">
-      <h3 style="font-size:17px">選挙対策委員長（党役員）</h3>
-      <div class="mini">選挙戦の司令塔。能力が高いほど戦略が効き、接戦区を拾いやすくなる。党役員のため、候補は${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}の議員だけです。</div>
-      <div class="mt">${cabinetDraft.chief? personCard(cabinetDraft.chief, "clearChief()", "変更する") : `<span class="tag red">未定</span>`}</div>
-      ${(()=>{
-        /* 選対委員長の候補も、大臣ポストと同じく初期表示は上位5人まで。
-           名前検索中は一致した候補を全員出す */
-        const chiefList = searching ? chiefOptions.filter(x=>nameMatchesQuery(x.c.name, cabinetNameQuery)) : chiefOptions;
-        const expanded = !!cabinetExpanded.__chief;
-        const shown = (expanded || searching) ? chiefList : chiefList.slice(0,5);
-        return `<div class="pick-list mt">
-      ${shown.map(({c,i})=>`<button class="pick ${cabinetDraft.chief&&cabinetDraft.chief.name===c.name?"sel":""}" onclick="setChief(${i})">
-        <div class="avatar" style="background:${partyById(c.party)?partyById(c.party).color:"#555"}">${esc(c.name.replace("架空：","")[0])}</div>
-        <div class="grow"><h4 style="font-size:15px">${esc(c.name)} <span class="tag">${esc(partyById(c.party)?partyById(c.party).short:"")}</span>${c.fic?'<span class="tag">架空</span>':""}</h4><div class="desc">${esc(c.note)}</div>
-        <div class="desc">${esc(profileLine(c))}</div>
-        ${scandalHtml(c)}
-        <div class="stat-chips"><span class="chip">選挙のうまさ <b>${c.skill}</b></span>${scandalChip(c)}${bioChips(c)}${profileChips(c)}</div></div></button>`).join("")}
-      </div>` + (searching && !chiefList.length ? `<p class="mini mt">「${esc(cabinetNameQuery)}」に一致する候補はいません。</p>` : "") + (!searching && chiefOptions.length>5 ? (expanded
-        ? `<button class="btn sub big mt" onclick="toggleCabinetList('__chief')">候補を絞る（上位5人だけ表示）</button>`
-        : `<button class="btn sub big mt" onclick="toggleCabinetList('__chief')">候補を全員見る（全${chiefOptions.length}人中 あと${chiefOptions.length-5}人）</button>`) : "");
-      })()}
-    </div>
+    ${(searching || tab.id==="officers") ? OFFICER_ROLES.map(role=>officerSectionHtml(role, usedNames, searching)).join("") : ""}
   `;
 }
 
@@ -5960,7 +6643,8 @@ function renderCabinet(first, keepScroll){
     ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", cabinetSearchNoteText(), "cabinetSearchNote")}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">おまかせ自動編成</h3>
-      <p class="mini" style="margin-top:4px">大臣を選ぶのが面倒なときは、選び方を選んでボタンを押すだけで、全${POSTS.length}ポスト（官房長官を含む）と選挙対策委員長を自動で埋められます。候補は手動選択と同じく、与党（自党＋連立パートナー）の議員と民間人閣僚の別枠だけから、同じ人物が複数ポストに重ならないよう選ばれます。編成したあとも各ポストは個別に変更でき、ボタンを押し直せば再抽選・並べ直しができます。</p>
+      <p class="mini" style="margin-top:4px">大臣を選ぶのが面倒なときは、選び方を選んでボタンを押すだけで、全${POSTS.length}ポストと党役員5枠を自動で埋められます。編成したあとも各ポスト・役職は個別に変更できます。</p>
+      ${specMemoHtml("cabinetAuto", `<p class="mini" style="font-size:13px;color:var(--ink)">自動編成の対象は全${POSTS.length}ポスト（官房長官を含む）と党役員5枠（幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長）です。候補は手動選択と同じく、与党（自党＋連立パートナー）の議員と民間人閣僚の別枠だけから、同じ人物が複数ポスト・役職に重ならないよう選ばれます。ボタンを押し直せば再抽選・並べ直しができます。</p>`)}
       <label class="fl" for="cabinetAutoModeSel">選び方</label>
       <select id="cabinetAutoModeSel" onchange="setCabinetAutoMode(this.value)">
         ${CABINET_AUTO_MODES.map(mo=>`<option value="${mo.id}" ${cabinetAutoMode===mo.id?"selected":""}>${esc(mo.name)} ― ${esc(mo.desc)}</option>`).join("")}
@@ -5972,15 +6656,18 @@ function renderCabinet(first, keepScroll){
       <b style="color:var(--red)">更迭に伴う後任人事：</b>${esc(S.pendingDismissal.postName)}の<b>${esc(S.pendingDismissal.name)}氏</b>は${esc(S.pendingDismissal.reason)}のため更迭されました。
       <b>${esc(S.pendingDismissal.postName)}の後任を選んでください（このポストは交代必須です）。</b>他のポストは任意で変更できます。</div>`:""}
     <div class="card mb"><b>閣僚候補は与党の議員だけです：</b>
-      現在の与党は <b>${esc(govNames)}</b>。大臣候補にはこの与党の議員だけが並び、連立を組んでいない野党の議員は候補に出ません。
+      現在の与党は <b>${esc(govNames)}</b>。各ポストでは専門が一致する順・実績がある順に候補が並び、初期表示は自党のおすすめ上位5人・連立は党ごと上位3人・民間人2人までで、「候補を全員見る」で広げられます。候補の全員は大臣候補プールでいつでも確認できます。
+      <div class="mt"><button class="btn sub" onclick="renderPool('cabinet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button></div>
+      ${specMemoHtml("cabinetGuide", `
+      大臣候補には与党の議員だけが並び、連立を組んでいない野党の議員は候補に出ません。
       各ポストでは<b>自党の候補を最大10人</b>、連立パートナーの候補は<b>党ごとに最大6人</b>まで表示します（見出しに「全○人中○人」と出ます）。初期表示は、自党が<b>おすすめ上位5人</b>、連立パートナーは<b>党ごとにおすすめ上位3人</b>、民間人は<b>上位2人</b>までで、<b>連立パートナーの候補も最初から並びます</b>。「候補を全員見る」を押すと残りの候補も広げられます（選定済みの大臣は常にカード上部に表示されます）。
       候補は<b>実在の議員を優先</b>して表示し、素の架空の議員は表示される実在議員の人数を超えない範囲でだけ補充されます。ただし<b>選挙で当選させた擁立候補・途中で加入した新人・新党のメンバーは、実在議員に埋もれないよう優先して表示</b>されます（カードの「選挙で当選・プール入り」「途中加入」「新党メンバー」のタグが目印です）。各ポストでは専門が一致する順、その中では大臣経験などの<b>実績がある順</b>に並びます（カードの「実績豊富」「実績あり」が目印です）。
       候補の全員は<b>大臣候補プール</b>でいつでも確認できます。さらに各ポストの<b>「プール全体から選ぶ」</b>からは、おすすめ候補に絞らず<b>与党議員の全員</b>を対象に選べます。当選したばかりの<b>新人をあえて大臣に大抜擢</b>するような起用もここからできます（専門外の起用は適性表示で分かります。新人は刷新感で若年層に響く一方、答弁や経験の面では未知数です）。
-      <div class="mt"><button class="btn sub" onclick="renderPool('cabinet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button></div>
-      議員ではない専門家は、各ポストの「民間人閣僚（別枠）」からのみ選べます。選挙対策委員長は党役員のため、<b>${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}</b>の議員だけが候補です。
+      議員ではない専門家は、各ポストの「民間人閣僚（別枠）」からのみ選べます。党役員（幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長）は、<b>${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}</b>の議員だけが候補で、大臣との兼任も役員同士の兼任もできません。幹事長・総務会長・政務調査会長・国会対策委員長は任意の枠で、空席のままでも確定できます（その役職の効果は付きません）。
       ゲーム内で失言・週刊誌報道・更迭などを起こした議員には、カードに<b>「過去の不祥事」</b>として履歴が表示されます。
       なお<b>官房長官</b>は省庁の専門分野ではなく<b>答弁力と人気</b>が適性で、カードには「官房適性」として段階表示されます（「官房・調整」が専門の候補もいます）。
-      各候補の<b>「専門ポスト」</b>は、その人が専門とする大臣ポストです。主専門・副専門に加えて、<b>略歴に大臣・副大臣・大臣政務官としての就任歴が明記されている分野も専門に含みます</b>（たとえば略歴が「元外務副大臣」の人は、外務大臣ポストでも専門外にはなりません）。どれか1つでもポストと一致すれば「専門分野が一致」として扱われます。</div>
+      各候補の<b>「専門ポスト」</b>は、その人が専門とする大臣ポストです。主専門・副専門に加えて、<b>略歴に大臣・副大臣・大臣政務官としての就任歴が明記されている分野も専門に含みます</b>（たとえば略歴が「元外務副大臣」の人は、外務大臣ポストでも専門外にはなりません）。どれか1つでもポストと一致すれば「専門分野が一致」として扱われます。`)}
+    </div>
     ${S.rosterLog && S.rosterLog.length?`<div class="card mb"><b>顔ぶれの入れ替わり：</b>${esc(S.rosterLog[S.rosterLog.length-1])}<div class="tiny mt">選挙や年数を重ねると新人議員が候補に加わり、高齢・多選の議員が引退していく。在任を重ねた議員は経験を積んで実務能力が少しずつ上がる。</div></div>`:""}
     ${cabinetNotice?`<div class="card mb" style="border-color:var(--red)"><b>人事の変更：</b>${esc(cabinetNotice)}</div>`:""}
     ${S.coalition?`<div class="card mb" style="border-color:var(--gold)"><b>連立パートナーへの配慮：</b>
@@ -6070,7 +6757,8 @@ function renderPoolPicker(keepScroll){
   show(`
     <h2 class="section-title">${esc(post.name)}をプール全体から選ぶ <small id="poolPickCount">適格な与党議員 全${totalAll}人中 ${list.length}人を表示</small></h2>
     <div class="card mb">
-      <p class="mini">大臣候補プール全体（自党＋連立パートナーの議員全員）から選べます。専門外の起用も可能で、適性は各カードに段階表示されます。<b>当選1回以下の新人</b>には「新人」タグが付きます ― あえての大抜擢は刷新感で若年層に響きますが、答弁・経験は未知数で、ベテランのような安定感はありません。他のポストで起用済みの人物は兼任防止のため選べません。</p>
+      <p class="mini">大臣候補プール全体（自党＋連立パートナーの議員全員）から選べます。専門外の起用も可能で、適性は各カードに段階表示されます。</p>
+      ${specMemoHtml("poolPickGuide", `<p class="mini" style="font-size:13px;color:var(--ink)"><b>当選1回以下の新人</b>には「新人」タグが付きます ― あえての大抜擢は刷新感で若年層に響きますが、答弁・経験は未知数で、ベテランのような安定感はありません。他のポストで起用済みの人物は兼任防止のため選べません。</p>`)}
       <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "外す") : `<span class="tag red">未定</span>`}</div>
     </div>
     <div class="card mb">
@@ -6233,7 +6921,8 @@ function pickDisplayFrame(list, maxN){
 }
 function civilianCandidates(post){
   const spec = POST_SPEC[post.id];
-  let pool = CIVILIAN_POOL.slice();
+  /* 90歳勇退などで引退した人物は、民間人閣僚の候補にも戻らない */
+  let pool = CIVILIAN_POOL.filter(m=>!(S && (S.rosterRetired||[]).includes(m.name)));
   pool.sort((a,b)=>{
     const as = (a.spec===spec?2:(hasSpec(a, spec)?1.2:0)) + a.skill/100;
     const bs = (b.spec===spec?2:(hasSpec(b, spec)?1.2:0)) + b.skill/100;
@@ -6259,8 +6948,20 @@ function setPost(postId, name){
   renderCabinetKeep();
 }
 function clearPost(postId){ cabinetDraft[postId]=null; cabinetAutoNote = ""; renderCabinetKeep(); }
-function setChief(i){ const c = chiefPoolAll()[i]; if(!c || !isEligibleChief(c)) return; cabinetDraft.chief = c; cabinetAutoNote = ""; renderCabinetKeep(); }
-function clearChief(){ cabinetDraft.chief=null; cabinetAutoNote = ""; renderCabinetKeep(); }
+/* 党役員の選択（5枠共通）。候補プールの位置（chiefPoolAll のインデックス）で受け取る。
+   大臣・他の党役員との兼任は不可：下書きの他の枠で起用済みの人物は選べない */
+function setOfficer(roleId, i){
+  const c = chiefPoolAll()[i];
+  if(!c || !isEligibleChief(c)) return;
+  const usedElsewhere = Object.keys(cabinetDraft).filter(k=>k!==roleId).map(k=>cabinetDraft[k]).filter(Boolean).map(x=>x.name);
+  if(usedElsewhere.includes(c.name)){ alertInPage(`${c.name}氏はすでに他のポスト・役職で起用されています（兼任はできません）`); return; }
+  cabinetDraft[roleId] = c;
+  cabinetAutoNote = "";
+  renderCabinetKeep();
+}
+function clearOfficer(roleId){ cabinetDraft[roleId] = null; cabinetAutoNote = ""; renderCabinetKeep(); }
+function setChief(i){ setOfficer("chief", i); }
+function clearChief(){ clearOfficer("chief"); }
 let cabinetFirstFlag = true;
 function renderCabinetKeep(){ renderCabinet(cabinetFirstFlag, true); }
 /* 組閣画面の候補リスト展開／折りたたみ（スクロール位置は維持する） */
@@ -6287,8 +6988,19 @@ function confirmCabinet(first){
     if(!chosen || chosen.name===req.name){ alertInPage(`更迭した${req.postName}（${req.name}氏）の後任を選んでください。このポストは交代必須です`); return; }
   }
   const missing = POSTS.filter(p=>!cabinetDraft[p.id]);
-  if(missing.length){ alertInPage(`未定のポストがあります：${missing.map(p=>p.name).join("、")}`); return; }
-  if(!cabinetDraft.chief){ alertInPage("選挙対策委員長を選んでください"); return; }
+  if(missing.length){ cabinetTab = cabinetTabOfPost(missing[0].id); renderCabinetKeep(); alertInPage(`未定のポストがあります：${missing.map(p=>p.name).join("、")}（最初の未定ポストがある「${esc(cabinetTabDef().name)}」タブに切り替えました）`); return; }
+  if(!cabinetDraft.chief){ cabinetTab = "officers"; renderCabinetKeep(); alertInPage("選挙対策委員長を選んでください（「党役員」タブに切り替えました）"); return; }
+  /* 党役員の最終チェック（復元した下書きなどへの保険）：適格でない人物や、大臣・
+     選対委員長・他の役職と重なった人物は、その役職を空席に戻して確定を止めない
+     （四役は任意枠のため、空席でも政権は発足できる） */
+  {
+    const usedN = new Set(POSTS.map(p=>cabinetDraft[p.id]).filter(Boolean).map(m=>m.name));
+    usedN.add(cabinetDraft.chief.name);
+    ["secgen","somu","seicho","kokutai"].forEach(rid=>{
+      const o = cabinetDraft[rid];
+      if(o){ if(usedN.has(o.name) || !isEligibleChief(o)) cabinetDraft[rid] = null; else usedN.add(o.name); }
+    });
+  }
   const ineligible = POSTS.filter(p=>!isEligibleMinister(cabinetDraft[p.id]));
   if(ineligible.length){ alertInPage(`与党以外の議員は閣僚に選べません：${ineligible.map(p=>p.name).join("、")}を選び直してください`); return; }
   if(!isEligibleChief(cabinetDraft.chief)){ alertInPage("選挙対策委員長は自党の議員から選んでください"); return; }
@@ -6339,6 +7051,9 @@ function confirmCabinet(first){
   }
   POSTS.forEach(p=>{ S.cabinet[p.id]=cabinetDraft[p.id]; });
   S.electionChief = cabinetDraft.chief;
+  /* 党役員も確定する（空席は空席のまま保存される） */
+  ensureOfficerFields();
+  ["secgen","somu","seicho","kokutai"].forEach(rid=>{ S.partyOfficers[rid] = cabinetDraft[rid] || null; });
   const dismissedInfo = S.pendingDismissal;
   S.pendingDismissal = null;
   if(!first){ ensureCabinetFields(); S.reshuffleCount++; }
@@ -6508,8 +7223,10 @@ function recalcApproval(){
   target += Math.min(1.2, (S.policiesDone ? S.policiesDone.length : 0) * 0.06);
   const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
   if(_cd > 2.4) target -= (_cd-2.4)*0.7;
-  if(S.twisted) target -= 1.2;
-  if(!S.coalition && totalGovHR() < HR_TOTAL/2) target -= 0.8;
+  /* 国会対策委員長が就いていると、国会運営の滞りによる下押しが和らぐ */
+  const _kokRelief = (typeof kokutaiDietRelief==="function") ? kokutaiDietRelief() : 0;
+  if(S.twisted) target -= Math.max(0, 1.2 - _kokRelief);
+  if(!S.coalition && totalGovHR() < HR_TOTAL/2) target -= Math.max(0, 0.8 - _kokRelief);
   S.approval = clamp(Math.round(target + rnd(-1.2,1.2)), 2, 96);
   /* 難易度による支持率の「回復の速さ」：上向きの動きだけに効く。ふつうは等倍で従来どおり。
      やさしいは回復が速く、むずかしい（現実モード）は一度失った支持が戻りにくい */
@@ -6711,8 +7428,10 @@ function approvalBaseRows(){
   rows.push({label:"中間層・無党派の好感", val:Math.round(((S.ideoCenter-50)/70)*10)/10, note:`好感 ${Math.round(S.ideoCenter)}（真ん中に近い政策で広がる）`});
   const done = S.policiesDone ? S.policiesDone.length : 0;
   if(done) rows.push({label:"実績の蓄積", val:Math.round(Math.min(1.2, done*0.06)*10)/10, note:`決めてきた政策 ${done}件分の下支え`});
-  if(S.twisted) rows.push({label:"ねじれ国会の重荷", val:-1.2, note:"参院で野党が多数のため、政権運営が滞って見える"});
-  if(!S.coalition && totalGovHR() < HR_TOTAL/2) rows.push({label:"少数与党の不安定さ", val:-0.8, note:"単独過半数がないことへの不安"});
+  const _kokReliefRow = (typeof kokutaiDietRelief==="function") ? kokutaiDietRelief() : 0;
+  const _kokNote = _kokReliefRow > 0 ? `（${officerOf("kokutai").name}国会対策委員長の調整で、重荷は和らいでいる）` : "";
+  if(S.twisted) rows.push({label:"ねじれ国会の重荷", val:-Math.round(Math.max(0, 1.2 - _kokReliefRow)*10)/10, note:"参院で野党が多数のため、政権運営が滞って見える" + _kokNote});
+  if(!S.coalition && totalGovHR() < HR_TOTAL/2) rows.push({label:"少数与党の不安定さ", val:-Math.round(Math.max(0, 0.8 - _kokReliefRow)*10)/10, note:"単独過半数がないことへの不安" + _kokNote});
   return rows;
 }
 /* ---------------- 国民の声・各党の声 ----------------
@@ -7179,7 +7898,7 @@ function renderMain(){
   <div class="hud">
     <div class="hud-top">
       <div class="hud-date">${S.year}年 ${S.month}月 <span class="mini">在任${S.turn+1}か月目</span></div>
-      <div class="hud-pm">${esc(S.pmName)} 首相${(S.pmHistory&&S.pmHistory.length)?`（第${S.pmHistory.length+1}代）`:""}（${esc(pmP.short)}・${S.pmAge + (S.year-2026)}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
+      <div class="hud-pm">${esc(S.pmName)} 首相${(S.pmHistory&&S.pmHistory.length)?`（第${S.pmHistory.length+1}代）`:""}（${esc(pmP.short)}・${S.pmAge + (S.year-ageBaseYear())}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
     </div>
     <div class="approval-box">
       <div><div class="approval-num ${low?"low":""}">${S.approval}<span style="font-size:20px">%</span></div>
@@ -7283,7 +8002,7 @@ function renderPool(from){
   ensureDynamicParties();
   const servingMap = {};
   POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && !m.civilian) servingMap[m.name] = p.name; });
-  if(S.electionChief) servingMap[S.electionChief.name] = "選挙対策委員長";
+  OFFICER_ROLES.forEach(r=>{ const o = officerOf(r.id); if(o) servingMap[o.name] = r.name; });
   const groups = govPartyIds().map(pid=>{
     const members = ministerPoolAll().filter(m=>m.party===pid && m.name!==S.pmName);
     members.sort((a,b)=>{
@@ -7359,7 +8078,11 @@ function showDiet(){
     <h2 class="section-title">閣僚名簿</h2>
     <div class="card">
       ${POSTS.map(p=>{ const m=S.cabinet[p.id]; return m?`<div class="kv"><span>${esc(p.name)}</span><b>${esc(m.name)}（実務${m.skill}／人気${m.pop}／答弁${m.debate}／${ageOf(m)}歳／${m.civilian?"民間人":termsLabel(m)}）</b></div>`:(S.started?`<div class="kv"><span>${esc(p.name)}</span><b>空席</b></div>`:""); }).join("")}
-      <div class="kv"><span>選挙対策委員長</span><b>${S.electionChief?esc(S.electionChief.name)+"（選挙"+S.electionChief.skill+"／"+ageOf(S.electionChief)+"歳／"+termsLabel(S.electionChief)+"）":"-"}</b></div>
+      <div class="kv"><span>幹事長</span><b>${esc(officerRosterText("secgen"))}</b></div>
+      <div class="kv"><span>総務会長</span><b>${esc(officerRosterText("somu"))}</b></div>
+      <div class="kv"><span>政務調査会長</span><b>${esc(officerRosterText("seicho"))}</b></div>
+      <div class="kv"><span>国会対策委員長</span><b>${esc(officerRosterText("kokutai"))}</b></div>
+      <div class="kv"><span>選挙対策委員長</span><b>${esc(officerRosterText("chief"))}</b></div>
     </div>
     <button class="btn sub big mt" onclick="renderPool('diet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button>
     <button class="btn big mt" onclick="renderMain()">政権運営に戻る</button>
@@ -8871,8 +9594,10 @@ function endMonth(policyMsg, eventMsg){
   if(_fat.total >= 0.25){
     recordApproval(-_fat.total, `長期政権への「飽き」：在任${S.turn+1}か月目となり、新鮮味の薄れが支持を少しずつ押し下げている${_fat.mul<1?"（岩盤支持層の結束が強いため、下げ幅は和らいでいる）":_fat.mul>1?"（岩盤支持層の結束が弱く、下げ幅が大きくなっている）":""}${_fat.fresh?"（最近の刷新で「飽き」は半分ほどに和らいでいる）":""}`);
   }
-  /* 中間層の好感・岩盤の結束はゆっくり真ん中へ戻る（放っておくと色の効果は薄れる） */
-  S.ideoCore = clamp(S.ideoCore + (55-S.ideoCore)*0.04, 5, 97);
+  /* 中間層の好感・岩盤の結束はゆっくり真ん中へ戻る（放っておくと色の効果は薄れる）。
+     総務会長が就いている間は、結束が基準（55）より高い分の冷め方が緩やかになる（党内のまとまりの維持） */
+  const _somuDriftMul = (S.ideoCore > 55) ? (1 - somuGuard()*0.7) : 1;
+  S.ideoCore = clamp(S.ideoCore + (55-S.ideoCore)*0.04*_somuDriftMul, 5, 97);
   S.ideoCenter = clamp(S.ideoCenter + (50-S.ideoCenter)*0.04, 5, 97);
   /* 景気の急変ショック */
   if(Math.random() < 0.055){ S.econ = clamp(S.econ - ri(4,8), 5, 97); S.policyLog.push({title:"景気後退の兆し", text:"経済指標が悪化し、政権の経済運営への不安が広がった。"}); }
@@ -8909,6 +9634,16 @@ function endMonth(policyMsg, eventMsg){
     const term = S.coalitionTerms && S.coalitionTerms[pid];
     if(term && term.postDemand>0 && S.turn > term.dueTurn && cnt < term.postDemand){ addCoalitionRel(pid, -1.6); coalitionRelLogPush(pid, -1.6, `約束した閣僚ポスト${term.postDemand}つが、いまだに渡せていない（現在${cnt}つ）`); }
   });
+  /* 国会対策委員長が就いている間は、野党との折衝が日常的に回り、野党全体との
+     関係（好感度）が少しずつ温まる。温まりすぎを防ぐため、上限（+25）までは届かない */
+  const _kokDrift = kokutaiOppDrift();
+  if(_kokDrift){
+    const _govIdsK = govPartyIds();
+    PARTIES.forEach(p=>{
+      if(p.id==="other" || _govIdsK.includes(p.id) || isDormantParty(p.id)) return;
+      if(((S.oppRel||{})[p.id]||0) < 25) addOppRel(p.id, _kokDrift);
+    });
+  }
   recalcApproval();
   /* 時間を進める */
   S.turn++;
@@ -9139,7 +9874,44 @@ function afterPoll(){
   }
   postCrisisCheck();
 }
+/* ---------------- 大臣・党役員の90歳勇退 ----------------
+   プール議員は75歳から確率で勇退するが、現職の大臣・党役員はその判定の対象外で、
+   残り続けて100歳を超えることがあった。首相の90歳勇退と同じ基準で、90歳に達した
+   現職の大臣・党役員は名誉ある「勇退」として退任させる。ポスト・役職は空席になり、
+   既存の補充導線（pendingReshuffle → 内閣改造）で後任を選ぶ。勇退した人物は
+   rosterRetired に入れて、以後は大臣・役員（民間人閣僚を含む）の候補に戻らない。
+   判定タイミングは首相の90歳判定と同じ postCrisisCheck（世論調査の後）で、
+   年齢は既存の換算（登録年齢＋経過年数＝ageOf）を使う。90歳以上の人物を大臣・
+   役員に任命すること自体は妨げないが、その場合は直近のこの判定で勇退する */
+function checkAge90Retirements(){
+  if(!S || !S.started || S.over) return;
+  ensureRosterFields();
+  const out = [];
+  POSTS.forEach(p=>{
+    const m = S.cabinet[p.id];
+    if(m && ageOf(m) != null && ageOf(m) >= 90){
+      out.push({name:m.name, postName:p.name, age:ageOf(m), civilian:!!m.civilian});
+      S.cabinet[p.id] = null;
+    }
+  });
+  OFFICER_ROLES.forEach(r=>{
+    const o = officerOf(r.id);
+    if(o && ageOf(o) != null && ageOf(o) >= 90){
+      out.push({name:o.name, postName:r.name, age:ageOf(o), civilian:false});
+      setOfficerState(r.id, null);
+    }
+  });
+  if(!out.length) return;
+  out.forEach(x=>{ if(!S.rosterRetired.includes(x.name)) S.rosterRetired.push(x.name); });
+  S.pendingAge90News = (S.pendingAge90News||[]).concat(out);
+  S.pendingReshuffle = true;
+  S.rosterLog.push(`90歳を迎えた${out.map(x=>`${x.name}氏（${x.postName}）`).join("、")}が勇退し、後任人事が必要になった。`);
+  if(S.rosterLog.length > 6) S.rosterLog.shift();
+}
 function postCrisisCheck(){
+  /* 大臣・党役員の90歳勇退の判定（首相の90歳判定と同じタイミング・同じ年齢換算）。
+     勇退があれば、まず下のニュースで報じてから補充の内閣改造へ進む */
+  checkAge90Retirements();
   /* 時間差政策の成熟ニュース：成熟の適用は月末処理（endMonth）で行われ、
      世論調査を終えたこのタイミングで新聞の一面として一度だけ報じる */
   if(S.pendingStockNews && S.pendingStockNews.length){
@@ -9179,6 +9951,22 @@ function postCrisisCheck(){
       kicker:"政界", title: news.length>1 ? "ベテラン議員が相次ぎ勇退を表明" : `${esc(lead.name)}氏が勇退を表明`,
       sub:"世代交代の波 ― 長く国会に議席を持った顔ぶれが去る",
       body:`${names}が、次期国会に立候補せず政界を引退する意向を表明しました。高齢を理由に後進へ道を譲る「勇退」で、各党の世代交代が進みます。長年にわたり国政の一角を担った議員の引退に、永田町には時代の移ろいを惜しむ声も上がっています。${repl?`与党では、勇退に伴い${repl}ら新人が大臣候補に加わりました。`:""}引退した議員は、今後大臣候補や選挙対策委員長の候補には挙がりません。`,
+      btn:"政権運営に戻る", fn:"postCrisisCheck()"
+    });
+    return;
+  }
+  /* 大臣・党役員の90歳勇退ニュース：判定は冒頭の checkAge90Retirements で行われ、
+     名誉ある引退として一度だけ報じる（不祥事・更迭とは区別する）。
+     報じた後は pendingReshuffle の導線で後任の内閣改造へ進む */
+  if(S.pendingAge90News && S.pendingAge90News.length){
+    const news = S.pendingAge90News; S.pendingAge90News = [];
+    setResume("postCrisis", {});
+    const lead = news[0];
+    const names = news.map(n=>`${esc(n.name)}氏（${esc(n.postName)}・${n.age}歳）`).join("、");
+    showPaper({
+      kicker:"政界", title: news.length>1 ? "90歳を迎えた閣僚・党役員が相次ぎ勇退" : `${esc(lead.name)}氏が90歳で勇退`,
+      sub:"名誉ある引退 ― 後任人事は内閣改造で",
+      body:`${names}が、90歳を迎えたことを機に勇退しました。長年にわたり国政・党務の一角を担ってきた末の名誉ある引退で、不祥事や更迭とは異なる、惜しまれる形の退任です。与野党を超えて労いの声が上がる中、空いたポスト・役職の後任は、近く行われる内閣改造で選ばれます。勇退した人物は、今後大臣・党役員の候補には戻りません。`,
       btn:"政権運営に戻る", fn:"postCrisisCheck()"
     });
     return;
@@ -9265,7 +10053,7 @@ function ensureSuccessionFields(){
   if(S.pendingEnd===undefined) S.pendingEnd = null;
 }
 /* 首相の現在の年齢（表示・HUDと同じ換算：就任時の年齢＋経過年数） */
-function pmCurrentAge(){ return S.pmAge ? S.pmAge + (S.year-2026) : 0; }
+function pmCurrentAge(){ return S.pmAge ? S.pmAge + (S.year-ageBaseYear()) : 0; }
 /* 現在の首相が何代目か（1代目＝交代なし） */
 function pmGeneration(){ ensureSuccessionFields(); return S.pmHistory.length + 1; }
 /* 現首相の在任月数 */
@@ -9390,6 +10178,23 @@ function renderAgeRetirementNews(){
    検索はその範囲内の絞り込みに限られる */
 let succNameQuery = "";
 let succListCache = [];
+let succTabParty = "all"; /* 後継指名画面の政党タブ（表示だけの絞り込み。検索中はタブをまたいで探す） */
+/* 政党タブのHTML。後継候補がいる与党だけをタブにする */
+function succTabsHtml(){
+  const counts = {};
+  succListCache.forEach(c=>{ counts[c.party] = (counts[c.party]||0)+1; });
+  const tabs = [{id:"all", name:"すべての与党"}].concat(PARTIES.filter(p=>counts[p.id]).map(p=>({id:p.id, name:p.name, n:counts[p.id]})));
+  return `<div class="tabbar" role="tablist">${tabs.map(t=>`<button class="tabbtn ${succTabParty===t.id?"on":""}" role="tab" aria-selected="${succTabParty===t.id}" onclick="succSetTab('${t.id}')">${esc(t.name)}${t.n?` <small>${t.n}人</small>`:""}</button>`).join("")}</div>`;
+}
+/* 政党タブの切り替え：タブバーと結果リストだけを書き換える（検索欄には触れない） */
+function succSetTab(pid){
+  succTabParty = pid;
+  const tb = document.getElementById("succTabs");
+  if(tb) tb.innerHTML = succTabsHtml();
+  const box = document.getElementById("succResults");
+  if(box) box.innerHTML = succResultsHtml();
+  else renderSuccessorPick();
+}
 function succSearchNoteText(){
   if(!nameQueryNorm(succNameQuery)) return `名前の一部を入力すると、与党の実在議員 全${succListCache.length}人から絞り込めます（下に表示しているのは有力な顔ぶれです）。`;
   const n = succListCache.filter(c=>nameMatchesQuery(c.name, succNameQuery)).length;
@@ -9410,12 +10215,15 @@ function succCardHtml(c, idx){
 function succResultsHtml(){
   const searching = !!nameQueryNorm(succNameQuery);
   let disp = succListCache.map((c,i)=>({c:c, i:i})).filter(x=>nameMatchesQuery(x.c.name, succNameQuery));
+  if(!searching && succTabParty!=="all") disp = disp.filter(x=>x.c.party===succTabParty);
   if(!searching) disp = disp.slice(0, 30);
-  if(!disp.length) return `<p class="mini mb">「${esc(succNameQuery)}」に一致する後継候補はいません。検索をクリアすると有力な顔ぶれが表示されます。</p>`;
+  if(!disp.length) return `<p class="mini mb">${searching?`「${esc(succNameQuery)}」に一致する後継候補はいません。検索をクリアすると有力な顔ぶれが表示されます。`:"この政党の後継候補はいません。"}</p>`;
   const membersOf = {};
   disp.forEach(x=>{ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); });
   const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
-  return (searching ? "" : `<p class="mini mb">与党の実在議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。名前検索で全員から探せます。</p>`)
+  return (searching ? "" : (succTabParty==="all"
+    ? `<p class="mini mb">与党の実在議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。政党タブで党ごとに絞り込めます。名前検索で全員から探せます。</p>`
+    : `<p class="mini mb">${esc(partyById(succTabParty)?partyById(succTabParty).name:"")}の後継候補を表示しています。名前検索で全員から探せます。</p>`))
     + groups.map(p=>`<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${membersOf[p.id].length}人</small></h3>
     <div class="pick-list">${membersOf[p.id].map(x=>succCardHtml(x.c, x.i)).join("")}</div>`).join("");
 }
@@ -9432,10 +10240,12 @@ function renderSuccessorPick(){
   ensureSuccessionFields();
   if(!S.pendingEnd){ renderMain(); return; }
   succListCache = successorCandidates();
+  succTabParty = "all"; /* 画面に入り直したらタブは初期位置に戻す */
   show(`
     <h2 class="section-title">後継首相の指名 <small>与党の実在議員 全${succListCache.length}人から選べます</small></h2>
     <p class="mini mb">${esc(S.pmName)}首相の後継を選んでください。選べるのは与党（${govPartyIds().map(id=>esc(partyById(id).name)).join("・")}）の実在議員だけです。野党議員・架空議員・引退した議員は候補に含まれません。指名すると、その議員本人の能力・人気・答弁力・専門分野で政権運営が続行されます。</p>
     ${nameSearchBoxHtml("succNameSearch", succNameQuery, "succSearchInput", succSearchNoteText(), "succSearchNote")}
+    <div id="succTabs">${succTabsHtml()}</div>
     <div id="succResults">${succResultsHtml()}</div>
     <button class="btn ghost mt" onclick="renderSuccessionChoice()">← 戻る</button>
   `);
@@ -9462,12 +10272,12 @@ function applySuccession(c){
     months: pmTenureMonths(),
     endKind: pe.kind || "", endLabel: pe.endLabel || ""
   });
-  /* 後継が閣僚・選挙対策委員長を務めている場合は、そのポストを空席にして後任人事につなぐ */
+  /* 後継が閣僚・党役員（選対委員長＋三役）を務めている場合は、そのポスト・役職を
+     空席にして後任人事につなぐ。それ以外の党役員はそのまま引き継がれる */
   let vacated = "";
   POSTS.forEach(p=>{ if(S.cabinet[p.id] && S.cabinet[p.id].name===c.name){ vacated = p.name; delete S.cabinet[p.id]; } });
-  let chiefVacated = false;
-  if(S.electionChief && S.electionChief.name===c.name){ S.electionChief = null; chiefVacated = true; }
-  if(vacated || chiefVacated) S.pendingReshuffle = true;
+  const vacatedOfficers = vacateOfficerByName(c.name);
+  if(vacated || vacatedOfficers.length) S.pendingReshuffle = true;
   /* 後継が連立パートナー出身なら、政権の主軸となる党を入れ替える。
      連立の顔ぶれ・議席・関係値はそのまま引き継ぎ、旧自党はパートナーへ回る */
   if(c.party !== outPartyId && S.coalition){
@@ -9499,6 +10309,13 @@ function applySuccession(c){
   S.pmStartTurn = S.turn;
   S.endType = ""; S.endReasonLabel = "";
   S.pendingEnd = null;
+  /* 党役員は自党の議員だけが就ける。首相交代で政権の主軸の党が入れ替わった場合など、
+     適格でなくなった役員は空席に戻し、内閣改造の導線で選び直せるようにする。
+     適格な役員はそのまま引き継がれる */
+  OFFICER_ROLES.forEach(r=>{
+    const o = officerOf(r.id);
+    if(o && !isEligibleChief(o)){ setOfficerState(r.id, null); S.pendingReshuffle = true; }
+  });
   S.cabinetGen = (typeof S.cabinetGen==="number" ? S.cabinetGen : 1) + 1;
   S.reshuffleCount = 0;
   /* 新首相のもとで党内基盤は立て直され、低支持率による退陣圧力もリセットされる */
@@ -9514,7 +10331,7 @@ function applySuccession(c){
   }
   S.approvalHist.push(S.approval);
   S.policyLog.push({ title:`${c.name}首相が就任（第${pmGeneration()}代）`,
-    text:`${outName}首相の${retireWord}を受け、${partyById(c.party).name}の${c.name}氏が後継首相に就任した。政権の枠組みと政策は引き継がれる。${bonus>0?`新首相への期待から、支持率にはご祝儀相場の上昇（+${bonus}pt）が見られた。`:bonus<0?`新首相への反応は慎重で、支持率はわずかに下がった（${bonus}pt）。`:""}${vacated?`${vacated}は首相就任に伴い空席となり、後任人事が必要になった。`:""}` });
+    text:`${outName}首相の${retireWord}を受け、${partyById(c.party).name}の${c.name}氏が後継首相に就任した。政権の枠組みと政策は引き継がれる。${bonus>0?`新首相への期待から、支持率にはご祝儀相場の上昇（+${bonus}pt）が見られた。`:bonus<0?`新首相への反応は慎重で、支持率はわずかに下がった（${bonus}pt）。`:""}${vacated?`${vacated}は首相就任に伴い空席となり、後任人事が必要になった。`:""}${vacatedOfficers.length?`党役員（${vacatedOfficers.join("・")}）も首相就任に伴い空席となり、後任人事が必要になった。`:""}` });
   showPaper({
     kicker:"一面", title:`${esc(c.name)}新首相が就任`, sub:`第${pmGeneration()}代の首相 ― ${esc(outName)}政権から${esc(c.name)}政権へ`,
     body:`${esc(outName)}首相の${retireWord}を受け、与党は${esc(partyById(c.party).name)}の${esc(c.name)}氏を後継首相に指名した。${esc(cabinetName())}が発足し、支持率の流れや実施済みの政策、連立の枠組みはそのまま引き継がれる。${bonus>0?`世論調査では、新首相への期待を反映した「ご祝儀相場」で支持率が${bonus}ポイント上向いた。`:bonus<0?"世論の反応は慎重で、支持率はわずかに下がった。":""}首相個人の力量が改めて問われる政権運営が始まる。`,
@@ -9715,7 +10532,7 @@ function makeFreshCandidate(usedNames, kind, category){
   const ageBase = t.age ? ri(t.age[0], t.age[1]) : ri(26,58);
   const name = genSaveFicName(usedNames, ageBase) || ("候補 太郎" + usedNames.size);
   usedNames.add(name);
-  const cand = {name, ...t, category:cat, age: ageBase - (S.year-2026), terms:0, house:null, candidateHouse: kind};
+  const cand = {name, ...t, category:cat, age: ageBase - (S.year-ageBaseYear()), terms:0, house:null, candidateHouse: kind};
   return ensureCandidateProfile(cand);
 }
 /* 復元された選挙コンテキストの候補を点検する：もう片方の院の現職が混ざっていたら、
@@ -9826,7 +10643,7 @@ function startElection(kind, dissolved){
     <div class="newsflash mb"><div class="nf-k">選挙戦</div><div class="nf-t">${isHR?"衆議院選挙":"参議院選挙"}が始まる</div></div>
     <div class="card mb">
       <h3 style="font-size:17px">${isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。"}</h3>
-      <p class="mini">選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。
+      <p class="mini">選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
       現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。</p>
     </div>
     <div class="card mb">
@@ -10023,8 +10840,10 @@ function electionShares(kind, opts){
     if(e.extra) return;
     let share = shares[e.id];
     if(e.id===S.pmParty){
-      if(mode==="result") share *= (1 + (S.approval-45)/88 + strat + talentBonus + aBonus) * fatigue;
-      else share *= 1 + (S.approval-45)/160 + strat + talentBonus + ideoFc + aBonus;
+      /* 幹事長の地力：党の基礎票への小さな上乗せ（予測・調査・結果で同じように効く） */
+      const _sgGround = secgenGroundBonus();
+      if(mode==="result") share *= (1 + (S.approval-45)/88 + strat + talentBonus + aBonus + _sgGround) * fatigue;
+      else share *= 1 + (S.approval-45)/160 + strat + talentBonus + ideoFc + aBonus + _sgGround;
     }
     if(e.id!==S.pmParty && govIds.includes(e.id)){
       share *= (mode==="result") ? (1.02 + strat*0.4) : 1.02; /* 連立パートナー優遇 */
@@ -10331,6 +11150,12 @@ function surveyFactors(proj){
   f.push({k:"選挙対策委員長", t: chief ? `${chief.name}選対委員長（選挙のうまさ${chief.skill}）。`
     + (chief.skill>=76 ? "接戦区の拾い方に定評があり、終盤の上積みが期待される。" : chief.skill>=62 ? "堅実な選挙運びで、大きな取りこぼしはなさそうだ。" : "采配は未知数で、接戦区の勝敗は読みにくい。")
     : "選対委員長が不在で、選挙戦の司令塔を欠く。"});
+  const sgOff = officerOf("secgen");
+  if(sgOff){
+    const sgAb = officerAbility(sgOff, "secgen");
+    f.push({k:"幹事長", t: `${sgOff.name}幹事長（調整・交渉力${sgAb}）。`
+      + (sgAb>=72 ? "党の地力が厚く、組織票の掘り起こしが効いている。" : sgAb>=58 ? "組織の引き締めは堅実で、基礎票は大きく崩れていない。" : "党の地力の底上げは限定的で、浮動層の取り込みが鍵になる。")});
+  }
   const chosen = chosenTalentsNow();
   if(chosen.length){
     const se = slateEffects(chosen);
@@ -10624,10 +11449,10 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
     if(ctx.slateEff.youth || ctx.slateEff.elderly) applySeg({youth:ctx.slateEff.youth, elderly:ctx.slateEff.elderly});
     if(ctx.slateEff.all) applySegAll(ctx.slateEff.all);
   }
-  /* 当選回数の更新：首相・現職閣僚・選対委員長は再選で+1回 */
+  /* 当選回数の更新：首相・現職閣僚・党役員（選対委員長＋三役）は再選で+1回 */
   S.termBonus[S.pmName] = (S.termBonus[S.pmName]||0) + 1;
   POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && !m.civilian) S.termBonus[m.name] = (S.termBonus[m.name]||0) + 1; });
-  if(S.electionChief) S.termBonus[S.electionChief.name] = (S.termBonus[S.electionChief.name]||0) + 1;
+  officerNames().forEach(n=>{ S.termBonus[n] = (S.termBonus[n]||0) + 1; });
   /* 選挙の節目で候補ロスターを入れ替える（新人加入・ベテラン引退・在任者の経験蓄積） */
   const poolNamesBefore = new Set((S.rosterNew||[]).map(r=>r.name));
   rosterTurnover("election");
@@ -10654,7 +11479,7 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
         electionLosers.push({name:m.name, party:m.party, fic:!!m.fic, terms:termsOf(m), postName: servingPost? servingPost.name : ""});
         S.rosterRetired.push(m.name);
         if(servingPost) S.cabinet[servingPost.id] = null;
-        if(S.electionChief && S.electionChief.name===m.name) S.electionChief = null;
+        vacateOfficerByName(m.name); /* 落選した党役員（選対委員長＋三役）の役職も空席にする */
       }
     }
     if(electionLosers.length) S.rosterLog.push(`選挙で${electionLosers.map(l=>l.name).join("、")}が落選し、候補から外れた。`);
@@ -11192,17 +12017,22 @@ function migrateSaveData(s){
   if(Array.isArray(s.talentRoster)) s.talentRoster.forEach(fixMember);
   if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixMember);
   if(s.electionChief) fixMember(s.electionChief);
+  if(s.partyOfficers && typeof s.partyOfficers === "object") Object.values(s.partyOfficers).forEach(fixMember);
   /* 年齢の実年齢化（2026年基準・BIO_DATA一本化）に合わせ、旧セーブに残っている実在閣僚・
      選対委員長・首相の年齢スナップショットを BIO_DATA の正へそろえる。架空・民間人は対象外で、
      冪等なので「一つ前に戻る」の履歴スナップショットに適用しても安全 */
   const fixRealAge = m => {
     if(!m || typeof m !== "object" || m.fic || m.civilian) return;
+    /* 2024シナリオで年齢の個別補正が付いている人物は、補正値を正とする */
+    if(s.scenario==="2024" && typeof ROSTER_2024!=="undefined" && ROSTER_2024.age && ROSTER_2024.age[m.name]!=null){ m.age = ROSTER_2024.age[m.name]; return; }
     const b = BIO_DATA[m.name];
-    if(b && b.age!=null) m.age = b.age;
+    /* 2024シナリオのセーブでは年齢の基準年が2024年なので、BIO_DATA（2026年基準）から2歳引く */
+    if(b && b.age!=null) m.age = b.age - (s.scenario==="2024" ? 2 : 0);
   };
   if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixRealAge);
   if(s.electionChief) fixRealAge(s.electionChief);
-  if(s.pmName){ const b = BIO_DATA[s.pmName]; if(b && b.age!=null) s.pmAge = b.age; }
+  if(s.partyOfficers && typeof s.partyOfficers === "object") Object.values(s.partyOfficers).forEach(fixRealAge);
+  if(s.pmName){ const b = BIO_DATA[s.pmName]; if(b && b.age!=null) s.pmAge = b.age - (s.scenario==="2024" ? 2 : 0); }
   if(s.pendingOffer && s.pendingOffer.partyId) s.pendingOffer.partyId = migratePartyId(s.pendingOffer.partyId);
   if(s.pendingCoop && s.pendingCoop.partyId) s.pendingCoop.partyId = migratePartyId(s.pendingCoop.partyId);
   if(s.pendingNegotiate && s.pendingNegotiate.partyId) s.pendingNegotiate.partyId = migratePartyId(s.pendingNegotiate.partyId);
@@ -11253,6 +12083,12 @@ function resumeGame(){
   const d = loadSave();
   if(!d){ showTitle(); return; }
   S = d.S;
+  /* シナリオの復元：種別を持たない旧セーブは現行シナリオとして読み込む。
+     政党表・名簿をセーブのシナリオに合わせてから画面を復元する（2024シナリオの
+     セーブでは、組閣や名前検索が2024名簿で動くようにするため） */
+  if(S.scenario!=="2024") S.scenario = "2026";
+  pendingScenario = S.scenario;
+  applyScenario(S.scenario);
   /* 「一つ前に戻る」の履歴も復元する（旧セーブには無いので空でよい。セーブ自体は壊れない） */
   undoStack = Array.isArray(d.history) ? d.history : [];
   undoSeq = typeof d.uidSeq === "number" ? d.uidSeq : undoStack.reduce((m,e)=>Math.max(m, (e && e.uid) || 0), 0);
@@ -11282,6 +12118,10 @@ function resumeGame(){
   if(typeof ensureRecoveryFields==="function") ensureRecoveryFields();
   /* 16ポスト化・内閣の代数より前のセーブには、新ポストを空席として補い、代数まわりもデフォルトで補う */
   if(typeof ensureCabinetFields==="function") ensureCabinetFields();
+  /* 党役員より前のセーブには、党役員（四役）を空席として補ってそのまま続けられるようにする
+     （選対委員長は従来どおり electionChief に残っている）。空席の役職は次の内閣改造で選べる。
+     国対委員長より前のセーブも同じ仕組みで kokutai が空席として補われる */
+  if(typeof ensureOfficerFields==="function") ensureOfficerFields();
   /* 不祥事クールダウンより前のセーブには、発生月の記録をデフォルトで補う */
   if(typeof S.lastScandalTurn!=="number") S.lastScandalTurn = -100;
   /* 連立の見直し・三党連立より前のセーブには、連立まわりの新フィールドをデフォルトで補ってそのまま続けられるようにする */
@@ -11361,6 +12201,8 @@ function restoreCabinet(ctx){
   cabinetAutoNote = "";
   POSTS.forEach(p=>{ if(!(p.id in cabinetDraft)) cabinetDraft[p.id] = S.cabinet[p.id] || null; });
   if(!("chief" in cabinetDraft)) cabinetDraft.chief = S.electionChief || null;
+  ensureOfficerFields();
+  ["secgen","somu","seicho","kokutai"].forEach(k=>{ if(!(k in cabinetDraft)) cabinetDraft[k] = S.partyOfficers[k] || null; });
   renderCabinet(cabinetFirstFlag);
 }
 
