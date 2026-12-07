@@ -82,6 +82,12 @@ h1,h2,h3{font-family:"Shippori Mincho",serif;margin:0}
 .mode-card:hover{border-color:var(--navy)}
 .mode-card h3{font-size:19px;margin-bottom:6px}
 .mode-card p{font-size:13px;color:var(--ink2);margin:0}
+.diff-list{display:grid;gap:10px;margin-bottom:14px}
+.diff-card{cursor:pointer;text-align:left;padding:15px 17px;width:100%;font-family:inherit}
+.diff-card h3{font-size:17px;margin-bottom:5px}
+.diff-card p{font-size:13px;color:var(--ink2);margin:0}
+.diff-card.sel{border-color:var(--navy);border-width:1.5px;background:var(--bg2)}
+.diff-card .diff-state{font-size:12px;font-weight:700;color:var(--navy)}
 .fiction-note{font-size:11.5px;color:var(--ink3);text-align:center;margin-top:22px;line-height:1.7}
 
 /* ---------- 選択リスト ---------- */
@@ -1719,6 +1725,17 @@ const POLICY_IDEO_KEYWORDS = [
 ];
 function partyIdeo(id){ const p = partyById(id); return (p && p.ideo) ? p.ideo : {cons:0,hawk:0,gov:0}; }
 function ideoDist(a,b){ if(!a||!b) return 0; let s=0; IDEO_AXES.forEach(ax=>{ const d=(a[ax.id]||0)-(b[ax.id]||0); s+=d*d; }); return Math.sqrt(s); }
+/* 争点ごとの立場：政策ベクトル v が関与する軸だけで測った、その政策への賛否（-1=反対〜1=賛成）。
+   全体の色（全軸の距離）とは別に、争点単位では全体に遠い党が政権側と一致することも、
+   近い党が割れることもある、という現実の対立構図を出すための機械的な割り当て */
+function issueStance(pid, v){
+  if(!v) return 0;
+  const ideo = partyIdeo(pid);
+  let num = 0, den = 0;
+  IDEO_AXES.forEach(ax=>{ const w = Math.abs(v[ax.id]||0); if(w > 0.05){ num += (ideo[ax.id]||0) * (v[ax.id]||0); den += 2 * w; } });
+  if(den <= 0) return 0;
+  return clamp(num/den, -1, 1);
+}
 function ideoWord(axId, v){
   const ax = IDEO_AXES.find(a=>a.id===axId); if(!ax) return "中道";
   if(v>=1.2) return ax.right+"色が強い"; if(v>=0.4) return "やや"+ax.right+"寄り";
@@ -1771,9 +1788,11 @@ function applyIdeoPolicy(p, opt, idx){
   const before = Object.assign({}, S.ideoGov);
   IDEO_AXES.forEach(ax=>{ const x=v[ax.id]||0; if(x!==0) S.ideoGov[ax.id] = clamp(before[ax.id] + (x-before[ax.id])*0.22, -2, 2); });
   const segExtra = {}; let topSeg=null, topVal=-99, lowSeg=null, lowVal=99;
+  let segBonusSum = 0, segBonusCnt = 0;
   SEGMENTS.forEach(g=>{
     const c = SEG_IDEO[g.id]; if(!c) return;
     const bonus = clamp((1.9 - ideoDist(v,c))*0.55, -1.4, 1.4);
+    segBonusSum += bonus; segBonusCnt++;
     if(Math.abs(bonus)>=0.3){ segExtra[g.id]=Math.round(bonus*10)/10; }
     if(bonus>topVal){ topVal=bonus; topSeg=g; } if(bonus<lowVal){ lowVal=bonus; lowSeg=g; }
   });
@@ -1783,8 +1802,92 @@ function applyIdeoPolicy(p, opt, idx){
   let coreD=0, centerD=0;
   if(distBase<=1.3) coreD=4; else if(distBase>=2.6) coreD=-5; else coreD=Math.round((1.8-distBase)*10)/10;
   if(distCenter<=0.9) centerD=3; else if(distCenter<=1.6) centerD=1; else if(distCenter>=2.7) centerD=-4;
+  /* 世間の受け止め（-1〜1）：政策の方向が有権者層の中心にどれだけ近いか（層ボーナスの平均）を
+     主軸に、その選択肢自体の層別効果と内閣支持率の地合いを少し混ぜて測る。
+     「不満の発生量」はこの受け止めで決め、イデオロギー距離は配分先の選好にだけ使う（二段構え）。
+     世間に人気の政策では真逆の野党は伸びず、不人気な政策でのみ対立野党が受け皿になる */
+  const segBonusAvg = segBonusCnt ? segBonusSum/segBonusCnt : 0;
+  let effPop = 0;
+  if(opt && opt.eff){
+    if(opt.eff.all) effPop += opt.eff.all;
+    if(opt.eff.seg) Object.keys(opt.eff.seg).forEach(k=>{ effPop += (opt.eff.seg[k]||0)/6; });
+  }
+  const reception = clamp(segBonusAvg*0.8 + clamp(effPop,-2,2)*0.35 + ((S.approval||45)-45)/70, -1, 1);
+  /* 岩盤の「固まり」は世間に人気の政策でこそ効く（人気のない一致は弱まる）。
+     逆に色違いでも世間に人気なら、岩盤の失望は実績で少し緩む（トレードオフ） */
+  const popGate = clamp(0.3 + 0.7*Math.max(0, reception), 0.3, 1);
+  if(coreD>0) coreD = Math.round(coreD*popGate*10)/10;
+  else if(coreD<0) coreD = Math.round(coreD*(1 - 0.35*Math.max(0, reception))*10)/10;
   S.ideoCore = clamp((S.ideoCore||55)+coreD, 5, 97);
   S.ideoCenter = clamp((S.ideoCenter||50)+centerD, 5, 97);
+  /* ---- 政策色の政党支持率への反映：世間（浮動層）と岩盤（自党支持層）の二層＋野党の対立構図 ----
+     効果は月次ドリフトや選挙の浮動票モデルと二重に効かせすぎないよう控えめに置く */
+  let flowNote = "";
+  {
+    const govVec = govIdeoVec();
+    const govIdsF = govPartyIds();
+    const match = clamp((2.0 - distBase)/1.6, -1, 1); /* 自党の色との一致度 -1〜1 */
+    /* 岩盤層：色が合う政策は（人気を前提に）自党支持を押し上げ、色違いは身内を冷ます */
+    let pmDelta = match >= 0 ? 0.26*match*popGate : 0.22*match*(1 - 0.3*Math.max(0, reception));
+    /* 浮動層：世間に人気の政策は、色の一致と無関係に与党へ票を集める
+       （色違いの人気政策でも浮動層は増えるが、岩盤は上の行と結束の低下で緩む） */
+    if(reception > 0) pmDelta += 0.36*reception;
+    if(Math.abs(pmDelta) >= 0.03) addPartySupport(S.pmParty, pmDelta);
+    /* 連立パートナーも、自党の色との一致で同じ方向に控えめに動く */
+    coalitionPartnerIds().forEach(pid=>{
+      const pd = ideoDist(v, partyIdeo(pid));
+      const m = clamp((2.0 - pd)/1.6, -1, 1);
+      const d = m >= 0 ? 0.15*m*popGate : 0.14*m;
+      if(Math.abs(d) >= 0.03) addPartySupport(pid, d);
+    });
+    const opps = PARTIES.filter(q=> q.id!=="other" && !govIdsF.includes(q.id) && !isDormantParty(q.id));
+    if(reception < -0.12){
+      /* 不人気な政策のときだけ不満票プールが発生する。配分先の選好は
+         「この争点での対立（issueStance）」を主、「全体の色の遠さ」を従とする。
+         争点で政権側と立場が一致する野党は、全体の色が遠くても受け皿にならない */
+      const vol = Math.min(1.0, (-reception - 0.12) * 1.15);
+      const ws = opps.map(q=>{
+        const st = issueStance(q.id, v);
+        const issueF = clamp(0.55 - st*0.95, 0.04, 1.4);
+        const distF = 0.4 + 0.6*clamp(ideoDist(partyIdeo(q.id), govVec)/3.6, 0, 1);
+        return { q, st, w: ((S.partySupport[q.id]||0) + 2) * issueF * distF, cap: 0.10 + (1 - coreRatioOf(q.id)) * 0.55, gain: 0 };
+      });
+      let rest = vol;
+      for(let it=0; it<5 && rest > 0.0005; it++){
+        const act = ws.filter(x=> x.gain < x.cap - 0.0005);
+        if(!act.length) break;
+        const wSum = act.reduce((s,x)=>s+x.w,0) || 1;
+        let capped = false;
+        act.forEach(x=>{ if(x.gain + rest * x.w / wSum > x.cap){ x.gain = x.cap; capped = true; } });
+        if(capped){ rest = vol - ws.reduce((s,x)=>s+x.gain,0); continue; }
+        act.forEach(x=>{ x.gain += rest * x.w / wSum; });
+        rest = 0;
+      }
+      const gained = ws.reduce((s,x)=>s+x.gain,0);
+      if(gained > 0.02){
+        ws.forEach(x=>{ if(x.gain >= 0.02) addPartySupport(x.q.id, x.gain); });
+        const gTot = govIdsF.reduce((s,pid)=>s+(S.partySupport[pid]||0),0) || 1;
+        govIdsF.forEach(pid=>{ addPartySupport(pid, -gained * ((S.partySupport[pid]||0)/gTot)); });
+        const top = ws.slice().sort((a,b)=>b.gain-a.gain)[0];
+        if(top && top.gain >= 0.05) flowNote += ` 政策への不満票は、争点で対立する${top.q.name}に多く流れた。`;
+        const agreeFar = ws.filter(x=> x.st >= 0.3 && ideoDist(partyIdeo(x.q.id), govVec) >= 2.6).sort((a,b)=>b.st-a.st)[0];
+        if(agreeFar) flowNote += ` 全体の色は政権と遠い${agreeFar.q.name}だが、この争点では立場が一致し、不満票の受け皿にはならなかった。`;
+      }
+    } else if(reception > 0.15){
+      /* 人気の政策の局面では真逆の野党は伸びない。代わりに政権と色の近い野党は埋没しやすい
+         （争点で一致した野党は協力側に回るため、埋没の対象から外す） */
+      opps.forEach(q=>{
+        const dGov = ideoDist(partyIdeo(q.id), govVec);
+        if(dGov < 2.0 && issueStance(q.id, v) < 0.3){
+          const d = -0.10 * reception * (1 - dGov/2.4);
+          if(d <= -0.02) addPartySupport(q.id, d);
+        }
+      });
+    }
+    if(match <= -0.45 && reception >= 0.25) flowNote += " 世間には受けた判断だが、自党の岩盤からは「らしくない」との声も出た。";
+    else if(match >= 0.45 && reception >= 0.25) flowNote += " 自党の色に合い、世間の受けも良い政策で、与党の地盤が固まった。";
+    else if(match <= -0.45 && reception <= -0.25) flowNote += " 世間の受けも悪く、自党の岩盤も冷める、政権には痛い判断になった。";
+  }
   let coalNote = "";
   coalitionPartnerIds().forEach(pid=>{
     const pd = ideoDist(v, partyIdeo(pid));
@@ -1802,7 +1905,7 @@ function applyIdeoPolicy(p, opt, idx){
   else if(topSeg && lowSeg && topVal>=0.35 && lowVal<=-0.35) note = `世論調査では、${segName(topSeg)}の支持が固まる一方、${segName(lowSeg)}が離れる動きが見られた。`;
   else if(topSeg && topVal>=0.35) note = `世論調査では、立ち位置の近い${segName(topSeg)}を中心に支持が上向いた。`;
   else note = `世論調査では、イデオロギー上の大きな反発も熱狂もなく、受け止めは穏やかだった。`;
-  note = "【政権の色】" + note + `（現在の政権の色：${describeIdeo(S.ideoGov)}／岩盤の結束 ${Math.round(S.ideoCore)}・中間層の好感 ${Math.round(S.ideoCenter)}）` + coalNote;
+  note = "【政権の色】" + note + flowNote + `（現在の政権の色：${describeIdeo(S.ideoGov)}／岩盤の結束 ${Math.round(S.ideoCore)}・中間層の好感 ${Math.round(S.ideoCenter)}）` + coalNote;
   S.lastIdeoNote = note;
   S.lastOptIdeo = v;
   return note;
@@ -2782,6 +2885,236 @@ const EVENTS = [
   opts:[
    {label:"成果として発信する", detail:"会見で実績として紹介する", eff:{all:2}, msg:"好意的な報道が続き、支持率が上向いた。"},
   ]},
+ /* ===== 世の中で起きた事象への対応イベント（第2弾） =====
+    cat を持つイベントはカテゴリ単位のクールダウン対象（同じ種類は7か月、同じ出来事は14か月あける）。
+    確率は全体の月次発生率が少しだけ上がる程度に抑えてある。
+    選択肢の ideo は政策判断（applyIdeoPolicy）と同じ物差しのベクトルで、applyEvent 側で
+    政権の色・岩盤の結束・中間層の好感に小さく効かせる（大きな政府的な介入＝gov正、市場任せ＝gov負） */
+ /* 経済ショック */
+ {id:"stock_crash", cat:"shock", title:"株価が急落", prob:0.014,
+  text:"株式市場で株価が急落し、日経平均が大きく値を下げた。海外市場の混乱が発端とみられ、年金資産や企業業績への影響を懸念する声が広がっている。",
+  opts:[
+   {label:"大型の経済対策で景気を下支え", detail:"財政出動で市場の不安を抑え込み、景気の腰折れを防ぐ", ideo:{gov:1.0}, eff:{business:1, elderly:1}, econ:1, fisc:-3, msg:"対策の表明で市場はひとまず落ち着きを取り戻した。規模の大きさに財政を懸念する声もある。"},
+   {label:"日銀と連携し共同声明を出す", detail:"政府・日銀で冷静な対応を呼びかけ、市場の動揺を鎮める", eff:{business:1}, econ:1, msg:"共同声明が安心感を広げ、売りは一巡した。"},
+   {label:"家計への緊急支援を優先する", detail:"株価対策より生活支援を前面に出し、家計の下支えを急ぐ", ideo:{gov:0.8, cons:-0.4}, eff:{parents:1, elderly:1, business:-1}, fisc:-2, msg:"家計には好評だが、市場関係者からは物足りなさの声も出た。"},
+   {label:"市場の調整に委ね静観する", detail:"介入は最小限にとどめ、実体経済への影響を見極める", ideo:{gov:-1.0}, eff:{business:-2, elderly:-1}, econ:-1, msg:"「無策だ」との批判が出た一方、過剰反応を避けたとの評価もあった。"},
+  ]},
+ {id:"yen_plunge", cat:"shock", title:"円相場が急落", prob:0.014,
+  text:"為替市場で円が短期間に急落し、輸入品やエネルギー価格のさらなる上昇が懸念されている。投機的な動きも指摘され、政府の対応が問われている。",
+  opts:[
+   {label:"為替介入に踏み切る", detail:"財務省が円買い介入を行い、投機的な動きを牽制する", eff:{business:1, elderly:1}, econ:1, msg:"介入で円は反発し、市場の警戒感は和らいだ。"},
+   {label:"日銀と密に連携し引き締めも示唆", detail:"金融政策の見直しも視野に、日銀との連携を強める", eff:{business:-1, parents:1}, msg:"引き締め観測が広がり、円安には歯止めがかかった。"},
+   {label:"輸入企業・中小への支援に絞る", detail:"為替予約や価格転嫁の支援で、実体経済を守る", ideo:{gov:0.7}, eff:{business:1, rural:1}, fisc:-2, msg:"実務的な支援に、産業界から歓迎の声が上がった。"},
+   {label:"市場の動きとして静観する", detail:"介入の効果は限定的として、政府は距離を置く", ideo:{gov:-0.8}, eff:{all:-1}, msg:"「見て見ぬふり」との批判と、冷静さへの評価が交錯した。"},
+  ]},
+ {id:"oil_spike", cat:"shock", title:"原油価格が高騰", prob:0.014,
+  text:"国際情勢の緊迫で原油価格が高騰し、ガソリンや電気料金への波及が避けられない情勢だ。輸送・農業・漁業など幅広い現場から悲鳴が上がっている。",
+  opts:[
+   {label:"燃料補助金を拡充する", detail:"ガソリン・電気・ガスへの補助で価格上昇を抑える", ideo:{gov:0.9}, eff:{all:1, rural:2}, fisc:-3, msg:"価格の上昇が和らぎ、現場からは安堵の声。財政負担は重い。"},
+   {label:"備蓄石油を放出する", detail:"国家備蓄を取り崩して需給を緩和する", eff:{business:1, rural:1}, fisc:-1, msg:"放出の表明で、価格は小幅に落ち着いた。"},
+   {label:"エネルギー転換への投資を加速", detail:"危機を機に、省エネ・再エネへの投資を振り向ける", ideo:{cons:-0.5, gov:0.5}, eff:{youth:1, business:-1}, fisc:-2, msg:"若い世代には好評だが、即効性への疑問も出た。"},
+   {label:"価格は市場に委ねる", detail:"補助は行わず、価格シグナルで需要の調整を促す", ideo:{gov:-1.1}, eff:{all:-2, rural:-2}, econ:-1, msg:"物価の上昇が家計を直撃し、不満が広がった。"},
+  ]},
+ /* 感染症の拡大 */
+ {id:"new_virus", cat:"infect", title:"新たな感染症が拡大", prob:0.013,
+  text:"新たな感染症の国内での感染拡大が確認され、医療機関に患者が増え始めている。重症化率など不明な点も多く、国民の不安が高まっている。",
+  opts:[
+   {label:"対策本部を格上げし強い措置を取る", detail:"首相直轄の対策本部で、検査・医療体制の拡充と行動の自粛要請を打ち出す", ideo:{gov:1.0}, eff:{elderly:2, parents:1}, fisc:-3, msg:"強い措置に安心の声。経済活動への影響を心配する声もある。"},
+   {label:"医療体制の確保に集中する", detail:"行動制限は避け、病床と医療従事者の確保を最優先する", eff:{elderly:1, business:1}, fisc:-2, msg:"バランスの取れた対応との評価。感染の推移に注目が集まる。"},
+   {label:"ワクチン・治療薬の確保を急ぐ", detail:"国内外の製薬企業と緊急契約し、供給体制を前倒しする", eff:{all:1}, fisc:-2, msg:"供給の見通しが立ったことで、不安はやや和らいだ。"},
+   {label:"過剰反応を避け平常を維持する", detail:"季節性の疾患と同様の扱いとし、社会経済活動を止めない", ideo:{gov:-0.9}, eff:{business:1, elderly:-2}, msg:"経済界は歓迎したが、高齢者層に不安が広がった。"},
+  ]},
+ {id:"flu_wave", cat:"infect", title:"インフルエンザが大流行", prob:0.013, months:[11,12,1,2],
+  text:"インフルエンザが全国的に大流行し、学級閉鎖や欠勤の増加が相次いでいる。医療機関の混雑も深刻だ。",
+  opts:[
+   {label:"ワクチン接種の助成を拡大", detail:"高齢者と子どもの接種費用を助成し、流行の山を抑える", ideo:{gov:0.7}, eff:{elderly:2, parents:2}, fisc:-2, msg:"接種が進み、重症者は抑えられたとの報告が上がった。"},
+   {label:"医療機関への支援を前倒しする", detail:"発熱外来の体制強化に補助を出す", eff:{elderly:1, parents:1}, fisc:-1, msg:"現場の負担が和らぎ、対応が評価された。"},
+   {label:"柔軟な働き方を呼びかける", detail:"官民にテレワークや時差出勤を要請し、感染機会を減らす", eff:{youth:1, parents:1}, msg:"呼びかけに応じる企業が増え、混雑は緩和された。"},
+   {label:"例年の流行として静観する", detail:"特別な対策は打ち出さない", ideo:{gov:-0.8}, eff:{elderly:-1, parents:-1}, msg:"「後手だ」との批判が医療現場から出た。"},
+  ]},
+ {id:"drug_shortage", cat:"infect", title:"医薬品の供給不安が広がる", prob:0.010,
+  text:"一部の医薬品で供給不安が広がり、薬局で代替薬への切り替えが相次いでいる。患者団体からは早急な対応を求める声が上がっている。",
+  opts:[
+   {label:"増産支援と備蓄の放出を行う", detail:"製薬企業への増産要請と支援、国の備蓄分を市場に回す", ideo:{gov:0.8}, eff:{elderly:2, parents:1}, fisc:-2, msg:"供給の見通しが示され、現場の不安は和らいだ。"},
+   {label:"薬価を見直し採算を改善する", detail:"不採算品目の薬価を引き上げ、生産を続けられる環境を整える", ideo:{gov:-0.3}, eff:{elderly:1, business:1}, fisc:-1, msg:"業界は歓迎。医療費の増加を懸念する声もある。"},
+   {label:"海外からの緊急輸入を手配する", detail:"手続きを迅速化し、同成分の薬を確保する", eff:{elderly:1}, fisc:-1, msg:"一時的な不足は緩和された。"},
+   {label:"市場の調整に委ねる", detail:"行政の介入は最小限にとどめる", ideo:{gov:-1.0}, eff:{elderly:-2}, msg:"患者団体から強い批判が出た。"},
+  ]},
+ /* サイバー攻撃・大規模システム障害 */
+ {id:"cyber_gov", cat:"cyber", title:"政府機関にサイバー攻撃", prob:0.013,
+  text:"政府機関のシステムが大規模なサイバー攻撃を受け、一部の行政サービスが停止した。攻撃元の特定は進んでおらず、安全保障上の問題としても注目されている。",
+  opts:[
+   {label:"対策本部を設置し徹底調査する", detail:"官邸主導で被害の全容解明と再発防止に当たる", ideo:{hawk:0.5, gov:0.6}, eff:{all:1}, fisc:-1, msg:"迅速な体制づくりが評価された。調査の行方に注目が集まる。"},
+   {label:"同盟国と連携して対処する", detail:"情報共有と共同の対抗措置を進める", ideo:{hawk:0.8}, eff:{business:1}, fisc:-1, msg:"国際連携の姿勢が評価された。"},
+   {label:"民間のセキュリティ人材と連携する", detail:"官民の緊急チームで防御と復旧を固める", eff:{youth:1, business:1}, fisc:-1, msg:"民間の知見を生かした対応に、好意的な評価が出た。"},
+   {label:"公表は最小限にし復旧を優先する", detail:"混乱を避けるため、復旧を優先し公表は必要最小限にとどめる", eff:{all:-2, youth:-1}, msg:"「隠している」との批判が後から強まった。"},
+  ]},
+ {id:"payment_outage", cat:"cyber", title:"決済システムで大規模障害", prob:0.013,
+  text:"銀行やキャッシュレス決済のシステム障害が全国で発生し、買い物や送金ができない混乱が広がった。復旧の見通しを巡り、金融当局の対応が問われている。",
+  opts:[
+   {label:"金融機関に総点検を指示する", detail:"当局が全金融機関にシステムの総点検と再発防止策の報告を求める", ideo:{gov:0.7}, eff:{all:1}, msg:"厳しい姿勢が、利用者の安心感につながった。"},
+   {label:"被害者への補償の枠組みを用意する", detail:"障害で生じた損失への補償を後押しする", ideo:{gov:0.6}, eff:{parents:1, elderly:1}, fisc:-1, msg:"利用者からは歓迎の声が上がった。"},
+   {label:"多様な決済手段の確保を促す", detail:"デジタル一辺倒のリスクを認め、現金も含めた備えを呼びかける", eff:{elderly:1, rural:1}, msg:"現場の実感に沿った発信と受け止められた。"},
+   {label:"原因究明は事業者に委ね静観する", detail:"行政は報告を受けて判断する立場を貫く", ideo:{gov:-0.9}, eff:{all:-1, business:-1}, msg:"「他人事だ」との批判が出た。"},
+  ]},
+ {id:"telecom_outage", cat:"cyber", title:"通信インフラで大規模障害", prob:0.011,
+  text:"大手通信事業者のネットワーク障害で、携帯電話やインターネットが広範囲でつながりにくい状態が続いている。緊急通報への影響も懸念されている。",
+  opts:[
+   {label:"事業者に復旧と説明を強く求める", detail:"行政指導を行い、経過の随時公表を求める", eff:{all:1}, msg:"厳しい姿勢に、利用者から支持が集まった。"},
+   {label:"他社回線への乗り換えを支援する", detail:"臨時の相互接続や公衆Wi-Fiの開放を進める", ideo:{gov:0.5}, eff:{urban:1, youth:1}, fisc:-1, msg:"機転の利いた対応と評価された。"},
+   {label:"通信網の冗長化へ投資を支援する", detail:"インフラの多重化に国も費用を負担する", ideo:{gov:0.9}, eff:{business:1, rural:1}, fisc:-2, msg:"将来への備えとして評価された。"},
+   {label:"事業者の責任として静観する", detail:"行政の関与は報告の聴取にとどめる", ideo:{gov:-0.8}, eff:{all:-1}, msg:"生活への影響の大きさに、批判が集まった。"},
+  ]},
+ /* 近隣国の軍事的緊張 */
+ {id:"missile_launch", cat:"military", title:"近隣国がミサイルを発射", prob:0.014,
+  text:"近隣国が弾道ミサイルを発射し、日本の排他的経済水域の内外に落下したとみられる。国民の間に不安が広がり、政府の対応が問われている。",
+  opts:[
+   {label:"断固として抗議し制裁も検討する", detail:"国連安保理への働きかけと、独自制裁の検討を表明する", ideo:{hawk:1.0}, eff:{all:1, elderly:1}, msg:"毅然とした対応に支持が集まった。"},
+   {label:"同盟国と連携し警戒を強化する", detail:"情報収集と警戒監視を強化し、共同声明を出す", ideo:{hawk:0.6}, eff:{all:1}, fisc:-1, msg:"連携の確認が安心感につながった。"},
+   {label:"防衛力の強化を前倒しする", detail:"関連予算の増額と装備の前倒し配備を打ち出す", ideo:{hawk:1.2, gov:0.4}, eff:{rural:1, youth:-1}, fisc:-3, msg:"安全保障の強化を評価する声と、財政や平和主義の観点からの懸念が並んだ。"},
+   {label:"対話の窓は閉ざさないと強調する", detail:"抗議と併せ、対話再開の呼びかけも続ける", ideo:{hawk:-0.7}, eff:{youth:1, elderly:-1}, msg:"「弱腰」との批判と、冷静さへの評価が交錯した。"},
+  ]},
+ {id:"sea_incursion", cat:"military", title:"領海周辺への接近が相次ぐ", prob:0.013,
+  text:"近隣国の公船や艦艇が領海周辺に繰り返し接近し、現場の緊張が高まっている。漁業関係者からも不安の声が上がっている。",
+  opts:[
+   {label:"警戒監視の体制を増強する", detail:"海上保安と自衛隊の巡視体制を厚くし、常時監視を続ける", ideo:{hawk:0.8}, eff:{rural:1, elderly:1}, fisc:-2, msg:"現場の安心につながったとの声が上がった。"},
+   {label:"外交ルートで厳重に抗議する", detail:"抗議を重ね、国際社会にも実態を発信する", eff:{all:1}, msg:"粘り強い外交姿勢が報じられた。"},
+   {label:"衝突回避の仕組みづくりを提案する", detail:"ホットラインの整備など、危機管理の枠組みを呼びかける", ideo:{hawk:-0.4}, eff:{all:1}, msg:"現実的な対応との評価が出た。"},
+   {label:"地元漁業者への支援を表明する", detail:"警戒海域での操業への影響に、補償と支援を用意する", eff:{rural:2}, fisc:-1, msg:"地元からは歓迎の声が上がった。"},
+  ]},
+ {id:"big_exercise", cat:"military", title:"近隣国が大規模な軍事演習", prob:0.011,
+  text:"近隣国が日本周辺で大規模な軍事演習を実施し、航空機や艦艇の活動が活発化している。直接の被害はないものの、地域の緊張が高まっている。",
+  opts:[
+   {label:"情報収集と警戒監視を強化する", detail:"演習の動向を注視し、国民への情報提供を徹底する", eff:{all:1}, fisc:-1, msg:"冷静な対応が評価された。"},
+   {label:"同盟国との共同訓練で牽制する", detail:"抑止力の維持を示すため、共同訓練を実施する", ideo:{hawk:0.9}, eff:{elderly:1, youth:-1}, fisc:-2, msg:"抑止の姿勢を評価する声と、緊張の高まりを懸念する声が並んだ。"},
+   {label:"緊張緩和へ対話を呼びかける", detail:"軍事的な応酬を避け、外交的な働きかけを強める", ideo:{hawk:-0.8}, eff:{youth:1}, msg:"平和的な姿勢への支持と、「甘い」との批判が交錯した。"},
+   {label:"恒例の演習として静観する", detail:"過剰な反応は避け、特別な対応は取らない", ideo:{gov:-0.5}, eff:{all:-1}, msg:"「危機感が薄い」との指摘が出た。"},
+  ]},
+ /* 大企業の倒産・大量解雇 */
+ {id:"big_bankruptcy", cat:"corp", title:"大手企業が経営破綻", prob:0.013,
+  text:"長い歴史を持つ大手メーカーが経営破綻し、再建手続きに入った。取引先や雇用への波及が懸念され、地域経済への影響も大きい。",
+  opts:[
+   {label:"雇用と取引先の支援に全力を挙げる", detail:"再就職支援と、取引先への資金繰り支援を矢継ぎ早に打ち出す", ideo:{gov:0.9}, eff:{rural:2, business:1}, fisc:-2, msg:"現場に寄り添う姿勢が評価された。"},
+   {label:"公的な事業再生の枠組みで関与する", detail:"産業再生の仕組みで国が関与し、事業と雇用を守る", ideo:{gov:1.2}, eff:{rural:1, business:-1}, fisc:-3, msg:"雇用の維持は歓迎されたが、「救済ありき」への批判も出た。"},
+   {label:"民間の再建スポンサー探しを後押しする", detail:"国は環境整備に徹し、再建は民間の力で進める", ideo:{gov:-0.6}, eff:{business:1, rural:-1}, msg:"経済界は評価したが、地元には不安が残った。"},
+   {label:"市場の新陳代謝として受け止める", detail:"個別企業の救済には踏み込まない", ideo:{gov:-1.1}, eff:{business:-1, rural:-2}, msg:"冷たさへの批判が、地元を中心に広がった。"},
+  ]},
+ {id:"mass_layoff", cat:"corp", title:"大量解雇・工場閉鎖が発表される", prob:0.011,
+  text:"大手企業が国内工場の閉鎖と大規模な人員削減を発表した。城下町型の地域では、街全体への影響が心配されている。",
+  opts:[
+   {label:"雇用対策本部を地元に設置する", detail:"ハローワークの増員と職業訓練、企業誘致を一体で進める", ideo:{gov:0.8}, eff:{rural:2}, fisc:-2, msg:"地元からは「寄り添ってくれている」との声が上がった。"},
+   {label:"経済界に雇用の維持努力を求める", detail:"産業界全体に、雇用の安定への配慮を要請する", eff:{business:-1, rural:1}, msg:"要請の実効性を疑問視する声もある。"},
+   {label:"成長分野への転職支援に集中する", detail:"学び直しと成長産業への移動を支援する", ideo:{gov:-0.2}, eff:{youth:1, rural:-1}, fisc:-1, msg:"若い世代には前向きに受け止められた。"},
+   {label:"個別企業の経営判断として静観する", detail:"行政の介入は控える", ideo:{gov:-1.0}, eff:{rural:-2, elderly:-1}, msg:"地元の落胆は大きい。"},
+  ]},
+ {id:"sme_chain", cat:"corp", title:"中小企業の倒産が増加", prob:0.010,
+  text:"資材高と人手不足を背景に、中小企業の倒産が増え続けている。地域の雇用と商店街の灯をどう守るかが問われている。",
+  opts:[
+   {label:"資金繰り支援を拡充する", detail:"信用保証と低利融資の枠を広げ、倒産の連鎖を止める", ideo:{gov:0.9}, eff:{business:2, rural:1}, fisc:-2, msg:"経営者から歓迎の声が相次いだ。"},
+   {label:"価格転嫁の徹底を後押しする", detail:"大企業との取引条件の適正化を強く促す", eff:{business:1, rural:1}, msg:"実務的な対策として評価された。"},
+   {label:"事業承継・再編を支援する", detail:"後継者不足の企業の譲渡や統合を後押しする", eff:{business:1}, fisc:-1, msg:"静かだが着実な対策との評価が出た。"},
+   {label:"淘汰はやむを得ないと静観する", detail:"支援は真に必要な先に絞る", ideo:{gov:-1.0}, eff:{business:-2, rural:-1}, msg:"「切り捨てだ」との批判が出た。"},
+  ]},
+ /* SNS炎上・フェイクニュース拡散 */
+ {id:"fake_news", cat:"sns", title:"フェイクニュースが拡散", prob:0.014,
+  text:"政権の政策を巡る誤った情報がSNSで急速に拡散し、事実と異なる批判が広がっている。海外からの組織的な関与を疑う指摘もある。",
+  opts:[
+   {label:"根拠を示した正確な発信を強化する", detail:"官邸と関係省庁で、事実に基づく説明を矢継ぎ早に出す", eff:{youth:1, all:1}, msg:"丁寧な発信が徐々に浸透し、誤情報は下火になった。"},
+   {label:"プラットフォームに対策を求める", detail:"事業者へ、偽情報への対応と透明性の確保を要請する", ideo:{gov:0.6}, eff:{youth:1}, msg:"事業者側も対応を表明。表現の自由との兼ね合いを問う声も出た。"},
+   {label:"悪質な偽情報への法規制を検討する", detail:"法的な枠組みづくりに着手する", ideo:{gov:0.9, cons:0.3}, eff:{elderly:1, youth:-1}, msg:"「言論統制につながる」との懸念も出た。"},
+   {label:"言論の自由として静観する", detail:"政府が個別の言説に介入することは避ける", ideo:{gov:-0.7, cons:-0.3}, eff:{all:-1}, msg:"誤情報の拡散は続いたが、介入しない姿勢への評価も一部にあった。"},
+  ]},
+ {id:"sns_backlash", cat:"sns", title:"SNSで政権批判が炎上", prob:0.013,
+  text:"政権の発言や政策の一部がSNSで大きな批判を集め、関連ワードがトレンドを占拠している。若い世代を中心に反発が広がっている。",
+  opts:[
+   {label:"首相自ら動画で説明する", detail:"短い動画で、経緯と意図を自分の言葉で語る", eff:{youth:2}, msg:"率直な発信が若い世代に届き、炎上は収束に向かった。"},
+   {label:"官房長官が丁寧に説明する", detail:"定例会見で事実関係を整理して示す", eff:{all:1}, msg:"落ち着いた説明で、批判はやや和らいだ。"},
+   {label:"批判を受け止め政策を見直す", detail:"指摘のあった部分は修正する姿勢を示す", ideo:{gov:0.4}, eff:{youth:1, parents:1}, msg:"柔軟な対応が評価された。一方で「ぶれた」との声も出た。"},
+   {label:"一部の声として静観する", detail:"世論全体の動向を見極める", eff:{youth:-2, all:-1}, msg:"「無視された」との受け止めが広がり、批判は長引いた。"},
+  ]},
+ {id:"ai_fake", cat:"sns", title:"なりすまし偽情報が拡散", prob:0.011,
+  text:"著名な企業や公的機関を騙る偽の発表がSNSで拡散し、一時、市場や問い合わせ窓口が混乱した。生成AIによる精巧な偽情報も確認されている。",
+  opts:[
+   {label:"注意喚起と削除要請を迅速に行う", detail:"公式チャネルで否定を発信し、事業者へ削除を求める", eff:{all:1}, msg:"素早い否定で、混乱は短時間で収まった。"},
+   {label:"AI偽情報への対策会議を設置する", detail:"技術と法制度の両面から対策を検討する", ideo:{gov:0.6}, eff:{business:1, youth:1}, fisc:-1, msg:"先回りの姿勢が評価された。"},
+   {label:"刑事告発も含め厳しく対処する", detail:"悪質な発信者への法的措置を進める", ideo:{hawk:0.3, gov:0.5}, eff:{elderly:1}, msg:"抑止への期待と、過剰対応への懸念が並んだ。"},
+   {label:"国民への注意喚起にとどめる", detail:"行政の関与は注意喚起の範囲に限る", ideo:{gov:-0.8}, eff:{all:-1}, msg:"具体策のなさに、物足りなさの声が出た。"},
+  ]},
+ /* 大型国際イベント（プラス系） */
+ {id:"sports_fest", cat:"big_event", title:"国際大会で日本選手が躍進", prob:0.011, months:[2,7,8],
+  text:"国際スポーツ大会で日本選手のメダルラッシュが続き、国中が沸いている。この追い風をどう活かすかが注目されている。",
+  opts:[
+   {label:"選手団を祝福し官邸に招く", detail:"健闘を称え、スポーツ振興への決意も示す", eff:{all:2, youth:1}, msg:"祝福の様子が好意的に報じられ、支持率にも追い風となった。"},
+   {label:"スポーツ予算の拡充を表明する", detail:"次世代の育成と施設整備への投資を打ち出す", ideo:{gov:0.7}, eff:{youth:1, parents:1}, fisc:-1, msg:"将来への投資として歓迎された。"},
+   {label:"経済効果を成長戦略に結びつける", detail:"インバウンドと地域活性化の好機として政策に位置づける", eff:{business:1, rural:1}, fisc:-1, msg:"経済界から歓迎の声が上がった。"},
+   {label:"静かに見守り政治色を出さない", detail:"選手の舞台に政治を持ち込まない姿勢を貫く", eff:{all:1}, msg:"節度ある対応と評価された。"},
+  ]},
+ {id:"expo_open", cat:"big_event", title:"国際博覧会が開幕し好評", prob:0.011,
+  text:"国際博覧会が開幕し、国内外から多くの来場者でにぎわっている。運営の手腕と経済効果に注目が集まっている。",
+  opts:[
+   {label:"首相が現地で成功をアピールする", detail:"会場を視察し、日本の技術と文化を世界に発信する", eff:{all:1, urban:1}, msg:"華やかな様子が連日報じられた。"},
+   {label:"地方の魅力を併せて発信する", detail:"来場者の地方周遊を促し、効果を全国に広げる", eff:{rural:2, business:1}, fisc:-1, msg:"地方から歓迎の声が上がった。"},
+   {label:"運営の課題には率直に対応する", detail:"混雑や暑さ対策など、指摘された点の改善を急ぐ", eff:{all:1}, fisc:-1, msg:"誠実な運営姿勢が評価された。"},
+   {label:"成功を政権の実績として前面に出す", detail:"会見で、政権の取り組みの成果として強調する", eff:{all:-1, youth:-1}, msg:"「手柄の横取り」との冷ややかな声も出た。"},
+  ]},
+ {id:"summit_host", cat:"big_event", title:"主催した国際会議が成功", prob:0.010,
+  text:"日本が主催する国際会議が成功裏に閉幕し、議長国としての調整力が各国から評価された。共同声明の取りまとめも、首相のリーダーシップの成果と報じられている。",
+  opts:[
+   {label:"成果を積極的に発信する", detail:"会見で日本の存在感の高まりをアピールする", eff:{all:2, urban:1}, msg:"外交成果が好意的に報じられ、支持率にも追い風となった。"},
+   {label:"共同声明の実行計画を即座に発表する", detail:"合意を形にするための国内の段取りを示す", ideo:{gov:0.4}, eff:{all:1}, fisc:-1, msg:"実行への本気度が評価された。"},
+   {label:"連携を深めた国々との関係拡大を進める", detail:"次の国際課題への布石として、協力関係を広げる", eff:{business:1}, fisc:-1, msg:"着実な外交との評価が出た。"},
+   {label:"国内課題への集中を強調する", detail:"外交の成果は認めつつ、内政の立て直しを前面に出す", eff:{elderly:1, rural:1}, msg:"地に足の着いた姿勢と受け止められた。"},
+  ]},
+ /* 猛暑・水不足 */
+ {id:"water_shortage", cat:"drought", title:"水不足が深刻化", prob:0.013, months:[6,7,8,9],
+  text:"少雨と猛暑で各地のダムの貯水率が低下し、取水制限が始まった地域が出ている。農業用水や生活用水への影響が広がっている。",
+  opts:[
+   {label:"節水の呼びかけと応急給水を行う", detail:"国民への節水要請と、影響地域への給水支援を行う", eff:{all:1, rural:1}, fisc:-1, msg:"冷静な呼びかけで、大きな混乱は避けられた。"},
+   {label:"農業・産業用水を優先的に配分する", detail:"被害の大きい分野へ水を融通し、補償も用意する", ideo:{gov:0.7}, eff:{rural:2, business:1}, fisc:-2, msg:"現場からは歓迎の声が上がった。"},
+   {label:"水インフラへの緊急投資を行う", detail:"老朽化した水道・ダムの改修を前倒しする", ideo:{gov:1.0}, eff:{rural:1, urban:1}, fisc:-3, msg:"将来への備えとして評価された。"},
+   {label:"自治体の対応に委ねる", detail:"国は情報提供にとどめる", ideo:{gov:-0.9}, eff:{rural:-2, all:-1}, msg:"「他人事だ」と影響地域から批判が出た。"},
+  ]},
+ {id:"heatwave_long", cat:"drought", title:"猛暑が長期化", prob:0.013, months:[7,8,9],
+  text:"猛暑が長期化し、電力需要の逼迫と農作物への被害、熱中症の増加が同時に進んでいる。秋の実りへの影響も懸念されている。",
+  opts:[
+   {label:"電力の安定供給と節電要請を両立させる", detail:"供給力の確保と、無理のない節電の呼びかけを行う", eff:{all:1, business:1}, fisc:-1, msg:"大きな停電なく乗り切ることができた。"},
+   {label:"農家への緊急支援を行う", detail:"高温被害への補償と、暑さに強い品種への転換支援を行う", ideo:{gov:0.8}, eff:{rural:2}, fisc:-2, msg:"生産現場から安堵の声が上がった。"},
+   {label:"学校・職場の暑さ対策を徹底する", detail:"冷房の設置加速と、作業基準の見直しを進める", eff:{parents:2, youth:1}, fisc:-1, msg:"子育て世代を中心に好評だった。"},
+   {label:"気候変動への適応策を加速する", detail:"危機を機に、適応策と排出削減を前倒しする", ideo:{cons:-0.6, gov:0.6}, eff:{youth:1, elderly:-1}, fisc:-2, msg:"若い世代は歓迎した一方、高齢者層には負担への不安も出た。"},
+  ]},
+ {id:"crop_damage", cat:"drought", title:"高温・干ばつで農作物に被害", prob:0.011, months:[7,8,9,10],
+  text:"高温と干ばつの影響で、米や野菜の生育不良が各地で報告されている。価格の上昇と農家の収入減が心配されている。",
+  opts:[
+   {label:"備蓄米の放出で価格を安定させる", detail:"需給を緩和し、消費者の不安を抑える", eff:{all:1, parents:1}, fisc:-1, msg:"価格は落ち着き、家計から安堵の声が上がった。"},
+   {label:"被害農家への補償を手厚くする", detail:"収入保険の迅速な支払いと追加支援を行う", ideo:{gov:0.9}, eff:{rural:2}, fisc:-2, msg:"生産現場で評価された。"},
+   {label:"輸入の拡大で供給を確保する", detail:"一時的に輸入枠を広げ、品不足を防ぐ", eff:{urban:1, rural:-1}, msg:"消費者は歓迎したが、生産者には不満も残った。"},
+   {label:"市場の調整に委ねる", detail:"価格変動は需給の結果として受け止める", ideo:{gov:-1.0}, eff:{rural:-2, elderly:-1}, msg:"食卓への影響に批判が集まった。"},
+  ]},
+ /* エネルギー施設のトラブル */
+ {id:"plant_stop", cat:"energy", title:"発電所のトラブルで電力が逼迫", prob:0.013,
+  text:"大規模発電所のトラブル停止が重なり、電力需給が逼迫している。節電への協力を呼びかけるかどうかの判断を迫られている。",
+  opts:[
+   {label:"需給対策を総動員し節電も要請する", detail:"予備電源の稼働と節電要請で乗り切る", eff:{all:1}, fisc:-1, msg:"停電は回避され、対応が評価された。"},
+   {label:"休止中の火力発電の再稼働を急ぐ", detail:"安全確認のうえ、休止中の発電所を動かす", ideo:{cons:0.4, gov:0.4}, eff:{business:2, urban:1}, fisc:-1, msg:"産業界は歓迎。環境面の懸念も出た。"},
+   {label:"原発の再稼働手続きを加速する", detail:"審査の迅速化を促し、供給力を底上げする", ideo:{cons:0.7, hawk:0.2, gov:0.3}, eff:{business:1, youth:-2, elderly:-1}, msg:"賛否が大きく割れ、議論が沸騰した。"},
+   {label:"計画停電も視野に正直に説明する", detail:"最悪の場合は計画停電に踏み切ると率直に示す", eff:{elderly:1, all:-1}, msg:"正直さへの評価と、不安の声が交錯した。"},
+  ]},
+ {id:"gas_trouble", cat:"energy", title:"ガス・燃料の調達に支障", prob:0.010,
+  text:"液化天然ガス（LNG）の調達に支障が出て、都市ガスや発電用燃料の確保に黄信号が灯っている。寒い時期を控え、代替調達が急務だ。",
+  opts:[
+   {label:"産出国への緊急要請と追加調達を行う", detail:"首脳外交も使って追加の調達を確保する", eff:{business:1, all:1}, fisc:-2, msg:"調達の目処が立ち、安心感が広がった。"},
+   {label:"事業者間の融通の枠組みを作る", detail:"電力・ガス事業者で在庫を融通し合えるようにする", ideo:{gov:0.6}, eff:{all:1}, msg:"機転の利いた対応と評価された。"},
+   {label:"省ガス・省エネの協力を要請する", detail:"産業と家庭に、無理のない節約を呼びかける", eff:{elderly:1}, msg:"協力の輪は広がったが、根本策を求める声も出た。"},
+   {label:"市場の調達に委ね静観する", detail:"価格は上がっても、供給は市場が調整すると考える", ideo:{gov:-1.0}, eff:{business:-2, all:-1}, econ:-1, msg:"料金上昇への不満が広がった。"},
+  ]},
+ {id:"grid_trouble", cat:"energy", title:"送電網のトラブルで停電", prob:0.010,
+  text:"再生可能エネルギーの出力変動と送電網のトラブルが重なり、一部地域で停電が発生した。エネルギー転換の進め方そのものが問われている。",
+  opts:[
+   {label:"送電網の増強を前倒しする", detail:"地域間連系線の強化に国も投資する", ideo:{gov:0.9}, eff:{rural:1, business:1}, fisc:-2, msg:"将来への投資として評価された。"},
+   {label:"蓄電池・調整力の導入を支援する", detail:"変動を吸収する仕組みづくりを急ぐ", eff:{youth:1, business:1}, fisc:-1, msg:"技術面の前進として好意的な報道が出た。"},
+   {label:"事業者の管理体制を厳しく点検する", detail:"原因究明と再発防止の報告を求める", ideo:{gov:0.5}, eff:{all:1}, msg:"厳しい姿勢が安心感につながった。"},
+   {label:"エネルギー転換のペースを見直す", detail:"安定供給を優先し、再エネ導入の速度を調整する", ideo:{cons:0.5, gov:-0.3}, eff:{elderly:1, youth:-1}, msg:"安定重視への支持と、「後退だ」との批判が並んだ。"},
+  ]},
 ];
 
 /* ---------------- ゲーム状態 ---------------- */
@@ -2798,6 +3131,7 @@ function newState(){
   resetPoolParties(); /* 前のプレイで移籍した議員の所属を初期状態に戻す（新規ゲームでは全員復活する） */
   return {
     started:false, over:false,
+    difficulty:"normal", /* 難易度 "easy"|"normal"|"hard"。開始時にだけ決まり、途中変更は不可。旧セーブには無いので読み込み時に "normal" を補う */
     pmName:"", pmParty:"ldp", pmSkill:70, pmPop:60, pmDebate:70, pmRisk:25, fictional:false,
     pmCareer:null, /* 架空首相の経歴 {originId, originName, firstAge, terms, posts, specId, specName, summary}。実在首相・旧セーブでは null */
     pmSpecFields:[], /* 得意分野に当たる政策 field 名。該当政策の効果が少し強くなる */
@@ -2829,6 +3163,9 @@ function newState(){
     suppPending:true, suppDone:false, suppBudget:null, /* 発足直後の補正予算（経済対策）：新規スタート時のみ suppPending=true。組閣直後に1回だけ編成でき、済めば suppDone=true。旧セーブでは resumeGame 側で suppPending=false に倒すので遡っては出ない */
     policiesDone:[], policyLog:[], activePolicy:null,
     elections:[], talentUsed:0,
+    startedMinority:false, /* 発足時に与党が衆院過半数を割っていたか（少数与党スタート）。1回目の衆院選敗北時の立て直しの対象判定に使う */
+    minorityRecoveryUsed:false, /* 少数与党スタート限定の立て直しを使ったかどうか（1周回に1回だけ） */
+    pendingMinorityRecovery:null, /* 立て直し局面の保留情報 {afterGov, majority, reason}。画面の復元用（災害復旧フォローの pendingRecovery とは別物） */
     termBonus:{}, talentRoster:[], pmAge:0, pmTerms:0,
     pmHistory:[], /* この周回で退任した歴代首相の記録 [{name, party, partyName, months, endKind, endLabel}]。首相交代のたびに前任を積む。現首相の代数＝この件数＋1 */
     pmStartTurn:0, /* 現首相が就任したターン（その首相の在任月数＝S.turn−pmStartTurn の計算用） */
@@ -2864,6 +3201,8 @@ function newState(){
     eventCulprit:null, /* 進行中イベントで問題を起こした閣僚 {postId, postName, name} */
     scandalHeat:0,
     lastScandalTurn:-100, /* 直近に不祥事・失言イベントが起きたターン。不祥事が続けて起きすぎないよう間隔を空ける */
+    eventCatTurn:{}, /* 新カテゴリイベント（cat付き）がカテゴリ別に最後に起きたターン。同じ種類が短期間に繰り返し出ないようにする */
+    eventIdTurn:{}, /* 新カテゴリイベントが個別に最後に起きたターン（同じ出来事の繰り返し防止） */
     newsQueue:[],
     approvalLog:[], /* 支持率の変動理由の記録 [{turn, when, delta, reason}]。財政ログと同じ考え方で、なぜ支持が動いたかを世論調査で見せる */
     approvalShown:0, /* 世論調査ですでに表示した approvalLog の件数（未表示分だけを次の調査で出す） */
@@ -2892,6 +3231,39 @@ function newState(){
     dormantParties:[], /* 両院で議席を失い休眠した新党ID */
     newPartyLog:[], /* 新党の登場・消滅の記録文 */
   };
+}
+/* ---------------- 難易度 ----------------
+   難易度はゲーム開始時（首相を選ぶ前）にだけ選べ、S.difficulty に保持される。途中変更は不可。
+   「ふつう」は従来の公開版バランスそのもの：すべての係数が等倍（1.0）・加算0・閾値も従来値で、
+   計算結果は従来と完全一致する。「やさしい」は長く遊びやすい方向へ、「むずかしい（現実モード）」は
+   現実寄りの厳しさへ、既存パラメータの係数だけを動かす。
+   旧セーブ（difficulty フィールドなし）は resumeGame で "normal" を補って読み込む
+   recoveryApprovalLine / recoveryCostMul は、少数与党スタート限定の「1回目の衆院選敗北時の
+   立て直し」に必要な支持率の下限と、立て直しのコストの倍率。むずかしいほど条件は厳しい */
+let pendingDifficulty = "normal"; /* 難易度選択画面で選ばれた値。beginSetup で S.difficulty に移る */
+const DIFFS = {
+  easy:   { id:"easy",   label:"やさしい",
+    desc:"長く政権を続けたい人向け。発足時の支持率に余裕があり、出来事のダメージは軽め。支持率が低迷しても退陣までの猶予が長く、財政も立て直しやすい。",
+    startBonus:6, negEventMul:0.55, posEventMul:1.15, pursuitMul:0.8, scandalProbMul:0.7,
+    fatigueMul:0.55, recoveryMul:1.35, lowCountLine:22, lowStreakLimit:5, lowApprovalLine:15, partyRelLine:8,
+    fiscCompress:0.45, fiscPenaltyMul:0.55, fiscRecoveryMul:1.4, focusSwingMul:0.5, electionNoise:0,
+    recoveryApprovalLine:12, recoveryCostMul:0.7 },
+  normal: { id:"normal", label:"ふつう",
+    desc:"これまでの公開版と同じ標準バランス。まずはこの難易度で政権運営の感覚をつかむのがおすすめ。",
+    startBonus:0, negEventMul:1, posEventMul:1, pursuitMul:1, scandalProbMul:1,
+    fatigueMul:1, recoveryMul:1, lowCountLine:25, lowStreakLimit:3, lowApprovalLine:18, partyRelLine:12,
+    fiscCompress:0.68, fiscPenaltyMul:1, fiscRecoveryMul:1, focusSwingMul:1, electionNoise:0,
+    recoveryApprovalLine:18, recoveryCostMul:1 },
+  hard:   { id:"hard",   label:"むずかしい（現実モード）",
+    desc:"現実の政権運営に寄せた厳しさ。長期政権への「飽き」は早く強く効き、メディア・野党の追及は容赦ない。支持率の回復は鈍く、選挙の浮動票は気まぐれで、財政の締め付けも厳しい。",
+    startBonus:0, negEventMul:1.35, posEventMul:0.8, pursuitMul:1.25, scandalProbMul:1.35,
+    fatigueMul:1.7, recoveryMul:0.6, lowCountLine:28, lowStreakLimit:2, lowApprovalLine:22, partyRelLine:16,
+    fiscCompress:0.88, fiscPenaltyMul:1.6, fiscRecoveryMul:0.55, focusSwingMul:1.6, electionNoise:0.03,
+    recoveryApprovalLine:25, recoveryCostMul:1.4 },
+};
+function diffCfg(){
+  const id = (S && S.difficulty) || pendingDifficulty || "normal";
+  return DIFFS[id] || DIFFS.normal;
 }
 function totalGovHR(){ let t = S.hrSeats[S.pmParty]||0; coalitionPartnerIds().forEach(pid=>{ t += S.hrSeats[pid]||0; }); return t; }
 function totalGovHC(){ let t = S.hcSeats[S.pmParty]||0; coalitionPartnerIds().forEach(pid=>{ t += S.hcSeats[pid]||0; }); return t; }
@@ -3259,7 +3631,7 @@ function showTitle(){
     const s = sv.S;
     continueHtml = `<div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">プレイ中の政権があります</h3>
-      <p class="mini" style="font-size:13px">${esc(s.pmName)} 首相（${esc(partyById(s.pmParty)?partyById(s.pmParty).name:"")}）／ ${s.year}年${s.month}月・在任${s.turn+1}か月目 ／ 内閣支持率 ${s.approval}%</p>
+      <p class="mini" style="font-size:13px">${esc(s.pmName)} 首相（${esc(partyById(s.pmParty)?partyById(s.pmParty).name:"")}）／ ${s.year}年${s.month}月・在任${s.turn+1}か月目 ／ 内閣支持率 ${s.approval}%${DIFFS[s.difficulty]?` ／ 難易度：${esc(DIFFS[s.difficulty].label)}`:""}</p>
       <p class="mini">進行状況は自動で保存されています。ページを再読み込みしても、ここから続けられます。</p>
       <button class="btn big mt" onclick="resumeGame()">つづきから始める</button>
     </div>`;
@@ -3302,7 +3674,7 @@ let pendingNewMode = null;
 function requestNewGame(mode){
   clearUndo();
   if(loadSave()){ pendingNewMode = mode; showNewGameConfirm(); return; }
-  if(mode==="real") startRealFlow(); else startFictionFlow();
+  showDifficultyStep(mode);
 }
 function showNewGameConfirm(){
   const d = document.createElement("div");
@@ -3321,11 +3693,42 @@ function confirmNewGame(){
   clearUndo();
   const m = pendingNewMode; pendingNewMode = null;
   const d = document.getElementById("newGameConfirm"); if(d) d.remove();
-  if(m==="real"){ pmNameQuery = ""; startRealFlow(); } else startFictionFlow();
+  if(m==="real") pmNameQuery = "";
+  showDifficultyStep(m);
 }
 function cancelNewGame(){
   pendingNewMode = null;
   const d = document.getElementById("newGameConfirm"); if(d) d.remove();
+}
+
+/* ---------------- 難易度選択（ゲーム開始時・首相を選ぶ前） ----------------
+   難易度はここでだけ選べる。決めた値は pendingDifficulty に入り、beginSetup で
+   S.difficulty としてセーブデータに保持される。プレイ中の変更手段は用意しない */
+let pendingGameMode = "real";
+function showDifficultyStep(mode){
+  pendingGameMode = mode || "real";
+  if(!DIFFS[pendingDifficulty]) pendingDifficulty = "normal";
+  show(`
+    <h2 class="section-title">難易度を選ぶ</h2>
+    <p class="mini mb">難易度はゲーム開始時にだけ選べます。途中で変更はできません。「ふつう」はこれまでの公開版と同じバランスです。</p>
+    <div class="diff-list">
+      ${["easy","normal","hard"].map(id=>{ const d = DIFFS[id]; return `
+      <button class="card diff-card ${pendingDifficulty===id?"sel":""}" onclick="selectDifficulty('${id}')">
+        <h3>${esc(d.label)} ${pendingDifficulty===id?'<span class="diff-state">― 選択中</span>':""}</h3>
+        <p>${esc(d.desc)}</p>
+      </button>`; }).join("")}
+    </div>
+    <button class="btn big" onclick="startWithDifficulty()">この難易度で始める</button>
+    <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
+  `);
+}
+function selectDifficulty(id){
+  if(!DIFFS[id]) return;
+  pendingDifficulty = id;
+  showDifficultyStep(pendingGameMode);
+}
+function startWithDifficulty(){
+  if(pendingGameMode==="real") startRealFlow(); else startFictionFlow();
 }
 
 /* ---------------- 名前検索（人物を選ぶ画面共通） ----------------
@@ -3769,6 +4172,7 @@ function beginSetup(pm){
   S.pmAge = pm.age||0; S.pmTerms = pm.terms||0;
   S.pmCareer = pm.career || null;
   S.pmSpecFields = pm.specFields || [];
+  S.difficulty = DIFFS[pendingDifficulty] ? pendingDifficulty : "normal"; /* 難易度はここで確定し、以後はセーブデータ側の値を正とする */
   /* イデオロギー：政権の色は自党の位置から始まる。立ち位置がはっきりした党ほど岩盤は固まりやすく、
      中道に近い党ほど中間層の初期好感が高い */
   S.ideoGov = Object.assign({}, partyIdeo(pm.party));
@@ -3784,6 +4188,8 @@ function beginSetup(pm){
   if(S.pmAge && S.pmAge<=50){ S.seg.youth = clamp(S.seg.youth+3, 15, 90); S.seg.elderly = clamp(S.seg.elderly-1, 15, 90); }
   else if(S.pmAge && S.pmAge>=65){ S.seg.elderly = clamp(S.seg.elderly+2, 15, 90); S.seg.youth = clamp(S.seg.youth-1, 15, 90); }
   S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval;
+  /* 難易度「やさしい」は発足時の支持を底上げする（ふつう・むずかしいは加算0で従来どおり） */
+  if(diffCfg().startBonus){ applySegAll(diffCfg().startBonus); S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; }
   S.maxApproval = S.approval; S.minApproval = S.approval;
   S.approvalHist = [S.approval];
   /* 衆院は直近選挙後という設定で残り任期をランダム化、参院選も */
@@ -4136,7 +4542,7 @@ function acceptCoalitionOffer(pid){
       btn:"世論調査へ", fn:"finishCoalitionMonth()"
     });
   } else {
-    S.partySupport[pid] = clamp((S.partySupport[pid]||5) - 0.4, 1, 55);
+    addPartySupport(pid, -0.4);
     S.policyLog.push({title:`${p.name}との連立協議は不調`, text:`条件（${t.cond.label}${t.postDemand?`／閣僚ポスト${t.postDemand}つ`:""}）で折り合えず、参加は見送られた。`});
     window._coalMsg = `${p.name}との連立協議は条件面で折り合えず、不調に終わった。枠組みは現状のままとなった。`;
     showPaper({
@@ -4184,7 +4590,7 @@ function executeCoalitionRemoval(pid){
   const lostMajority = totalGovHR() < Math.floor(HR_TOTAL/2)+1;
   applySegAll(lostMajority? -3.2 : -2.2);
   S.partyRel = clamp(S.partyRel - 4, 0, 100);
-  S.partySupport[pid] = clamp((S.partySupport[pid]||5) - 1.5, 1, 55);
+  addPartySupport(pid, -1.5);
   S.coalitionHist.push(`${S.year}年${S.month}月、${p.name}を連立から外した`);
   S.policyLog.push({title:`${p.name}を連立から外した`, text:`政権側の求めで連立を解消。${vacated.length? vacated.join("、")+"が退任した。":""}与党の衆院議席は${totalGovHR()}議席${lostMajority?"で過半数を割り込んだ":""}。`});
   window._coalMsg = `${p.name}を連立から外した。政権基盤の変更に、与野党双方から驚きと波紋が広がっている。`;
@@ -4504,8 +4910,8 @@ function acceptTransferOffer(){
   const to = partyById(S.pmParty);
   if(!m || !to){ postCrisisCheck(); return; }
   doTransfer(m, to, true);
-  if(S.partySupport && S.partySupport[o.from]!=null) S.partySupport[o.from] = clamp(S.partySupport[o.from]-0.4, 0, 100);
-  if(S.partySupport && S.partySupport[S.pmParty]!=null) S.partySupport[S.pmParty] = clamp(S.partySupport[S.pmParty]+0.2, 0, 100);
+  if(S.partySupport && S.partySupport[o.from]!=null) addPartySupport(o.from, -0.4);
+  if(S.partySupport && S.partySupport[S.pmParty]!=null) addPartySupport(S.pmParty, 0.2);
   applySegAll(0.4);
   recordApproval(0.4, `${o.name}氏の電撃移籍を受け入れ、新しい顔ぶれが政権に新鮮味をもたらした`);
   showTVNews({
@@ -4673,6 +5079,9 @@ function autoFillCabinet(){
 }
 function cabinetStep(first){
   ensureCabinetFields();
+  /* 発足時（first）に、与党が衆院過半数を割った少数与党スタートだったかを記録する。
+     1回目の衆院選敗北時の立て直しの対象判定に使う（途中からの判定には使わない） */
+  if(first) S.startedMinority = totalGovHR() < Math.floor(HR_TOTAL/2)+1;
   cabinetFirstFlag = first;
   cabinetDraft = {};
   cabinetExpanded = {};
@@ -5314,6 +5723,22 @@ function showTVNews(o){
 }
 
 /* ---------------- 支持率計算 ---------------- */
+/* 政党支持率の上限ルール（月次ドリフト・イベント効果・連立関連など、全ての更新箇所で共通）。
+   ハード上限は75に緩和するが、伸び側には逓減（ソフトキャップ）をかけ、支持が高いほど
+   1回の伸びが鈍る（30%以下は等倍／55%で約55%／70%で約27%）。55%で全党が張り付く
+   旧仕様と違い、上限付近でも差がつき続け、1党だけ際限なく膨らむこともない。
+   下げ側は逓減しない。下限は0.2で統一（小政党が消滅しきらないための床） */
+const SUPPORT_CAP = 75;
+function supportGainFactor(cur){
+  return clamp(1 - Math.max(0, (cur || 0) - 30) / 55, 0.15, 1);
+}
+function addPartySupport(pid, delta){
+  if(!S || !S.partySupport) return;
+  const cur = S.partySupport[pid] || 0;
+  let d = delta || 0;
+  if(d > 0) d *= supportGainFactor(cur);
+  S.partySupport[pid] = clamp(cur + d, 0.2, SUPPORT_CAP);
+}
 function applySeg(eff){
   if(!eff) return;
   if(eff.all) SEGMENTS.forEach(g=>{ S.seg[g.id]=clamp(S.seg[g.id]+eff.all, 3, 97); });
@@ -5330,7 +5755,7 @@ function recalcApproval(){
   /* イデオロギー：岩盤が固まっている政権は底堅く、中間層の好感は天井を押し上げる。
      政権の色が真ん中から極端に離れると、中間層側の天井が少し下がる */
   ensureIdeo();
-  target += (S.ideoCore-55)/85 + (S.ideoCenter-50)/90;
+  target += (S.ideoCore-55)/65 + (S.ideoCenter-50)/70;
   /* 実績の蓄積による下支え：決めてきた政策の数が多い政権ほど、多少の逆風では支持が崩れにくい（上限つきの小さな効果） */
   target += Math.min(1.2, (S.policiesDone ? S.policiesDone.length : 0) * 0.06);
   const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0});
@@ -5338,10 +5763,16 @@ function recalcApproval(){
   if(S.twisted) target -= 1.2;
   if(!S.coalition && totalGovHR() < HR_TOTAL/2) target -= 0.8;
   S.approval = clamp(Math.round(target + rnd(-1.2,1.2)), 2, 96);
+  /* 難易度による支持率の「回復の速さ」：上向きの動きだけに効く。ふつうは等倍で従来どおり。
+     やさしいは回復が速く、むずかしい（現実モード）は一度失った支持が戻りにくい */
+  const _recMul = diffCfg().recoveryMul;
+  if(_recMul !== 1 && S.approval > S.prevApproval){
+    S.approval = clamp(S.prevApproval + Math.round((S.approval - S.prevApproval) * _recMul), 2, 96);
+  }
   S.maxApproval = Math.max(S.maxApproval, S.approval);
   S.minApproval = Math.min(S.minApproval, S.approval);
   S.approvalHist.push(S.approval);
-  if(S.approval < 25) S.lowStreak++; else if(S.approval >= 30) S.lowStreak = 0;
+  if(S.approval < diffCfg().lowCountLine) S.lowStreak++; else if(S.approval >= 30) S.lowStreak = 0;
   /* 党支持率の連動：内閣支持率が低い月の「政権への不満票」は、野党全体へ一様に
      ばらまかず、総量一定のプールを野党第1党（受け皿）にイデオロギーの近い党から
      優先して配る奪い合いに寄せる。党ごとの月次の受け取り上限は岩盤率が高い党ほど
@@ -5358,7 +5789,7 @@ function recalcApproval(){
       const _attrVec = partyIdeo(_attr.id);
       const _ws = _opps.map(p=>{
         const _d = ideoDist(partyIdeo(p.id), _attrVec);
-        const _k = _d * 0.75 / 1.5; /* 月次フローは選挙の浮動票ほど強くない想定（|pull|=0.75相当） */
+        const _k = _d * 0.85 / 1.5; /* 月次フローは選挙の浮動票ほど強くない想定。受け皿選好に各党の色の違いが効くよう減衰を少し強めた（|pull|=0.85相当） */
         return { p, w: ((S.partySupport[p.id]||0) + 2) * Math.exp(-(_k*_k)),
                  cap: 0.10 + (1 - coreRatioOf(p.id)) * 0.55 }; /* 月次上限：共産0.18／立憲0.35ほど */
       });
@@ -5388,9 +5819,12 @@ function recalcApproval(){
     if(S.coalition && coalitionPartnerIds().includes(p.id)) drift += (S.approval-45)/40;
     if(_oppGain[p.id]) drift += _oppGain[p.id];
     if(_oppGainedTotal > 0 && _govIdsM.includes(p.id)) drift -= _oppGainedTotal * ((S.partySupport[p.id]||0) / _govSupTotalM);
+    /* 高支持の自然な天井：60%を超えた分には緩やかな引き戻しがかかり、追い風が続いても
+       75%の壁に張り付かず、その手前で均衡する（ソフトキャップの逓減と合わせた二重の天井） */
+    if((S.partySupport[p.id]||0) > 60) drift -= ((S.partySupport[p.id]||0) - 60) * 0.03;
     /* 下限は0.2：以前の下限1.0では、支持0.3〜0.7の小政党が初月の世論調査で一律1.0へ
        切り上がり、政策の立場と無関係に「底上げ」されて選挙で議席が膨らんでいた */
-    S.partySupport[p.id] = clamp(S.partySupport[p.id]+drift, 0.2, 55);
+    addPartySupport(p.id, drift);
   });
 }
 
@@ -5503,7 +5937,7 @@ function segDeltaSince(snap){
    刷新感が新しいうちは半分に和らぐ（対抗手段として実際に効かせるため） */
 function fatigueNow(){
   ensureIdeo();
-  const base = S.turn > 6 ? Math.min(2.3, (S.turn - 6) * 0.055) : 0;
+  const base = S.turn > 6 ? Math.min(2.3, (S.turn - 6) * 0.055) * diffCfg().fatigueMul : 0; /* 難易度で「飽き」の強さが変わる（ふつうは等倍で従来どおり） */
   const mul = S.ideoCore>=65 ? 0.6 : S.ideoCore<=35 ? 1.25 : 1;
   const fresh = (typeof S.freshnessTurn==="number" && S.turn - S.freshnessTurn <= 2);
   return { base:base, mul:mul, fresh:fresh, total: Math.round(base*mul*(fresh?0.5:1)*100)/100 };
@@ -5525,8 +5959,8 @@ function approvalBaseRows(){
   const inflC = Math.round(((50-S.infl)/20)*10)/10;
   rows.push({label:"物価の落ち着き", val:inflC, note:`物価の落ち着き ${Math.round(S.infl)}（高いほど安定）`});
   if(kanbo) rows.push({label:"官房長官の下支え", val:Math.round(((kanbo.pop-55)/22 + (kanbo.debate-60)/40)*10)/10, note:`${kanbo.name}氏（人気${kanbo.pop}／答弁${kanbo.debate}）`});
-  rows.push({label:"岩盤支持層の結束", val:Math.round(((S.ideoCore-55)/85)*10)/10, note:`結束 ${Math.round(S.ideoCore)}（政権の色が自党に近い政策で固まる）`});
-  rows.push({label:"中間層・無党派の好感", val:Math.round(((S.ideoCenter-50)/90)*10)/10, note:`好感 ${Math.round(S.ideoCenter)}（真ん中に近い政策で広がる）`});
+  rows.push({label:"岩盤支持層の結束", val:Math.round(((S.ideoCore-55)/65)*10)/10, note:`結束 ${Math.round(S.ideoCore)}（政権の色が自党に近い政策で固まる）`});
+  rows.push({label:"中間層・無党派の好感", val:Math.round(((S.ideoCenter-50)/70)*10)/10, note:`好感 ${Math.round(S.ideoCenter)}（真ん中に近い政策で広がる）`});
   const done = S.policiesDone ? S.policiesDone.length : 0;
   if(done) rows.push({label:"実績の蓄積", val:Math.round(Math.min(1.2, done*0.06)*10)/10, note:`決めてきた政策 ${done}件分の下支え`});
   if(S.twisted) rows.push({label:"ねじれ国会の重荷", val:-1.2, note:"参院で野党が多数のため、政権運営が滞って見える"});
@@ -5652,7 +6086,7 @@ function resolveCoop(accept){
   let extra = "";
   if(accept){
     addOppRel(cp.partyId, 18);
-    if(party) S.partySupport[cp.partyId] = clamp((S.partySupport[cp.partyId]||3) + 0.8, 1, 55);
+    if(party) addPartySupport(cp.partyId, 0.8);
     S.partyRel = clamp(S.partyRel - 2, 0, 100);
     extra = `${pname}の協力を得て超党派で進める形になった。与党内の一部からは警戒の声も出たが、`;
     if(S.twisted){
@@ -5996,7 +6430,7 @@ function renderMain(){
       <div class="grow">
         <div class="gauge"><i class="${low?"low":""}" style="width:${S.approval}%"></i></div>
         <div class="mini mt" style="margin-top:5px">前月比 <span class="delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲ +":(delta<0?"▼ ":"± ")}${delta!==0?Math.abs(delta):0}pt</span>
-        ${S.lowStreak>=2?` ／ <span style="color:var(--red);font-weight:700">低支持率が続いている（退陣圧力が高まっている）</span>`:""}</div>
+        ${S.lowStreak>=diffCfg().lowStreakLimit-1?` ／ <span style="color:var(--red);font-weight:700">低支持率が続いている（退陣圧力が高まっている）</span>`:""}</div>
       </div>
     </div>
     <div class="stat-grid">
@@ -6140,7 +6574,7 @@ function showDiet(){
     return `<div class="party-row">
       <span class="party-dot" style="background:${p.color}"></span>
       <span class="party-name">${esc(p.short)} ${isGov?'<span class="gov-mark">与党</span>':""}</span>
-      <span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*2,2,100)}%;background:${p.color}"></i></span>
+      <span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span>
       <span class="party-num">支持${S.partySupport[p.id].toFixed(1)}% ／ 衆${S.hrSeats[p.id]}・参${S.hcSeats[p.id]}</span>
     </div>`;
   }).join("");
@@ -7264,7 +7698,7 @@ function applyEffects(eff, opt){
   if(eff.econ) S.econ = clamp(S.econ + eff.econ, 5, 97);
   if(eff.fisc) S.fisc = clamp(S.fisc + eff.fisc, 3, 97);
   if(eff.infl) S.infl = clamp(S.infl - eff.infl, 5, 97);
-  if(eff.rel) Object.keys(eff.rel).forEach(pid=>{ S.partySupport[pid] = clamp(S.partySupport[pid] + eff.rel[pid]*0.5, 1, 55); });
+  if(eff.rel) Object.keys(eff.rel).forEach(pid=>{ addPartySupport(pid, eff.rel[pid]*0.5); });
   if(eff.partyRel) S.partyRel = clamp(S.partyRel + eff.partyRel, 0, 100);
   if(eff.coalRel && S.coalition) adjustAllCoalitionRel(eff.coalRel);
 }
@@ -7315,6 +7749,11 @@ function finishMonth(policyMsg){
   if(ev){ renderEvent(ev, policyMsg); return; }
   endMonth(policyMsg, null);
 }
+/* 新カテゴリイベントの発生履歴。旧セーブには無いフィールドなので、使うときに遅延初期化する（セーブ互換） */
+function ensureEventHist(){
+  if(!S.eventCatTurn) S.eventCatTurn = {};
+  if(!S.eventIdTurn) S.eventIdTurn = {};
+}
 function rollEvent(){
   /* 災害の翌月以降は、復旧のフォローイベントが優先的に起こる */
   if(S.pendingRecovery && Math.random() < 0.65){
@@ -7330,6 +7769,13 @@ function rollEvent(){
     if(ev.tariffReopen && !(S.tariffDone && S.turn - (S.tariffDoneTurn||0) >= 18)) continue; /* 合意後は長期間あけて、稀にだけ */
     if(ev.scandal && S.turn - (typeof S.lastScandalTurn==="number"? S.lastScandalTurn : -100) < 5) continue; /* 不祥事・失言は直近5か月以内には続けて起きない */
     if(ev.id==="leader_debate" && S.turn - (typeof S.lastDebateTurn==="number"? S.lastDebateTurn : -100) < 4) continue; /* 党首討論は直近4か月以内には続けて起きない */
+    if(ev.cat){
+      ensureEventHist();
+      const lc = S.eventCatTurn[ev.cat];
+      if(lc!=null && S.turn - lc < 7) continue; /* 同じカテゴリの出来事は7か月あける */
+      const li = S.eventIdTurn[ev.id];
+      if(li!=null && S.turn - li < 14) continue; /* 同じ出来事そのものは14か月あける */
+    }
     if(ev.id==="birthrate"){
       /* 出生数イベントは、出生率が政権開始時を下回っているときだけ発生する（改善している政権で「過去最少」は矛盾するため） */
       const bs = (typeof S.birthStart==="number")? S.birthStart : 1.00;
@@ -7337,7 +7783,7 @@ function rollEvent(){
       if(!(br < bs - 0.0005)) continue;
     }
     let p = ev.prob;
-    if(ev.scandal) p *= (0.45 + avgRisk/55 + S.pmRisk/200);
+    if(ev.scandal) p *= (0.45 + avgRisk/55 + S.pmRisk/200) * diffCfg().scandalProbMul; /* 難易度：むずかしいでは不祥事・失言が起きやすく、やさしいでは起きにくい */
     if(ev.party && S.approval>45) p *= 0.5;
     if(ev.id==="birthrate"){
       const bs2 = (typeof S.birthStart==="number")? S.birthStart : 1.00;
@@ -7396,6 +7842,11 @@ function renderEvent(ev, policyMsg){
     culprit = S.eventCulprit;
     S.lastScandalTurn = S.turn; /* 不祥事の発生月を記録し、しばらくは続けて起きないようにする */
   }
+  if(ev.cat){
+    ensureEventHist();
+    S.eventCatTurn[ev.cat] = S.turn; /* カテゴリと個別の発生月を記録し、短期間の繰り返しを防ぐ */
+    S.eventIdTurn[ev.id] = S.turn;
+  }
   let text = ev.text;
   let title = ev.title;
   if(ev.disaster){
@@ -7434,6 +7885,13 @@ function applyEvent(evid, idx){
   const ev = EVENTS.find(e=>e.id===evid);
   const o = ev.opts[idx];
   const eff = o.eff || {};
+  /* 難易度による出来事の影響調整：ふつうは全係数等倍で従来どおり。
+     不祥事・失言と党首討論（メディア／野党の追及色の強い出来事）には追及係数も重ねる */
+  const _dc = diffCfg();
+  const _pursuit = (ev.scandal || evid==="leader_debate") ? _dc.pursuitMul : 1;
+  const _evNeg = _dc.negEventMul * _pursuit, _evPos = _dc.posEventMul;
+  const _scaleDelta = v => Math.round(v * (v<0 ? _evNeg : _evPos) * 10)/10;
+  const _scaleEff = e => { if(!e) return e; const r = {}; Object.keys(e).forEach(k=>{ const v = e[k]; r[k] = (typeof v==="number") ? _scaleDelta(v) : v; }); return r; };
   ensureApprovalFields();
   const _segSnapEvent = segSnap(); /* この対応で支持がどう動いたかを測り、理由として記録する */
   /* 党首討論の判定：首相の答弁力＋官房長官のサポート vs 相手党首の答弁力。
@@ -7454,6 +7912,7 @@ function applyEvent(evid, idx){
     else if(diff <= -8){ result = "lose"; delta = -2.2; }
     else { result = "draw"; delta = stance==="dodge" ? 0 : 0.3; }
     if(stance==="counter" && result!=="draw") delta += (delta>0 ? 0.8 : -0.8);
+    delta = _scaleDelta(delta);
     applySegAll(delta);
     recordApproval(delta, `党首討論（論題：${d.topic}）で${result==="win"?"野党党首を押し切った":result==="lose"?"野党党首に押し切られた":"互角の論戦となった"}`);
     S.lastDebateTurn = S.turn;
@@ -7482,19 +7941,19 @@ function applyEvent(evid, idx){
   let fukkoNote = "";
   if(o.debate){
     const score = S.pmDebate + rnd(-14,14);
-    if(score>=78){ applySegAll(2); extraMsg="首相の答弁が的確で、論戦を制したとの評価が広がった。"; }
-    else if(score<58){ applySegAll(-3); extraMsg="首相の答弁が迷走し、野党の追及をかわせなかった。"; }
+    if(score>=78){ applySegAll(_scaleDelta(2)); extraMsg="首相の答弁が的確で、論戦を制したとの評価が広がった。"; }
+    else if(score<58){ applySegAll(_scaleDelta(-3)); extraMsg="首相の答弁が迷走し、野党の追及をかわせなかった。"; }
   }
   if(o.kanbo && S.cabinet.kanbo){
     const k = S.cabinet.kanbo;
-    if(k.debate>=72){ applySegAll(2); extraMsg=`官房長官の${k.name}氏の答弁が安定し、政権へのダメージを防いだ。`; }
-    else if(k.debate<58){ applySegAll(-2); extraMsg=`官房長官の${k.name}氏の答弁が不安定で、批判を招いた。`; }
+    if(k.debate>=72){ applySegAll(_scaleDelta(2)); extraMsg=`官房長官の${k.name}氏の答弁が安定し、政権へのダメージを防いだ。`; }
+    else if(k.debate<58){ applySegAll(_scaleDelta(-2)); extraMsg=`官房長官の${k.name}氏の答弁が不安定で、批判を招いた。`; }
   }
-  applySeg(eff);
+  applySeg(_scaleEff(eff));
   if(o.fisc){
     const _fiscBeforeEvent = S.fisc;
-    /* イベント支出による低下もゆるやかにする（マイナスは0.68倍に圧縮、プラス側は据え置き） */
-    S.fisc = clamp(S.fisc + (o.fisc < 0 ? Math.round(o.fisc * 0.68 * 10)/10 : o.fisc), 3, 97); /* 財政緩和（2026-11-05追加調整）：イベント支出の圧縮を×0.75→×0.68に緩和 */
+    /* イベント支出による低下もゆるやかにする（マイナスは圧縮して効かせる。圧縮率は難易度で変わり、ふつうは従来の0.68倍） */
+    S.fisc = clamp(S.fisc + (o.fisc < 0 ? Math.round(o.fisc * _dc.fiscCompress * 10)/10 : o.fisc), 3, 97); /* 財政緩和（2026-11-05追加調整）：イベント支出の圧縮を×0.75→×0.68に緩和 */
     recordFisc(S.fisc - _fiscBeforeEvent, S.fisc < _fiscBeforeEvent
       ? `出来事「${ev.title}」への対応「${o.label}」で支出が増えた`
       : `出来事「${ev.title}」への対応「${o.label}」で財政が改善した`);
@@ -7502,7 +7961,27 @@ function applyEvent(evid, idx){
   if(o.econ) S.econ = clamp(S.econ + o.econ, 5, 97);
   if(o.partyRel) S.partyRel = clamp(S.partyRel + o.partyRel, 0, 100);
   if(o.coalRel && S.coalition) adjustAllCoalitionRel(o.coalRel);
-  const msg = o.msg + (extraMsg? " "+extraMsg : "");
+  /* イデオロギー色のある対応：政策判断（applyIdeoPolicy）と同じ物差しで測り、効果は控えめに効かせる。
+     自党の色に合う対応は岩盤を固め、色違いの対応は中間層に届いても身内を冷ます（トレードオフ）。
+     政権の色そのものも、選んだ対応の方向へ少しだけ寄っていく */
+  let ideoNote = "";
+  if(o.ideo){
+    ensureIdeo();
+    const v = Object.assign({cons:0,hawk:0,gov:0}, o.ideo);
+    IDEO_AXES.forEach(ax=>{ const x=v[ax.id]||0; if(x!==0) S.ideoGov[ax.id] = clamp(S.ideoGov[ax.id] + (x - S.ideoGov[ax.id])*0.10, -2, 2); });
+    const distBase = ideoDist(v, partyIdeo(S.pmParty));
+    const distCenter = ideoDist(v, {cons:0,hawk:0,gov:0});
+    let coreD = 0, centerD = 0;
+    if(distBase<=1.3) coreD = 2.5; else if(distBase>=2.6) coreD = -3; else coreD = Math.round((1.8-distBase)*5)/10;
+    if(distCenter<=0.9) centerD = 1.5; else if(distCenter<=1.6) centerD = 0.5; else if(distCenter>=2.7) centerD = -2;
+    S.ideoCore = clamp((S.ideoCore||55)+coreD, 5, 97);
+    S.ideoCenter = clamp((S.ideoCenter||50)+centerD, 5, 97);
+    if(coreD<=-2) ideoNote = "自党の支持層からは「らしくない対応だ」との声も上がった。";
+    else if(coreD>=2 && centerD>=1) ideoNote = "自党の色に合う対応で岩盤が固まり、中間層にも届いた。";
+    else if(coreD>=2) ideoNote = "自党の色に合う対応で、岩盤支持層の結束が強まった。";
+    else if(centerD>=1.5 && coreD<0) ideoNote = "中間層には届いたが、自党の岩盤はやや冷めた。";
+  }
+  const msg = o.msg + (extraMsg? " "+extraMsg : "") + (ideoNote? " "+ideoNote : "");
   const culprit = (ev.scandal && S.eventCulprit) ? S.eventCulprit : null;
   /* ゲーム内で起きた不祥事は、その議員の履歴として記録する（実在の不祥事は書かない）。
      履歴は組閣・改造のカードに表示され、再発リスクと再起用時の反応に効く */
@@ -7525,8 +8004,8 @@ function applyEvent(evid, idx){
     if(fm){
       const lvl = specMatchLevel(fm, "fukko");
       const score = effSkill(fm) + (lvl>=2?6:(lvl===1?3:-4));
-      if(score >= 78){ applySegAll(1); fukkoNote = `復興大臣の${fm.name}氏が陣頭指揮を取り、初動の速さが評価された。`; recordApproval(1, `災害対応で復興大臣の${fm.name}氏の陣頭指揮が評価された`); }
-      else if(score < 58){ applySegAll(-1); fukkoNote = `復興大臣の${fm.name}氏の対応には「後手」との指摘も出た。`; recordApproval(-1, `災害対応で復興大臣の${fm.name}氏の後手が指摘された`); }
+      if(score >= 78){ const _fk = _scaleDelta(1); applySegAll(_fk); fukkoNote = `復興大臣の${fm.name}氏が陣頭指揮を取り、初動の速さが評価された。`; recordApproval(_fk, `災害対応で復興大臣の${fm.name}氏の陣頭指揮が評価された`); }
+      else if(score < 58){ const _fk = _scaleDelta(-1); applySegAll(_fk); fukkoNote = `復興大臣の${fm.name}氏の対応には「後手」との指摘も出た。`; recordApproval(_fk, `災害対応で復興大臣の${fm.name}氏の後手が指摘された`); }
     }
     if(ev.id!=="heat"){
       S.pendingRecovery = {region: di?di.region:"被災地", kindName: di?di.kindName:(ev.kindName||"災害"), visited: !!o.visit};
@@ -7576,20 +8055,20 @@ function endMonth(policyMsg, eventMsg){
     const _bm = S.budgetMetrics || budgetMetrics(S.budget);
     if(_bm.dep > 40){
       const _fiscBeforePenalty = S.fisc;
-      S.fisc = clamp(S.fisc - 0.2, 3, 97); /* 月次ペナルティも緩和済み（-0.3→-0.2、年あたり約-2.4） */
+      S.fisc = clamp(S.fisc - 0.2 * diffCfg().fiscPenaltyMul, 3, 97); /* 月次ペナルティも緩和済み（-0.3→-0.2、年あたり約-2.4）。難易度で重さが変わる（ふつうは等倍） */
       recordFisc(S.fisc - _fiscBeforePenalty, `国債依存度${_bm.dep.toFixed(1)}%の危険ゾーンの予算が続いているため、毎月少しずつ低下している`);
       if(Math.random() < 0.25){ applySegAll(-0.6); S.policyLog.push({title:"国債市場の警戒が続く", text:`国債依存度${_bm.dep.toFixed(1)}%の予算編成への警戒から金利が高止まりし、財政運営への不安がくすぶっている。`}); }
     } else if(_bm.dep <= 30 && _bm.pb > -10){
       /* 安全圏の予算が続く間は、財政は毎月少しずつ回復する（年あたり約+3）。
          年次の編成時の回復と合わせて、危険ゾーンからでも2年ほどで立て直せるペースにする */
       const _fiscBeforeRec = S.fisc;
-      S.fisc = clamp(S.fisc + 0.35, 3, 97); /* 財政緩和（2026-11-05追加調整）：安全圏の月次回復を+0.25→+0.35に強化 */
+      S.fisc = clamp(S.fisc + 0.35 * diffCfg().fiscRecoveryMul, 3, 97); /* 財政緩和（2026-11-05追加調整）：安全圏の月次回復を+0.25→+0.35に強化。難易度で速さが変わる（ふつうは等倍） */
       recordFisc(S.fisc - _fiscBeforeRec, `国債依存度${_bm.dep.toFixed(1)}%の安全圏の予算が続いているため、財政は少しずつ回復している`);
     } else if(_bm.dep <= 40 && _bm.pb > -10){
       /* 注意ゾーンの予算でも毎月わずかずつ回復する（年あたり約+1.2）。
          安全圏よりは遅いが、「危険ゾーンを脱すれば立て直しは始まる」ようにする */
       const _fiscBeforeRecC = S.fisc;
-      S.fisc = clamp(S.fisc + 0.15, 3, 97); /* 財政緩和（2026-11-05追加調整）：注意圏の月次回復を+0.1→+0.15に強化 */
+      S.fisc = clamp(S.fisc + 0.15 * diffCfg().fiscRecoveryMul, 3, 97); /* 財政緩和（2026-11-05追加調整）：注意圏の月次回復を+0.1→+0.15に強化。難易度で速さが変わる（ふつうは等倍） */
       recordFisc(S.fisc - _fiscBeforeRecC, `国債依存度${_bm.dep.toFixed(1)}%の注意ゾーンの予算が続いているため、財政はわずかずつ回復している`);
     }
   }
@@ -7741,7 +8220,7 @@ function showPoll(policyMsg, eventMsg){
       <h3 style="font-size:16px" class="mt">層別支持率</h3>
       ${segRows}
       <h3 style="font-size:16px" class="mt">政党支持率（上位）</h3>
-      ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*2,2,100)}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
+      ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
       <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)}</div>
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
@@ -7971,13 +8450,14 @@ function postCrisisCheck(){
   }
   /* 終了条件：支持率低迷の継続 → 退陣圧力。ただし選挙敗北と違い政権そのものは
      終わっていないため、即ゲームオーバーにはせず、後継指名での引き継ぎも選べる分岐へ進む */
-  if(S.lowStreak >= 3 || (S.approval < 18 && S.lowStreak>=2)){
+  const _dl = diffCfg(); /* 退陣条件は難易度で変わる（ふつうは従来どおり：低迷3か月／18%未満で2か月） */
+  if(S.lowStreak >= _dl.lowStreakLimit || (S.approval < _dl.lowApprovalLine && S.lowStreak >= _dl.lowStreakLimit - 1)){
     S.pendingEnd = { kind:"forced", endLabel:"支持率低迷による退陣",
       reasonText:"支持率の低迷が続き、党内から公然と退陣を求める声が上がった。首相は「責任を取る」として辞意を表明した。" };
     renderSuccessionChoice();
     return;
   }
-  if(S.partyRel < 12){
+  if(S.partyRel < _dl.partyRelLine){
     S.pendingEnd = { kind:"forced", endLabel:"党内基盤の崩壊による退陣",
       reasonText:"党内基盤が崩壊し、総裁の座を維持できなくなった。首相は辞意を表明した。" };
     renderSuccessionChoice();
@@ -8713,8 +9193,9 @@ function electionShares(kind, opts){
       /* 距離の減衰は風の強さに比例させすぎない：以前は |pull| をそのまま掛けていたため、
          中程度の追い風（pull 0.2〜0.3）では遠い党でも重みの6割以上が残り、浮動票の
          貢献が小さい岩盤政党（共産など）が「貢献以上の受け取り」で伸びてしまっていた。
-         下限0.55を設け、選んだ政策の立場から遠い党には波及しないようにする */
-      const k = d * Math.max(Math.abs(pull), 0.55) / 1.5;
+         下限を設け、選んだ政策の立場から遠い党には波及しないようにする。
+         下限は0.55→0.68に引き上げ、各党の色の違いが浮動票の受け皿選好に今より効くようにした */
+      const k = d * Math.max(Math.abs(pull), 0.68) / 1.5;
       w *= Math.exp(-(k*k));
       if(govIds.includes(e.id)) w *= (pull > 0 ? 1.35 : 0.55); /* 追い風では与党ブロック優遇、逆風では与党ブロックから離れる */
     }
@@ -8758,8 +9239,8 @@ function electionShares(kind, opts){
     diag[e.id] = { coreShare: e.core / supportTotal, floatNet: (adj - e.support) / supportTotal, capped: !!e._capped };
   });
   /* (d) 既存補正：予測・調査と結果で従来どおり係数を変えて適用する */
-  const ideoFc = (S.ideoCore-55)*0.00045 + (S.ideoCenter-50)*0.00035 - Math.max(0, ideoDist(govIdeoVec(),{cons:0,hawk:0,gov:0})-2.6)*0.008;
-  let fatigue = 1 - Math.min(0.30, Math.max(0, S.turn-18) * 0.0035); /* 長期政権への飽き */
+  const ideoFc = (S.ideoCore-55)*0.0006 + (S.ideoCenter-50)*0.0005 - Math.max(0, ideoDist(govIdeoVec(),{cons:0,hawk:0,gov:0})-2.6)*0.008;
+  let fatigue = 1 - Math.min(0.45, Math.min(0.30, Math.max(0, S.turn-18) * 0.0035) * diffCfg().fatigueMul); /* 長期政権への飽き（難易度で強さが変わる。ふつうは従来どおり） */
   if(alloc==="base") fatigue = 1 - (1-fatigue)/2; /* 地盤の固め直しは疲れ補正を半減する */
   const aBonus = allocDef(alloc).bonus;
   entries.forEach(e=>{
@@ -8777,8 +9258,14 @@ function electionShares(kind, opts){
     shares[e.id] = share;
   });
   if(mode==="result" && alloc==="focus"){
-    /* 接戦区集中は当日のブレが大きい：結果でのみ自党シェアに ±0.045 の振れを足す（調査では中心＋幅で表現） */
-    shares[S.pmParty] = Math.max(0.004, (shares[S.pmParty]||0) + rnd(-0.045, 0.045));
+    /* 接戦区集中は当日のブレが大きい：結果でのみ自党シェアに ±0.045 の振れを足す（調査では中心＋幅で表現）。
+       振れの大きさは難易度で変わる（ふつうは従来どおり） */
+    shares[S.pmParty] = Math.max(0.004, (shares[S.pmParty]||0) + rnd(-0.045, 0.045) * diffCfg().focusSwingMul);
+  }
+  if(mode==="result" && diffCfg().electionNoise > 0){
+    /* むずかしい（現実モード）：浮動票の気まぐれが大きく、各党の当日シェアに小さなブレが乗る */
+    const _nz = diffCfg().electionNoise;
+    entries.forEach(e=>{ if(!e.extra) shares[e.id] = Math.max(0.004, (shares[e.id]||0) * (1 + rnd(-_nz, _nz))); });
   }
   if(mode==="result") entries.forEach(e=>{ if(!e.extra) shares[e.id] = Math.max(shares[e.id], 0.004); });
   return { shares, diag, pull, attractorId };
@@ -8844,7 +9331,7 @@ function emergeNewPartyNow(tpl){
   S.newPartyDefs[tpl.id] = def;
   S.emergedParties.push(tpl.id);
   ensureDynamicParties();
-  S.partySupport[tpl.id] = tpl.baseSupport + rnd(0, 0.7);
+  S.partySupport[tpl.id] = clamp(tpl.baseSupport + rnd(0, 0.7), 0.2, SUPPORT_CAP);
   S.hrSeats[tpl.id] = 0; S.hcSeats[tpl.id] = 0;
   seedNewPartyMinisters(tpl.id);
   const msg = `${tpl.name}（${tpl.kindLabel}／党首・${def.leader}${def.leaderTitle?`＝${def.leaderTitle}`:""}）が結党後初めて国政選挙に挑み、議席獲得を目指す動きが報じられた。`;
@@ -9501,9 +9988,9 @@ function afterElection(){
         `);
         return;
       }
-      gameOver("衆院選で過半数を割り込み、連立の組み替えも成立しなかった。首相は退陣を表明した。", true);
+      electionDefeatEnd("衆院選で過半数を割り込み、連立の組み替えも成立しなかった。首相は退陣を表明した。");
     } else {
-      gameOver("衆院選で大敗し、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。", true);
+      electionDefeatEnd("衆院選で大敗し、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。");
     }
   } else {
     S.hcTermLeft = 36;
@@ -9539,6 +10026,142 @@ function regroupCoalition(partyId){
   showPaper({kicker:"速報", title:"連立政権が再スタート", sub:`${esc(partyById(partyId).name)}が政権に参画`,
     body:`新しい連立の枠組みで政権は存続することになった。${esc(cabinetName())}の発足となる。パートナーの意向への配慮が、これまで以上に政権運営の鍵になる。${esc(partyById(partyId).name)}の議員は、これからの組閣・内閣改造で閣僚候補に加わる。`,
     btn:"政権運営に戻る", fn:"renderMain()"});
+}
+
+/* ---------------- 少数与党スタートの立て直し（1回目の衆院選敗北時） ----------------
+   少数与党で発足した政権は、序盤の立て直しが間に合わず最初の衆院選の敗北で即終了に
+   なりやすかった。そこで、少数与党スタートの場合に限り、1回目の衆院選で敗北しても
+   即終了にはせず、既存の連立・協力の仕組みに乗せた立て直しの局面を1回だけ提示する。
+   無条件の延命にはしない：内閣支持率が難易度ごとの下限（recoveryApprovalLine）を
+   割っている政権は協議に応じてもらえず従来どおり終了し、立て直しの各手段にも
+   相手の条件（協力条件・閣僚ポストの約束）と支持率・党内支持のコストが付く。
+   2回目以降の衆院選の敗北、過半数スタートの敗北は従来どおり即終了する */
+function ensureRecoveryFields(){
+  if(!S) return;
+  if(typeof S.startedMinority!=="boolean") S.startedMinority = false;
+  if(typeof S.minorityRecoveryUsed!=="boolean") S.minorityRecoveryUsed = false;
+  if(S.pendingMinorityRecovery===undefined) S.pendingMinorityRecovery = null;
+}
+/* 立て直しの対象かどうか。参院選の敗北では政権は終わらないため「1回目」は衆院選で数える */
+function minorityRecoveryEligible(){
+  ensureRecoveryFields();
+  if(!S.startedMinority || S.minorityRecoveryUsed) return false;
+  if(S.elections.filter(e=>e.kind==="hr").length !== 1) return false;
+  if(S.approval < diffCfg().recoveryApprovalLine) return false;
+  return true;
+}
+/* 連立拡大の候補（既存の勧誘と同じ適格ルール。議席の大きい順に最大4党まで提示） */
+function recoveryCoalitionCandidates(){
+  if(coalitionPartnerIds().length >= COALITION_MAX_PARTNERS) return [];
+  return PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && !coalitionPartnerIds().includes(p.id) && coalitionInvitable(p))
+    .sort((a,b)=>((S.hrSeats[b.id]||0)+(S.hcSeats[b.id]||0))-((S.hrSeats[a.id]||0)+(S.hcSeats[a.id]||0))).slice(0,4);
+}
+/* 閣外協力（政策協定）の相手：連立外で最も衆院議席の多い野党 */
+function recoveryAccordCandidate(){
+  const partners = coalitionPartnerIds();
+  const opps = PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && !partners.includes(p.id) && (S.hrSeats[p.id]||0)>0)
+    .sort((a,b)=>(S.hrSeats[b.id]||0)-(S.hrSeats[a.id]||0));
+  return opps[0] || null;
+}
+/* 衆院選敗北の終了分岐。立て直しの条件を満たし、協議先も存在する場合だけ立て直し局面へ進む */
+function electionDefeatEnd(reason){
+  if(minorityRecoveryEligible() && (recoveryCoalitionCandidates().length || recoveryAccordCandidate())){
+    S.pendingMinorityRecovery = { afterGov: totalGovHR(), majority: Math.floor(HR_TOTAL/2)+1, reason: reason };
+    renderMinorityRecovery();
+    return;
+  }
+  gameOver(reason, true);
+}
+function renderMinorityRecovery(){
+  ensureRecoveryFields();
+  const pr = S.pendingMinorityRecovery;
+  if(!pr){ renderMain(); return; }
+  const dc = diffCfg();
+  const cm = dc.recoveryCostMul;
+  const coalCost = Math.round(2*cm*10)/10, coalPartyCost = Math.round(4*cm);
+  const accCost = Math.round(3*cm*10)/10, accPartyCost = Math.round(3*cm);
+  const need = pr.majority;
+  const cands = recoveryCoalitionCandidates();
+  const accord = recoveryAccordCandidate();
+  show(`
+    <div class="newsflash mb"><div class="nf-k">政権の岐路</div><div class="nf-t">敗北からの立て直し ― 政権継続の協議へ</div></div>
+    <div class="card">
+      <p style="font-size:14.5px">与党は衆院選で過半数を割り込んだ（${pr.afterGov}議席／過半数ライン${need}）。ただ、この政権は<b>少数与党で発足</b>し、今回が<b>初めての衆院選</b>だった。野党側も単独で政権を担うまとまりを欠いており、直ちに政権交代とはならない情勢だ。与党内からは「ここで投げ出さず、枠組みを組み替えて立て直すべきだ」との声が上がっている。</p>
+      <div class="kv"><span>内閣支持率</span><b>${S.approval}%（立て直しの協議に応じてもらえる下限：${dc.recoveryApprovalLine}%）</b></div>
+      <p class="mini">立て直しの機会は<b>この政権で一度きり</b>。どの道も相手の要求と痛みを伴う。次（2回目以降）の衆院選で敗北すれば、そのときは従来どおり政権は終わる。</p>
+      ${cands.length?`<h3 style="font-size:15.5px" class="mt">連立拡大の協議</h3>
+      <p class="mini">新たなパートナーを連立に迎え、政権の枠組みを組み替える。相手の協力条件と閣僚ポストの要求は「約束」として記録され、通常の連立と同じ仕組みで関係が動く。敗北直後の政権に加わる決断を引き出す代償として、支持率 −${coalCost}／党内支持 −${coalPartyCost}。</p>
+      ${cands.map(p=>{ const t = coalitionOfferTerms(p.id); const after = totalGovHR() + (S.hrSeats[p.id]||0); return `<button class="opt" onclick="recoveryExpandCoalition('${p.id}')"><div class="olab">${esc(p.name)}を連立に迎える</div><div class="odet">衆院${S.hrSeats[p.id]}議席・参院${S.hcSeats[p.id]||0}議席。与党は${after}議席に（${after>=need?"過半数を確保":"過半数には届かず少数連立として継続"}）。条件：${esc(t.cond.label)}${t.postDemand?`／閣僚ポスト${t.postDemand}つ以上（2か月以内に内閣改造で調整）`:""}</div></button>`; }).join("")}`:""}
+      ${accord?`<h3 style="font-size:15.5px" class="mt">閣外協力の取り付け</h3>
+      <p class="mini">連立には入らない野党と政策協定を結び、当面の国会運営（予算・重要法案）への協力を取り付ける。政権の枠組みは変わらないが、相手の看板政策への配慮が求められる。代償として、支持率 −${accCost}／党内支持 −${accPartyCost}。</p>
+      <button class="opt" onclick="recoveryOutsideCoop('${accord.id}')"><div class="olab">${esc(accord.name)}と政策協定を結ぶ（閣外協力）</div><div class="odet">衆院${S.hrSeats[accord.id]}議席の最大野党。協定の柱：${esc(coalitionCondition(accord.id).label)}。${esc(accord.name)}との関係は深まり、今後の協力や連立協議の土台になる</div></button>`:""}
+      <h3 style="font-size:15.5px" class="mt">退陣</h3>
+      <button class="opt" onclick="recoveryResign()"><div class="olab">退陣する</div><div class="odet">選挙結果の責任を取り、政権を明け渡す</div></button>
+    </div>
+  `);
+  setResume("recovery", {});
+}
+/* 立て直し共通の締め処理：選挙を経ての政権継続として、連立組み替え時と同じ後処理を行う */
+function finishMinorityRecovery(title, body){
+  S.minorityRecoveryUsed = true;
+  S.pendingMinorityRecovery = null;
+  S.twisted = totalGovHC() < Math.floor(HC_TOTAL/2)+1;
+  ensureCabinetFields();
+  S.cabinetGen = (S.cabinetGen||1) + 1;
+  S.reshuffleCount = 0;
+  electionCtx = null;
+  setResume("main", {});
+  showPaper({kicker:"速報", title:title, sub:`内閣支持率は${S.approval}%`,
+    body:body, btn:"政権運営に戻る", fn:"renderMain()"});
+}
+function recoveryExpandCoalition(pid){
+  ensureRecoveryFields();
+  const p = partyById(pid);
+  if(!p || !S.pendingMinorityRecovery){ renderMain(); return; }
+  const cm = diffCfg().recoveryCostMul;
+  const t = coalitionOfferTerms(pid);
+  let rel = coalitionStability(pid);
+  coalitionPartnerIds().forEach(other=>{ rel -= Math.round(ideoDist(partyIdeo(other), partyIdeo(pid))*2); });
+  rel = clamp(rel - t.postDemand*2, 24, 92);
+  const slot = addCoalitionPartner(pid, rel, S.turn);
+  if(!slot){ renderMinorityRecovery(); return; }
+  S.coalitionTerms[pid] = {postDemand:t.postDemand, field:t.cond.field, label:t.cond.label, dueTurn:S.turn+2, promiseLabel:t.cond.label, promiseTurn:S.turn};
+  S.coalitionHist.push(`${S.year}年${S.month}月、選挙敗北を受けて${p.name}を連立に迎え立て直し`);
+  const coalCost = Math.round(2*cm*10)/10, coalPartyCost = Math.round(4*cm);
+  applySegAll(-coalCost);
+  recalcApproval();
+  recordApproval(-coalCost, `敗北後の立て直しで${p.name}の要求を受け入れたことへの世論の冷ややかな反応`);
+  S.partyRel = clamp(S.partyRel - coalPartyCost, 0, 100);
+  S.policyLog.push({title:`${p.name}を連立に迎えて立て直し`, text:`1回目の衆院選敗北を受け、条件（${t.cond.label}${t.postDemand?`／閣僚ポスト${t.postDemand}つ`:""}）を受け入れて${p.name}が連立に参加。与党の衆院議席は${totalGovHR()}議席になった。`});
+  const need = Math.floor(HR_TOTAL/2)+1;
+  finishMinorityRecovery("連立拡大で政権は立て直しへ",
+    `選挙敗北を受け、${esc(S.pmName)}首相は${esc(p.name)}を連立に迎える決断をした。${esc(p.name)}は協力の条件として「${esc(t.cond.label)}」${t.postDemand?`と閣僚ポスト${t.postDemand}つの配分`:''}を要求し、政府側が受け入れた。与党の衆院議席は${totalGovHR()}議席となり、${totalGovHR()>=need?"過半数を回復した":"過半数には届かない少数連立として再出発する"}。${esc(cabinetName())}の発足となる。敗北直後の延命に世論の視線は厳しく、自党内にも不満がくすぶる。立て直しの成否は、次の一手にかかっている。`);
+}
+function recoveryOutsideCoop(pid){
+  ensureRecoveryFields();
+  const p = partyById(pid);
+  if(!p || !S.pendingMinorityRecovery){ renderMain(); return; }
+  const cm = diffCfg().recoveryCostMul;
+  const cond = coalitionCondition(pid);
+  const accCost = Math.round(3*cm*10)/10, accPartyCost = Math.round(3*cm);
+  applySegAll(-accCost);
+  recalcApproval();
+  recordApproval(-accCost, `${p.name}との政策協定で看板政策に譲歩したことへの世論の反応`);
+  S.partyRel = clamp(S.partyRel - accPartyCost, 0, 100);
+  addOppRel(pid, 18);
+  if(S.coopHist) S.coopHist[pid] = S.turn;
+  S.lastCoopTurn = S.turn;
+  addPartySupport(pid, 0.6);
+  S.coalitionHist.push(`${S.year}年${S.month}月、選挙敗北を受けて${p.name}と政策協定（閣外協力）`);
+  S.policyLog.push({title:`${p.name}と政策協定を結び閣外協力を取り付け`, text:`1回目の衆院選敗北を受け、${p.name}の看板政策「${cond.label}」への配慮を柱とする政策協定を締結。当面の国会運営への協力を取り付け、政権は少数与党のまま継続することになった。`});
+  finishMinorityRecovery("政策協定で政権は継続へ",
+    `選挙敗北を受け、${esc(S.pmName)}首相は最大野党・${esc(p.name)}との政策協定に踏み切った。${esc(p.name)}の看板政策「${esc(cond.label)}」への配慮を柱に、当面の予算・重要法案への協力を取り付けた形だ。連立には入らない閣外協力のため政権の枠組みは変わらず、与党は少数与党のまま。${esc(cabinetName())}として再出発するが、法案のたびに野党の顔色をうかがう運営が続く。野党に譲った印象への世論の反応と、自党内の不満が重しになる。`);
+}
+function recoveryResign(){
+  ensureRecoveryFields();
+  const reason = (S.pendingMinorityRecovery && S.pendingMinorityRecovery.reason) || "衆院選で敗北し、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。";
+  S.pendingMinorityRecovery = null;
+  gameOver(reason, true);
 }
 
 /* ---------------- 終了と評価 ---------------- */
@@ -9700,6 +10323,7 @@ function gameOver(reason, electionDefeat){
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">記録サマリー</h3>
+      <div class="kv"><span>難易度</span><b>${esc(diffCfg().label)}</b></div>
       <div class="kv"><span>在任期間</span><b>${S.turn}か月（約${days.toLocaleString()}日）</b></div>
       ${pmLineageList().length>1?`<div class="kv"><span>首相の代数</span><b>${pmLineageList().length}代（首相交代で政権を引き継いだ）</b></div>`:""}
       <div class="kv"><span>最終の内閣</span><b>${esc(cabinetName())}</b></div>
@@ -9855,6 +10479,8 @@ function resumeGame(){
   undoSeq = typeof d.uidSeq === "number" ? d.uidSeq : undoStack.reduce((m,e)=>Math.max(m, (e && e.uid) || 0), 0);
   currentUndoUid = null;
   /* 旧バージョンのセーブにも不足フィールドを補い、そのまま続けられるようにする */
+  /* 難易度機能より前のセーブには難易度が無いので「ふつう」（従来バランス）として読み込む */
+  if(!DIFFS[S.difficulty]) S.difficulty = "normal";
   S.fieldUsed = S.fieldUsed || {};
   S.policyVariant = S.policyVariant || {};
   /* 政策拡充より前のセーブ：実施済み政策の状態を policiesDone から復元する（実施済みが初回判断として再出題されなくなる） */
@@ -9873,6 +10499,8 @@ function resumeGame(){
   ensureRosterFields();
   /* 首相交代（後継指名）より前のセーブには、歴代首相の記録などをデフォルトで補ってそのまま続けられるようにする */
   if(typeof ensureSuccessionFields==="function") ensureSuccessionFields();
+  /* 少数与党スタートの立て直しより前のセーブには、新フィールドをデフォルト（立て直し対象外）で補ってそのまま続けられるようにする */
+  if(typeof ensureRecoveryFields==="function") ensureRecoveryFields();
   /* 16ポスト化・内閣の代数より前のセーブには、新ポストを空席として補い、代数まわりもデフォルトで補う */
   if(typeof ensureCabinetFields==="function") ensureCabinetFields();
   /* 不祥事クールダウンより前のセーブには、発生月の記録をデフォルトで補う */
@@ -9934,6 +10562,7 @@ function resumeGame(){
         electionCtx = ctx.ctx || null;
         if(electionCtx && electionCtx.result) renderElectionResult(); else renderMain();
         break;
+      case "recovery": if(S.pendingMinorityRecovery) renderMinorityRecovery(); else renderMain(); break;
       default: renderMain();
     }
   }catch(e){ renderMain(); }
