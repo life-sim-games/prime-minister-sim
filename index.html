@@ -10040,8 +10040,9 @@ function postCrisisCheck(){
    首相が退任する局面（任意退任／支持率低迷・党内基盤崩壊による退陣／90歳到達による勇退）では、
    ゲーム終了のほかに「後継首相を指名して続ける」を選べる。選挙敗北など政権そのものが
    終わる終了（gameOver に electionDefeat=true で来るもの）は対象外で、従来どおり即終了する。
-   後継は与党（自党＋現在の連立パートナー）の実在議員からのみ選べる（架空議員・民間人・
-   野党議員・引退済みの議員・現首相本人は候補に入らない）。
+   後継は与党（自党＋現在の連立パートナー）に所属する議員から選べる（実在議員に加え、
+   カスタム政党の結党メンバーなど与党の架空議員も含む。民間人・野党議員・引退済みの
+   議員・現首相本人は候補に入らない）。
    引き継ぐもの：支持率の流れ、実施済み・育成中の政策、連立の枠組み、経過月数、選挙の記録など政権側の状態。
    切り替えるもの：首相個人のパラメータ（能力・人気・答弁・リスク・専門・年齢・当選回数）と党内基盤。
    就任時には後継の人気に応じた小幅の「ご祝儀相場」（−2〜+5pt）が支持率に付く。
@@ -10080,10 +10081,13 @@ function lineageHtml(){
     ${list.map((e,i)=>`<div class="kv"><span>第${i+1}代 ${esc(e.name)} 首相（${esc(e.partyName)}）</span><b>在任${e.months}か月 ／ ${esc(lineageEndText(e))}</b></div>`).join("")}
   </div>`;
 }
-/* 後継候補：与党（自党＋現在の連立パートナー）の実在議員のみ。
-   母集団は PM_PICK_LIST（実在の首相候補＋大臣候補プールの実在議員）で、所属は
-   現在のロスター（ministerPoolAll）の所属を優先して判定する（ゲーム内移籍に追従するため）。
-   架空議員は PM_PICK_LIST に含まれない。引退済み（rosterRetired）と現首相本人は除外する */
+/* 後継候補：与党（自党＋現在の連立パートナー）に所属する議員全般。
+   実在議員は PM_PICK_LIST（実在の首相候補＋大臣候補プールの実在議員）を母集団にし、
+   架空議員は現在のロスター（ministerPoolAll：カスタム政党の結党メンバー・新党の
+   初期メンバー・途中で加入した新人・選挙で当選した擁立候補など）から与党所属の者を
+   補って加える。これにより、架空政党・架空モードでも自党から後継首相を出せる。
+   所属は現在のロスターの所属を優先して判定する（ゲーム内移籍に追従するため）。
+   民間人・野党議員・引退済み（rosterRetired）・現首相本人は候補に入らない */
 function successorCandidates(){
   ensureSuccessionFields();
   const retired = new Set(S.rosterRetired||[]);
@@ -10091,12 +10095,14 @@ function successorCandidates(){
   const liveByName = {};
   ministerPoolAll().forEach(m=>{ liveByName[m.name] = m; });
   const out = [];
+  const seen = new Set();
   PM_PICK_LIST.forEach(c=>{
     if(!c || !c.name || c.name===S.pmName || retired.has(c.name)) return;
     const live = liveByName[c.name];
     const party = live ? live.party : c.party;
     if(!gov.includes(party)) return;
     const bio = BIO_DATA[c.name] || null;
+    seen.add(c.name);
     out.push({
       name:c.name, party:party, career:c.career||"",
       skill:c.skill, pop:c.pop, debate:c.debate, risk:c.risk, base:c.base,
@@ -10104,6 +10110,23 @@ function successorCandidates(){
       terms: (live && live.terms!=null) ? live.terms : (c.terms!=null ? c.terms : (bio ? (bio.terms||0) : 0)),
       spec: (live && live.spec) || c.spec || "",
       specs: live ? specsOf(live) : ([c.spec].concat(c.specs||[]).filter(Boolean))
+    });
+  });
+  /* 架空議員の補完：PM_PICK_LIST には実在議員しか入っていないため、現在のロスターから
+     与党所属の架空議員（fic）を加える。カスタム政党の結党メンバーも S.rosterNew 経由で
+     ここに入るので、架空政党で首相を務めても自党から後継を指名できる。
+     パラメータは本人のプールデータをそのまま使い、就任時の処理（個人パラメータの適用・
+     ご祝儀相場・歴代記録・ポストの空席化）は実在議員と共通の applySuccession で行う */
+  ministerPoolAll().forEach(m=>{
+    if(!m || !m.fic || m.civilian || !m.name || m.name===S.pmName || retired.has(m.name) || seen.has(m.name)) return;
+    if(!gov.includes(m.party)) return;
+    seen.add(m.name);
+    out.push({
+      name:m.name, party:m.party,
+      career: m.note || `${partyById(m.party)?partyById(m.party).name:""}の議員。得意分野は${m.spec||""}。`,
+      skill:m.skill, pop:m.pop, debate:m.debate, risk:m.risk, base:44,
+      age: (m.age!=null ? m.age : null), terms: m.terms||0,
+      spec: m.spec || "", specs: specsOf(m), fic:true
     });
   });
   return out;
@@ -10143,9 +10166,9 @@ function renderSuccessionChoice(){
       <p style="font-size:14.5px">${leads[pe.kind]||""}</p>
       <div class="kv"><span>引き継がれるもの</span><b>支持率の流れ／実施した政策と育成中の政策／連立の枠組み／経過月数と選挙の記録</b></div>
       <div class="kv"><span>切り替わるもの</span><b>首相個人の能力・人気・答弁力・失言リスク・専門分野・年齢（後継本人のデータ）</b></div>
-      <p class="mini mt">後継は与党（自党と現在の連立パートナー）の実在議員からのみ選べます。野党議員や架空議員は選べません。就任時には、新首相への期待から支持率に小さな「ご祝儀相場」の変動があります。交代は何度でも繰り返せます。</p>
+      <p class="mini mt">後継は与党（自党と現在の連立パートナー）に所属する議員から選べます（実在議員・架空議員のどちらも可）。野党議員や引退した議員は選べません。就任時には、新首相への期待から支持率に小さな「ご祝儀相場」の変動があります。交代は何度でも繰り返せます。</p>
     </div>
-    ${cands.length?`<button class="btn big" onclick="renderSuccessorPick()">後継首相を指名して政権を引き継ぐ（第${pmGeneration()+1}代へ）</button>`:`<p class="mini mb">後継に選べる与党の実在議員がいないため、政権を引き継ぐことはできません。</p>`}
+    ${cands.length?`<button class="btn big" onclick="renderSuccessorPick()">後継首相を指名して政権を引き継ぐ（第${pmGeneration()+1}代へ）</button>`:`<p class="mini mb">後継に選べる与党の議員がいないため、政権を引き継ぐことはできません。</p>`}
     <button class="btn ghost big mt" onclick="finishPendingEnd()">ここで政権を終える（記録サマリーへ）</button>
   `);
   setResume("succession", {});
@@ -10196,7 +10219,7 @@ function succSetTab(pid){
   else renderSuccessorPick();
 }
 function succSearchNoteText(){
-  if(!nameQueryNorm(succNameQuery)) return `名前の一部を入力すると、与党の実在議員 全${succListCache.length}人から絞り込めます（下に表示しているのは有力な顔ぶれです）。`;
+  if(!nameQueryNorm(succNameQuery)) return `名前の一部を入力すると、与党の議員 全${succListCache.length}人から絞り込めます（下に表示しているのは有力な顔ぶれです）。`;
   const n = succListCache.filter(c=>nameMatchesQuery(c.name, succNameQuery)).length;
   return `「${esc(succNameQuery)}」に一致する後継候補は ${n}人です。`;
 }
@@ -10222,7 +10245,7 @@ function succResultsHtml(){
   disp.forEach(x=>{ (membersOf[x.c.party] = membersOf[x.c.party]||[]).push(x); });
   const groups = PARTIES.filter(p=>membersOf[p.id] && membersOf[p.id].length);
   return (searching ? "" : (succTabParty==="all"
-    ? `<p class="mini mb">与党の実在議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。政党タブで党ごとに絞り込めます。名前検索で全員から探せます。</p>`
+    ? `<p class="mini mb">与党の議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。政党タブで党ごとに絞り込めます。名前検索で全員から探せます。</p>`
     : `<p class="mini mb">${esc(partyById(succTabParty)?partyById(succTabParty).name:"")}の後継候補を表示しています。名前検索で全員から探せます。</p>`))
     + groups.map(p=>`<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${membersOf[p.id].length}人</small></h3>
     <div class="pick-list">${membersOf[p.id].map(x=>succCardHtml(x.c, x.i)).join("")}</div>`).join("");
@@ -10242,8 +10265,8 @@ function renderSuccessorPick(){
   succListCache = successorCandidates();
   succTabParty = "all"; /* 画面に入り直したらタブは初期位置に戻す */
   show(`
-    <h2 class="section-title">後継首相の指名 <small>与党の実在議員 全${succListCache.length}人から選べます</small></h2>
-    <p class="mini mb">${esc(S.pmName)}首相の後継を選んでください。選べるのは与党（${govPartyIds().map(id=>esc(partyById(id).name)).join("・")}）の実在議員だけです。野党議員・架空議員・引退した議員は候補に含まれません。指名すると、その議員本人の能力・人気・答弁力・専門分野で政権運営が続行されます。</p>
+    <h2 class="section-title">後継首相の指名 <small>与党の議員 全${succListCache.length}人から選べます</small></h2>
+    <p class="mini mb">${esc(S.pmName)}首相の後継を選んでください。選べるのは与党（${govPartyIds().map(id=>esc(partyById(id).name)).join("・")}）に所属する議員です（実在議員・架空議員のどちらも可）。野党議員・引退した議員は候補に含まれません。指名すると、その議員本人の能力・人気・答弁力・専門分野で政権運営が続行されます。</p>
     ${nameSearchBoxHtml("succNameSearch", succNameQuery, "succSearchInput", succSearchNoteText(), "succSearchNote")}
     <div id="succTabs">${succTabsHtml()}</div>
     <div id="succResults">${succResultsHtml()}</div>
@@ -10255,7 +10278,7 @@ function renderSuccessorPick(){
 function chooseSuccessor(i){
   const c = succListCache[i];
   if(!c) return;
-  /* 画面表示後に状態が変わっていても、与党の実在議員でなければ指名できないよう確定時に再検証する */
+  /* 画面表示後に状態が変わっていても、与党の議員でなければ指名できないよう確定時に再検証する */
   if(!successorCandidates().some(x=>x.name===c.name)){ renderSuccessorPick(); return; }
   applySuccession(c);
 }
@@ -10303,7 +10326,7 @@ function applySuccession(c){
      （支持率・政策・連立・経過月数・選挙記録）はそのまま引き継ぐ */
   S.pmName = c.name; S.pmParty = c.party;
   S.pmSkill = c.skill; S.pmPop = c.pop; S.pmDebate = c.debate; S.pmRisk = c.risk;
-  S.fictional = false; S.pmCareer = null;
+  S.fictional = !!c.fic; S.pmCareer = null;
   S.pmAge = (c.age!=null ? c.age : 0); S.pmTerms = c.terms||0;
   S.pmSpecFields = specFieldsOfSuccessor(c);
   S.pmStartTurn = S.turn;
@@ -10643,7 +10666,7 @@ function startElection(kind, dissolved){
     <div class="newsflash mb"><div class="nf-k">選挙戦</div><div class="nf-t">${isHR?"衆議院選挙":"参議院選挙"}が始まる</div></div>
     <div class="card mb">
       <h3 style="font-size:17px">${isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。"}</h3>
-      <p class="mini">選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
+      <p class="mini">${S.electionChief?`選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。`:`選対委員長が不在で、選挙戦の司令塔を欠く。選挙戦は委員長なしで進めることになる。`}${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
       現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。</p>
     </div>
     <div class="card mb">
