@@ -334,6 +334,16 @@ label.fl{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin
 .ideo-legend{font-size:11px;color:var(--ink3);line-height:1.6}
 .ideo-chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:4px;background:var(--bg2);border:1px solid var(--line);color:var(--ink2)}
 .ideo-chip b{color:var(--ink)}
+/* ---------- 政党作成（架空モード） ---------- */
+.cp-slider-row{margin:10px 0}
+.cp-slider-row .ia-top{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2)}
+.cp-slider-row .ia-top b{color:var(--ink);font-size:11.5px}
+.cp-slider-row input[type=range]{width:100%;margin:4px 0 0;accent-color:var(--navy)}
+.cp-colors{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.cp-color{width:34px;height:34px;border-radius:8px;border:2px solid var(--line);cursor:pointer;padding:0}
+.cp-color.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
+.cp-mode-row{display:flex;gap:8px;flex-wrap:wrap}
+.cp-mode-row .btn{flex:1 1 150px}
 /* ---------- 勢力チャート（半円）・候補者プロフィール・新党 ---------- */
 .hemi-wrap{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:10px 8px 6px;margin-top:8px}
 .hemi-wrap svg{display:block;width:100%;height:auto}
@@ -405,6 +415,8 @@ label.fl{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin
 .tv-quote b{color:#ffd76a}
 .cand-voices{font-size:12px;color:var(--ink2);background:var(--card2,#f7f4ec);border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin-top:6px;line-height:1.65;text-align:left}
 .cand-voices .cv{padding:2px 0}
+.dz-card h4{margin:0 0 2px;font-size:16px}
+.dz-card .desc{font-size:12.5px;color:var(--ink2);line-height:1.65;margin-top:3px}
 .cand-voices b{color:var(--ink)}
 .tv-actions .btn{flex:1 1 210px}
 </style>
@@ -423,31 +435,31 @@ label.fl{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin
 /* ---------------- 政党データ ---------------- */
 /* seats: 衆院465 / 参院248。2026年11月現在の国会（衆参両院の公式会派名簿など）をもとに、政党単位へ整理したゲーム開始時点の勢力図。支持率はNHK 2026年10月調査が目安 */
 const PARTIES = [
-  {id:"ldp",  name:"自由民主党", short:"自民", color:"#c0392b", hr:315, hc:101, support:35.3, ideo:{cons:1.3,hawk:1.1,gov:0.4},
+  {id:"ldp",  name:"自由民主党", short:"自民", color:"#c0392b", hr:315, hc:101, support:35.3, ideo:{cons:1.3,hawk:1.1,gov:0.4,fisc:0.5},
    stance:{econ:"市場重視", welfare:"中庸", defense:"増強", energy:"原発活用", child:"中庸", local:"地方重視"}},
-  {id:"gomei",name:"公明党", short:"公明", color:"#e67e22", hr:28, hc:21, support:2.3, ideo:{cons:-0.2,hawk:-1.0,gov:1.0},
+  {id:"gomei",name:"公明党", short:"公明", color:"#e67e22", hr:28, hc:21, support:2.3, ideo:{cons:-0.2,hawk:-1.0,gov:1.0,fisc:0.8},
    stance:{econ:"中庸", welfare:"拡充", defense:"抑制", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"cdp",  name:"立憲民主党", short:"立憲", color:"#2471a3", hr:0, hc:39, support:3.0, ideo:{cons:-1.3,hawk:-0.7,gov:0.9},
+  {id:"cdp",  name:"立憲民主党", short:"立憲", color:"#2471a3", hr:0, hc:39, support:3.0, ideo:{cons:-1.3,hawk:-0.7,gov:0.9,fisc:-0.5},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"minshu",name:"民主改革の会", short:"民主", color:"#4a7fb5", hr:18, hc:0, support:0.5, ideo:{cons:-0.7,hawk:-0.2,gov:0.6},
+  {id:"minshu",name:"民主改革の会", short:"民主", color:"#4a7fb5", hr:18, hc:0, support:0.5, ideo:{cons:-0.7,hawk:-0.2,gov:0.6,fisc:0.3},
    stance:{econ:"中庸", welfare:"拡充", defense:"中庸", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"ishin",name:"日本維新の会", short:"維新", color:"#27ae60", hr:36, hc:19, support:2.7, ideo:{cons:0.6,hawk:1.0,gov:-1.6},
+  {id:"ishin",name:"日本維新の会", short:"維新", color:"#27ae60", hr:36, hc:19, support:2.7, ideo:{cons:0.6,hawk:1.0,gov:-1.6,fisc:-0.9},
    stance:{econ:"規制改革", welfare:"効率化", defense:"増強", energy:"原発活用", child:"中庸", local:"地方分権"}},
-  {id:"dpfp", name:"国民民主党", short:"国民", color:"#f1c40f", hr:28, hc:25, support:2.7, ideo:{cons:0.2,hawk:0.5,gov:-0.3},
+  {id:"dpfp", name:"国民民主党", short:"国民", color:"#f1c40f", hr:28, hc:25, support:2.7, ideo:{cons:0.2,hawk:0.5,gov:-0.3,fisc:1.1},
    stance:{econ:"減税", welfare:"中庸", defense:"中庸", energy:"原発活用", child:"拡充", local:"中庸"}},
-  {id:"inochi",name:"いのちの党", short:"いのち", color:"#d6336c", hr:1, hc:5, support:0.3, ideo:{cons:-1.2,hawk:-1.4,gov:1.9},
+  {id:"inochi",name:"いのちの党", short:"いのち", color:"#d6336c", hr:1, hc:5, support:0.3, ideo:{cons:-1.2,hawk:-1.4,gov:1.9,fisc:1.5},
    stance:{econ:"積極財政", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"jcp",  name:"日本共産党", short:"共産", color:"#922b21", hr:4, hc:7, support:2.6, ideo:{cons:-1.7,hawk:-1.9,gov:1.7},
+  {id:"jcp",  name:"日本共産党", short:"共産", color:"#922b21", hr:4, hc:7, support:2.6, ideo:{cons:-1.7,hawk:-1.9,gov:1.7,fisc:1.2},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"sansei",name:"参政党", short:"参政", color:"#e67e22", hr:15, hc:15, support:2.6, ideo:{cons:1.8,hawk:0.9,gov:0.3},
+  {id:"sansei",name:"参政党", short:"参政", color:"#e67e22", hr:15, hc:15, support:2.6, ideo:{cons:1.8,hawk:0.9,gov:0.3,fisc:1.0},
    stance:{econ:"中庸", welfare:"中庸", defense:"増強", energy:"慎重", child:"拡充", local:"地方重視"}},
-  {id:"mirai",name:"チームみらい", short:"みらい", color:"#0f9b8e", hr:11, hc:2, support:1.2, ideo:{cons:-0.2,hawk:0.0,gov:-0.2},
+  {id:"mirai",name:"チームみらい", short:"みらい", color:"#0f9b8e", hr:11, hc:2, support:1.2, ideo:{cons:-0.2,hawk:0.0,gov:-0.2,fisc:-0.3},
    stance:{econ:"規制改革", welfare:"効率化", defense:"中庸", energy:"慎重", child:"拡充", local:"中庸"}},
-  {id:"hoshu",name:"日本保守党", short:"保守", color:"#1a5276", hr:0, hc:2, support:0.7, ideo:{cons:1.9,hawk:1.2,gov:-0.4},
+  {id:"hoshu",name:"日本保守党", short:"保守", color:"#1a5276", hr:0, hc:2, support:0.7, ideo:{cons:1.9,hawk:1.2,gov:-0.4,fisc:-0.5},
    stance:{econ:"減税", welfare:"中庸", defense:"増強", energy:"原発活用", child:"中庸", local:"中庸"}},
-  {id:"sdp",  name:"社会民主党", short:"社民", color:"#e74c3c", hr:0, hc:2, support:0.3, ideo:{cons:-1.6,hawk:-1.8,gov:1.5},
+  {id:"sdp",  name:"社会民主党", short:"社民", color:"#e74c3c", hr:0, hc:2, support:0.3, ideo:{cons:-1.6,hawk:-1.8,gov:1.5,fisc:1.0},
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"}},
-  {id:"other",name:"その他・無所属", short:"他", color:"#888888", hr:9, hc:10, support:5, ideo:{cons:0,hawk:0,gov:0},
+  {id:"other",name:"その他・無所属", short:"他", color:"#888888", hr:9, hc:10, support:5, ideo:{cons:0,hawk:0,gov:0,fisc:0},
    stance:{econ:"中庸", welfare:"中庸", defense:"中庸", energy:"中庸", child:"中庸", local:"中庸"}},
 ];
 const HR_TOTAL = 465, HC_TOTAL = 248;
@@ -671,6 +683,60 @@ const MINISTER_POOL = [
   /* 社会民主党（実在・国会議員は2人のみ） */
   {name:"福島 瑞穂", party:"sdp", spec:"厚生労働", specs:["法務"], skill:68, pop:54, debate:76, risk:20, ped:2},
   {name:"ラサール 石井", party:"sdp", spec:"総務", skill:56, pop:62, debate:58, risk:26, ped:0},
+  /* 実在議員の追加分：現職国会議員のうち、著名でプールに欠けていた議員（党幹部・元大臣・
+     メディア露出の多い議員・若手の注目議員）。大臣プールに入ることで、首相候補の
+     名前検索（PM_PICK_LIST）にも自動で加わる。年齢・当選回数は BIO_DATA 側が正 */
+  /* 自由民主党（実在・追加） */
+  {name:"小林 鷹之", party:"ldp", spec:"経済財政", specs:["経済産業"], skill:76, pop:62, debate:74, risk:22, ped:2},
+  {name:"木原 誠二", party:"ldp", spec:"官房", skill:76, pop:50, debate:66, risk:14, ped:2},
+  {name:"逢沢 一郎", party:"ldp", spec:"総務", skill:72, pop:48, debate:62, risk:12, ped:3},
+  {name:"西田 昌司", party:"ldp", spec:"財務", skill:70, pop:52, debate:76, risk:26, ped:2},
+  {name:"青山 繁晴", party:"ldp", spec:"外務", specs:["防衛"], skill:68, pop:62, debate:74, risk:24, ped:1},
+  {name:"三原 じゅん子", party:"ldp", spec:"厚生労働", skill:66, pop:64, debate:62, risk:18, ped:3},
+  {name:"橋本 聖子", party:"ldp", spec:"文部科学", skill:68, pop:66, debate:60, risk:14, ped:3},
+  {name:"生稲 晃子", party:"ldp", spec:"外務", skill:58, pop:68, debate:56, risk:16, ped:1},
+  {name:"今井 絵理子", party:"ldp", spec:"厚生労働", skill:56, pop:70, debate:54, risk:18, ped:1},
+  {name:"鈴木 馨祐", party:"ldp", spec:"法務", skill:74, pop:52, debate:66, risk:14, ped:3},
+  {name:"江藤 拓", party:"ldp", spec:"農林水産", skill:74, pop:50, debate:64, risk:22, ped:3},
+  {name:"加藤 鮎子", party:"ldp", spec:"厚生労働", skill:68, pop:56, debate:62, risk:14, ped:3},
+  {name:"英利 アルフィヤ", party:"ldp", spec:"外務", skill:66, pop:60, debate:64, risk:16, ped:1},
+  {name:"鈴木 貴子", party:"ldp", spec:"外務", skill:64, pop:58, debate:62, risk:16, ped:2},
+  {name:"鈴木 宗男", party:"ldp", spec:"外務", skill:72, pop:58, debate:72, risk:28, ped:3},
+  /* 公明党（実在・追加） */
+  {name:"浮島 智子", party:"gomei", spec:"文部科学", skill:66, pop:50, debate:60, risk:10, ped:2},
+  {name:"平木 大作", party:"gomei", spec:"復興・防災", skill:66, pop:48, debate:60, risk:10, ped:2},
+  /* 立憲民主党（実在・参議院・追加） */
+  {name:"福山 哲郎", party:"cdp", spec:"官房", specs:["外務"], skill:74, pop:52, debate:70, risk:14, ped:2},
+  {name:"長浜 博行", party:"cdp", spec:"環境", skill:70, pop:46, debate:62, risk:10, ped:3},
+  {name:"小西 洋之", party:"cdp", spec:"総務", specs:["法務"], skill:68, pop:54, debate:76, risk:20, ped:2},
+  {name:"杉尾 秀哉", party:"cdp", spec:"総務", skill:66, pop:56, debate:68, risk:16, ped:2},
+  /* 民主改革の会（実在・追加） */
+  {name:"泉 健太", party:"minshu", spec:"官房", skill:72, pop:58, debate:72, risk:16, ped:3},
+  {name:"玄葉 光一郎", party:"minshu", spec:"外務", skill:74, pop:50, debate:66, risk:12, ped:3},
+  {name:"大串 博志", party:"minshu", spec:"財務", skill:74, pop:50, debate:68, risk:12, ped:2},
+  {name:"山井 和則", party:"minshu", spec:"厚生労働", skill:70, pop:48, debate:72, risk:14, ped:2},
+  {name:"米山 隆一", party:"minshu", spec:"厚生労働", specs:["総務"], skill:70, pop:56, debate:72, risk:22, ped:1},
+  {name:"吉田 晴美", party:"minshu", spec:"総務", skill:64, pop:58, debate:62, risk:14, ped:1},
+  /* 日本維新の会（実在・追加） */
+  {name:"嘉田 由紀子", party:"ishin", spec:"地方創生", specs:["環境"], skill:68, pop:56, debate:64, risk:14, ped:2},
+  {name:"金村 龍那", party:"ishin", spec:"経済産業", skill:64, pop:52, debate:62, risk:16, ped:1},
+  /* 国民民主党（実在・追加） */
+  {name:"牛田 茉友", party:"dpfp", spec:"厚生労働", skill:60, pop:62, debate:60, risk:12, ped:0},
+  /* いのちの党（実在・追加） */
+  {name:"櫛渕 万里", party:"inochi", spec:"外務", skill:64, pop:54, debate:66, risk:16, ped:2},
+  {name:"大石 あきこ", party:"inochi", spec:"総務", skill:62, pop:56, debate:70, risk:22, ped:1},
+  {name:"やはた 愛", party:"inochi", spec:"厚生労働", skill:56, pop:62, debate:58, risk:20, ped:0},
+  /* 日本共産党（実在・追加） */
+  {name:"志位 和夫", party:"jcp", spec:"総務", skill:76, pop:56, debate:80, risk:14, ped:3},
+  {name:"本村 伸子", party:"jcp", spec:"厚生労働", skill:62, pop:50, debate:62, risk:12, ped:1},
+  {name:"赤嶺 政賢", party:"jcp", spec:"防衛", skill:66, pop:48, debate:62, risk:10, ped:3},
+  {name:"田村 貴昭", party:"jcp", spec:"農林水産", skill:64, pop:48, debate:62, risk:12, ped:1},
+  {name:"井上 哲士", party:"jcp", spec:"外務", specs:["防衛"], skill:66, pop:46, debate:72, risk:10, ped:2},
+  /* 参政党（実在・追加） */
+  {name:"鈴木 敦", party:"sansei", spec:"財務", skill:62, pop:52, debate:64, risk:18, ped:1},
+  /* 無所属（実在・追加。新垣クニオは2025年11月に社民党を離党し無所属のため、
+     ゲーム内の「その他・無所属」(other) として登録） */
+  {name:"新垣 クニオ", party:"other", spec:"防衛", skill:60, pop:48, debate:58, risk:12, ped:1},
   /* 架空の若手議員枠（各党の候補数をそろえるための補充。すべて架空の人物） */
   {name:"佐伯 涼子", party:"ldp", spec:"厚生労働", skill:80, pop:64, debate:70, risk:20, ped:1, fic:true, note:"架空の人物：元厚労官僚の若手議員"},
   {name:"堂島 健吾", party:"ldp", spec:"経済産業", skill:74, pop:60, debate:64, risk:36, fic:true, note:"架空の人物：元商社マンの当選2回"},
@@ -921,7 +987,7 @@ const CIVILIAN_POOL = [
 const BIO_DATA = {
   "高市 早苗":{age:65,terms:10}, "石破 茂":{age:69,terms:13}, "小泉 進次郎":{age:45,terms:7}, "林 芳正":{age:65,terms:7},
   "河野 太郎":{age:63,terms:10}, "野田 佳彦":{age:69,terms:11}, "玉木 雄一郎":{age:57,terms:6}, "吉村 洋文":{age:51,terms:1},
-  "小林 鷹之":{age:52,terms:5}, "枝野 幸男":{age:62,terms:11}, "泉 健太":{age:52,terms:8},
+  "小林 鷹之":{age:52,terms:5}, "枝野 幸男":{age:62,terms:11}, "泉 健太":{age:52,terms:9},
   "田村 智子":{age:61,terms:5}, "神谷 宗幣":{age:49,terms:1},
   "茂木 敏充":{age:71,terms:11}, "加藤 勝信":{age:71,terms:8}, "鈴木 俊一":{age:73,terms:11},
   "岩屋 毅":{age:69,terms:9}, "中谷 元":{age:69,terms:11}, "木原 稔":{age:57,terms:6},
@@ -978,6 +1044,17 @@ const BIO_DATA = {
   "早稲田 夕季":{age:68,terms:2}, "村岡 敏英":{age:66,terms:5}, "柴田 巧":{age:66,terms:4},
   "畑野 君枝":{age:69,terms:2}, "仁比 聡平":{age:63,terms:2}, "白川 容子":{age:60,terms:1},
   "河合 道雄":{age:36,terms:4}, "峰島 侑也":{age:36,terms:3}, "高井 崇志":{age:57,terms:1},
+  /* 実在議員の追加分（年齢は生年から 2026−生年 で算出。当選回数は衆参通算の公表値の目安） */
+  "西田 昌司":{age:68,terms:4}, "青山 繁晴":{age:74,terms:2}, "三原 じゅん子":{age:62,terms:3},
+  "橋本 聖子":{age:62,terms:6}, "生稲 晃子":{age:58,terms:1}, "今井 絵理子":{age:43,terms:2},
+  "鈴木 馨祐":{age:49,terms:6}, "江藤 拓":{age:66,terms:8}, "加藤 鮎子":{age:47,terms:4},
+  "英利 アルフィヤ":{age:38,terms:2}, "鈴木 貴子":{age:40,terms:5}, "鈴木 宗男":{age:78,terms:10},
+  "浮島 智子":{age:63,terms:6}, "平木 大作":{age:52,terms:3},
+  "小西 洋之":{age:54,terms:3}, "杉尾 秀哉":{age:69,terms:2},
+  "米山 隆一":{age:59,terms:2}, "吉田 晴美":{age:54,terms:2},
+  "嘉田 由紀子":{age:76,terms:2}, "金村 龍那":{age:47,terms:2}, "牛田 茉友":{age:41,terms:1},
+  "やはた 愛":{age:39,terms:1}, "志位 和夫":{age:72,terms:11}, "井上 哲士":{age:68,terms:5},
+  "鈴木 敦":{age:38,terms:2}, "新垣 クニオ":{age:70,terms:2},
 };
 function applyBioData(list){ list.forEach(p=>{ const b = BIO_DATA[p.name]; if(b){ if(b.age!=null) p.age=b.age; if(b.terms!=null) p.terms=b.terms; } }); }
 function hashName(s){ let h=7; for(let i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))>>>0; } return h; }
@@ -1148,6 +1225,34 @@ const REAL_BIOS = {
   "小渕 優子":{bg:"元経済産業大臣・小渕元首相の長女", trait:"知名度が高く、幅広い層への訴求力がある", group:"実務派", elec:"知名度型"},
   "木原 誠二":{bg:"元官房副長官・財務官僚出身", trait:"戦略立案に長けるとされる政策派", group:"実務派", elec:"参謀型"},
   "逢沢 一郎":{bg:"元国会対策委員長・外務副大臣", trait:"国会運営と地方組織との調整役を担ってきた", group:"実務派", elec:"組織戦に強い型"},
+  /* 閣僚候補（実在・追加分） */
+  "小林 鷹之":{bg:"元経済安全保障担当大臣・党政務調査会長・財務官僚出身", trait:"政策通の次世代リーダーとして知られる", group:"実務・政策派", elec:"着実型"},
+  "西田 昌司":{bg:"参議院議員・税理士出身", trait:"財政と税制をめぐる論戦で知られる論客", group:"積極財政派", elec:"論客型"},
+  "青山 繁晴":{bg:"参議院議員・ジャーナリスト出身", trait:"外交・安全保障の論客としてメディア露出が多い", group:"保守派", elec:"論客型"},
+  "三原 じゅん子":{bg:"元こども政策担当大臣・参議院議員", trait:"子育て支援と女性政策を掲げてきた", group:"実務派", elec:"人気者型"},
+  "橋本 聖子":{bg:"元東京五輪担当大臣・五輪組織委員会会長・参議院議員", trait:"スポーツ行政と五輪運営を担ってきた", group:"実務派", elec:"人気者型"},
+  "生稲 晃子":{bg:"参議院議員・俳優出身", trait:"知名度が高く、外交分野の政務官も務めた", group:"実務派", elec:"人気者型"},
+  "今井 絵理子":{bg:"参議院議員・歌手出身", trait:"障害のある子を持つ当事者として福祉を訴えてきた", group:"実務派", elec:"人気者型"},
+  "鈴木 馨祐":{bg:"元法務大臣・衆議院議員", trait:"法務と外交・安保を担ってきた実務派", group:"実務派", elec:"着実型"},
+  "江藤 拓":{bg:"元農林水産大臣・衆議院議員", trait:"農政の実務に通じたベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
+  "加藤 鮎子":{bg:"元こども政策担当大臣・衆議院議員", trait:"少子化対策を担ってきた若手閣僚経験者", group:"実務派", elec:"着実型"},
+  "英利 アルフィヤ":{bg:"元国連職員・衆議院議員", trait:"国際経験を生かす若手として注目される", group:"改革派", elec:"人気者型"},
+  "鈴木 貴子":{bg:"衆議院議員・鈴木宗男氏の長女", trait:"北方領土と外交に取り組む若手", group:"実務派", elec:"着実型"},
+  "鈴木 宗男":{bg:"参議院議員・元衆議院議員", trait:"北方領土と対ロシア外交で知られるベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
+  "浮島 智子":{bg:"衆議院議員・元文部科学副大臣", trait:"教育と文化芸術の振興に取り組んできた", group:"実務派", elec:"組織の堅い着実型"},
+  "平木 大作":{bg:"参議院議員・元復興副大臣", trait:"復興と経済産業の実務を担ってきた", group:"実務派", elec:"組織の堅い着実型"},
+  "小西 洋之":{bg:"参議院議員・元総務官僚", trait:"歯に衣着せぬ質疑で知られる論客", group:"リベラル派", elec:"論客型"},
+  "杉尾 秀哉":{bg:"参議院議員・元TBSアナウンサー", trait:"メディア出身で発信力のある論客", group:"リベラル派", elec:"論客型"},
+  "泉 健太":{bg:"元立憲民主党代表・衆議院議員", trait:"党代表を務めた中道派のリーダー", group:"中道・リベラル", elec:"着実型"},
+  "米山 隆一":{bg:"元新潟県知事・医師・弁護士・衆議院議員", trait:"SNSでの発信と論戦で知られる", group:"中道・リベラル", elec:"論客型"},
+  "吉田 晴美":{bg:"衆議院議員", trait:"東京で大物議員を破って注目された実務派", group:"中道・リベラル", elec:"着実型"},
+  "嘉田 由紀子":{bg:"元滋賀県知事・参議院議員", trait:"環境と地方自治を担ってきた元知事", group:"改革派", elec:"地盤の固いベテラン型"},
+  "金村 龍那":{bg:"衆議院議員", trait:"党の若手論客として発信を担う", group:"改革派", elec:"論客型"},
+  "牛田 茉友":{bg:"参議院議員・元NHKアナウンサー", trait:"2025年に初当選した若手の注目株", group:"中道・現実派", elec:"人気者型"},
+  "やはた 愛":{bg:"衆議院議員・タレント出身", trait:"メディア出身の若手として発信力がある", group:"積極財政派", elec:"人気者型"},
+  "井上 哲士":{bg:"参議院議員（比例代表）", trait:"外交・安全保障の質疑で知られるベテラン論客", group:"革新派", elec:"組織の堅い着実型"},
+  "鈴木 敦":{bg:"衆議院議員・元国民民主党議員", trait:"若手で、財政をめぐる発信で知られる", group:"保守・草の根派", elec:"論客型"},
+  "新垣 クニオ":{bg:"衆議院議員・元名護市議会議長（2025年に社民党を離党し無所属）", trait:"沖縄の基地問題に取り組んできた", group:"社会民主主義", elec:"地盤の固いベテラン型"},
 };
 /* ---------------- 党歴（過去の所属政党の変遷） ----------------
    実在議員のうち、公表されている所属政党の変遷に確信が持てる人物だけに付ける。
@@ -1189,6 +1294,7 @@ const PARTY_HISTORY = {
   "柳ヶ瀬 裕文":"民主党 → 日本維新の会",
   "梅村 聡":"民主党 → 日本維新の会",
   "福島 瑞穂":"日本社会党 → 社会民主党",
+  "新垣 クニオ":"社会民主党 → 無所属",
   "梅村 みずほ":"日本維新の会 → 参政党",
   "豊田 真由子":"自由民主党 → 無所属 → 参政党",
   "和田 政宗":"みんなの党 → 自由民主党 → 参政党",
@@ -1551,28 +1657,28 @@ function candidateProfileHtml(t){
    （苗字・名前プール＋氏名台帳）から現実にありそうな人名を生成して使う。
    党の類型ごとの「らしさ」は党名と党首の肩書き（leaderTitle）で出す */
 const NEW_PARTY_TEMPLATES = [
-  {id:"np_hoshu", name:"日本保守新党", short:"保守新", color:"#8d2f26", leader:"鷹森 健一", leaderTitle:"元県議会議員・保守系市民団体の代表", leaderAge:56, kindLabel:"保守系", ideo:{cons:1.9,hawk:1.5,gov:-0.2}, baseSupport:2.0,
+  {id:"np_hoshu", name:"日本保守新党", short:"保守新", color:"#8d2f26", leader:"鷹森 健一", leaderTitle:"元県議会議員・保守系市民団体の代表", leaderAge:56, kindLabel:"保守系", ideo:{cons:1.9,hawk:1.5,gov:-0.2,fisc:-0.3}, baseSupport:2.0,
    stance:{econ:"中庸", welfare:"中庸", defense:"増強", energy:"原発活用", child:"中庸", local:"地方重視"},
    condField:"defense", condLabel:"伝統と安全保障を守る姿勢", condDesc:"防衛力強化と伝統的価値観の後退は認めない。ワンイシューではないが、この点だけは譲らない姿勢"},
-  {id:"np_kaikaku", name:"改革推進党", short:"改革", color:"#148f77", leader:"白瀬 涼子", leaderTitle:"元財務省官僚・行政改革の論客", leaderAge:49, kindLabel:"中道・改革系", ideo:{cons:0.0,hawk:0.2,gov:-1.2}, baseSupport:2.4,
+  {id:"np_kaikaku", name:"改革推進党", short:"改革", color:"#148f77", leader:"白瀬 涼子", leaderTitle:"元財務省官僚・行政改革の論客", leaderAge:49, kindLabel:"中道・改革系", ideo:{cons:0.0,hawk:0.2,gov:-1.2,fisc:-1.4}, baseSupport:2.4,
    stance:{econ:"規制改革", welfare:"効率化", defense:"中庸", energy:"原発活用", child:"中庸", local:"地方分権"},
    condField:"reform", condLabel:"行財政改革の断行", condDesc:"改革に後ろ向きな政策やバラマキには厳しい。財政規律を保つ政策には協力的"},
-  {id:"np_shimin", name:"リベラル市民党", short:"市民", color:"#2e86c1", leader:"青葉 みどり", leaderTitle:"市民活動家・環境NPOの代表", leaderAge:47, kindLabel:"リベラル系", ideo:{cons:-1.8,hawk:-1.0,gov:1.2}, baseSupport:2.2,
+  {id:"np_shimin", name:"リベラル市民党", short:"市民", color:"#2e86c1", leader:"青葉 みどり", leaderTitle:"市民活動家・環境NPOの代表", leaderAge:47, kindLabel:"リベラル系", ideo:{cons:-1.8,hawk:-1.0,gov:1.2,fisc:0.9}, baseSupport:2.2,
    stance:{econ:"分配重視", welfare:"拡充", defense:"抑制", energy:"脱原発", child:"拡充", local:"中庸"},
    condField:"energy", condLabel:"脱原発と人権への配慮", condDesc:"原発再稼働の強行は連立の継続を難しくする"},
-  {id:"np_furusato", name:"ふるさと地域党", short:"地域", color:"#9a7d0a", leader:"山路 源太", leaderTitle:"元町長・地域おこしの実践者", leaderAge:61, kindLabel:"地域政党", ideo:{cons:0.9,hawk:0.3,gov:0.9}, baseSupport:1.8,
+  {id:"np_furusato", name:"ふるさと地域党", short:"地域", color:"#9a7d0a", leader:"山路 源太", leaderTitle:"元町長・地域おこしの実践者", leaderAge:61, kindLabel:"地域政党", ideo:{cons:0.9,hawk:0.3,gov:0.9,fisc:0.8}, baseSupport:1.8,
    stance:{econ:"中庸", welfare:"中庸", defense:"中庸", energy:"慎重", child:"中庸", local:"地方重視"},
    condField:"local", condLabel:"地方予算と地域インフラへの配慮", condDesc:"地方交付金や地域インフラを削る予算・政策には強く反発する地域政党"},
-  {id:"np_jushin", name:"受信料を考える党", short:"受信", color:"#5d6d7e", leader:"森川 健一", leaderTitle:"元放送局員・メディア問題の市民活動家", leaderAge:52, kindLabel:"ワンイシュー（受信料）", ideo:{cons:0.3,hawk:0.0,gov:-0.9}, baseSupport:1.5,
+  {id:"np_jushin", name:"受信料を考える党", short:"受信", color:"#5d6d7e", leader:"森川 健一", leaderTitle:"元放送局員・メディア問題の市民活動家", leaderAge:52, kindLabel:"ワンイシュー（受信料）", ideo:{cons:0.3,hawk:0.0,gov:-0.9,fisc:-0.4}, baseSupport:1.5,
    stance:{econ:"中庸", welfare:"中庸", defense:"中庸", energy:"中庸", child:"中庸", local:"中庸"},
    condField:"reform", condLabel:"公共放送の受信料見直しへの配慮（絶対条件）", condDesc:"掲げるのは受信料の見直し一点のみ。他の政策はほぼ問わないが、この争点を無視されると即座に離れる"},
-  {id:"np_genzei", name:"消費税ゼロの会", short:"減税", color:"#ca6f1e", leader:"井上 美和", leaderTitle:"中小企業経営者・消費者団体の代表", leaderAge:50, kindLabel:"ワンイシュー（消費税）", ideo:{cons:-0.4,hawk:-0.4,gov:1.4}, baseSupport:2.0,
+  {id:"np_genzei", name:"消費税ゼロの会", short:"減税", color:"#ca6f1e", leader:"井上 美和", leaderTitle:"中小企業経営者・消費者団体の代表", leaderAge:50, kindLabel:"ワンイシュー（消費税）", ideo:{cons:-0.4,hawk:-0.4,gov:1.4,fisc:1.8}, baseSupport:2.0,
    stance:{econ:"積極財政", welfare:"拡充", defense:"中庸", energy:"中庸", child:"拡充", local:"中庸"},
    condField:"tax", condLabel:"消費税の引き下げへの配慮（絶対条件）", condDesc:"消費税の減税だけを掲げる単一争点政党。減税路線には全面的に協力するが、負担増には一切応じない"},
-  {id:"np_kyoiku", name:"教育無償化党", short:"教育", color:"#7d6608", leader:"森下 千尋", leaderTitle:"元小学校教員・教育NPOの代表", leaderAge:45, kindLabel:"ワンイシュー（教育）", ideo:{cons:-0.6,hawk:-0.2,gov:1.1}, baseSupport:1.7,
+  {id:"np_kyoiku", name:"教育無償化党", short:"教育", color:"#7d6608", leader:"森下 千尋", leaderTitle:"元小学校教員・教育NPOの代表", leaderAge:45, kindLabel:"ワンイシュー（教育）", ideo:{cons:-0.6,hawk:-0.2,gov:1.1,fisc:1.1}, baseSupport:1.7,
    stance:{econ:"中庸", welfare:"拡充", defense:"中庸", energy:"中庸", child:"拡充", local:"中庸"},
    condField:"child", condLabel:"教育・子育て予算の拡充（絶対条件）", condDesc:"教育の完全無償化だけを掲げる単一争点政党。子育て・教育予算を削る判断には強く反発する"},
-  {id:"np_sns", name:"ミライ世代党", short:"ミライ", color:"#117a65", leader:"星野 葵", leaderTitle:"IT起業家・動画配信者", leaderAge:33, kindLabel:"SNS発・若者向け", ideo:{cons:-0.9,hawk:-0.5,gov:0.2}, baseSupport:2.3,
+  {id:"np_sns", name:"ミライ世代党", short:"ミライ", color:"#117a65", leader:"星野 葵", leaderTitle:"IT起業家・動画配信者", leaderAge:33, kindLabel:"SNS発・若者向け", ideo:{cons:-0.9,hawk:-0.5,gov:0.2,fisc:0.3}, baseSupport:2.3,
    stance:{econ:"規制改革", welfare:"中庸", defense:"中庸", energy:"慎重", child:"拡充", local:"中庸"},
    condField:"child", condLabel:"若者・子育て世代への投資", condDesc:"SNSの拡散から生まれた若者向け政党。若年層の負担を増やす政策には敏感に反応する"},
 ];
@@ -1596,8 +1702,96 @@ function ensureDynamicParties(){
     if(S.hcSeats[id]==null) S.hcSeats[id] = 0;
     if(S.partySupport[id]==null) S.partySupport[id] = S.newPartyDefs[id].baseSupport || 2;
   });
+  /* プレイヤー作成政党も同じタイミングで復元する（旧セーブでは定義が無いので何も起きない） */
+  ensureCustomParty();
 }
 function isDormantParty(id){ return !!(S && Array.isArray(S.dormantParties) && S.dormantParties.includes(id)); }
+
+/* ---------------- プレイヤー作成政党（架空モード専用） ----------------
+   架空のオリジナル首相で始める場合に、既存政党への所属に代えて「自分で政党を
+   作って所属する」ための仕組み。作成した党は通常の政党とまったく同じ形
+   （PARTIES の1要素）として登録され、支持率・岩盤率・連立協議・選挙・政権の色
+   など既存の仕組みすべてにそのまま乗る。プレイ中に登場する新党（np_* /
+   isNewParty）とは別物で、新党の登場・休眠・議席キャップの対象にはならない。
+   定義は S.customPartyDef に保持してセーブに残し、読み込み時に PARTIES へ
+   復元する。旧セーブ（customPartyDef 無し）では何も起きない */
+const CUSTOM_PARTY_ID = "custom";
+/* 開始時の規模。議席は両院の定数（衆院465／参院248）の範囲で現実的な水準に抑え、
+   他党の議席は開始時に比例で圧縮して合計を定数にそろえる（fitCustomPartySeats） */
+const CUSTOM_PARTY_SCALES = [
+  {id:"large",  name:"大政党", hr:250, hc:99, support:29.0, desc:"衆院で単独過半数（250議席）を持つ第一党。政権基盤は安定するが、大きな党ほど「現状維持」に見られやすく、世間の目も厳しくなる。"},
+  {id:"medium", name:"中政党", hr:92,  hc:36, support:10.5, desc:"衆院92議席の中堅政党。単独では過半数に届かないため、連立協議が政権の鍵になる。"},
+  {id:"small",  name:"小政党", hr:24,  hc:10, support:3.8,  desc:"衆院24議席の小政党。少数与党からの綱渡りの政権運営になるが、政策の旗印は際立たせやすい。"},
+];
+function customPartyScale(id){ return CUSTOM_PARTY_SCALES.find(s=>s.id===id) || CUSTOM_PARTY_SCALES[1]; }
+/* 党名から略称を作る（末尾の「党」「の会」などを落として先頭3文字まで） */
+function customPartyShort(name){
+  let s = String(name||"").replace(/[\s　]+/g,"");
+  s = s.replace(/(の会|党|会)$/,"");
+  if(!s) s = String(name||"").replace(/[\s　]+/g,"");
+  return s.slice(0,3) || "自党";
+}
+/* 4軸の位置から、既存政党と同じ形の争点スタンス（stance）を機械的に導く。
+   連立条件や政策への反応など、stance を参照する既存処理にそのまま乗せるため */
+function customPartyStance(v){
+  const c=v.cons||0, h=v.hawk||0, g=v.gov||0, f=v.fisc||0;
+  return {
+    econ:    f>=1.0 ? "積極財政" : (f<=-1.0 && g<0 ? "減税" : (g<=-1.0 ? "規制改革" : (c<=-1.0 ? "分配重視" : (c>=1.0 ? "市場重視" : "中庸")))),
+    welfare: g>=0.8 ? "拡充" : (g<=-0.8 ? "効率化" : "中庸"),
+    defense: h>=0.8 ? "増強" : (h<=-0.8 ? "抑制" : "中庸"),
+    energy:  c<=-1.2 ? "脱原発" : (c>=0.5 ? "原発活用" : "慎重"),
+    child:   g>=0.8 ? "拡充" : "中庸",
+    local:   g<=-1.2 ? "地方分権" : (c>=1.2 ? "地方重視" : "中庸"),
+  };
+}
+/* 作成政党の定義を PARTIES へ登録する（何度呼んでも安全） */
+function registerCustomPartyDef(def){
+  if(!def || def.id!==CUSTOM_PARTY_ID || !def.name) return;
+  if(partyById(def.id)) return;
+  PARTIES.push({id:def.id, name:def.name, short:def.short||customPartyShort(def.name), color:def.color||"#4a4e69",
+    hr:def.hr||0, hc:def.hc||0, support:def.support||0, ideo:def.ideo||{cons:0,hawk:0,gov:0,fisc:0},
+    stance:def.stance||customPartyStance(def.ideo||{}), isCustomParty:true});
+}
+function ensureCustomParty(){
+  if(S && S.customPartyDef) registerCustomPartyDef(S.customPartyDef);
+}
+/* 作成政党の議席ぶん、他党の議席を比例で圧縮して両院の合計を定数にそろえる。
+   beginSetup で議席を初期値からコピーした直後に呼ぶ */
+function fitCustomPartySeats(def){
+  const fit = (key, total)=>{
+    const others = PARTIES.filter(p=>p.id!==def.id);
+    const target = total - (S[key][def.id]||0);
+    const sum = others.reduce((s,p)=>s+(S[key][p.id]||0),0) || 1;
+    others.forEach(p=>{ S[key][p.id] = Math.max(0, Math.round((S[key][p.id]||0) * target / sum)); });
+    let drift = target - others.reduce((s,p)=>s+(S[key][p.id]||0),0);
+    if(drift!==0){
+      const big = others.slice().sort((a,b)=>(S[key][b.id]||0)-(S[key][a.id]||0))[0];
+      if(big) S[key][big.id] = Math.max(0, (S[key][big.id]||0) + drift);
+    }
+  };
+  fit("hrSeats", HR_TOTAL);
+  fit("hcSeats", HC_TOTAL);
+}
+/* 作成政党の大臣候補（架空議員）を結党メンバーとしてそろえる。
+   新党の初期メンバーと同じく S.rosterNew に入れるので、組閣・内閣改造・
+   大臣候補プール表示など既存の仕組みにそのまま乗る。全専門分野に最低1人、
+   官房・財務にはもう1人ずつ置き、どのポストにも自党候補がいる状態にする */
+function seedCustomPartyMinisters(){
+  ensureRosterFields();
+  const pid = CUSTOM_PARTY_ID;
+  if((S.rosterNew||[]).some(m=>m.party===pid)) return; /* 二重シード防止 */
+  const specs = ALL_SPECS.concat(["官房","財務"]);
+  const used = new Set(ministerPoolAll().map(m=>m.name));
+  specs.forEach((sp,i)=>{
+    const age = ri(36, 58);
+    const name = genSaveFicName(used, age);
+    if(!name) return;
+    used.add(name);
+    const h = hashName(name + pid + i);
+    S.rosterNew.push({name, party:pid, spec:sp, skill:58+(h%19), pop:48+((h>>3)%20), debate:56+((h>>5)%18), risk:12+((h>>7)%20), fic:true, fresh:true,
+      note:`架空の人物：${partyById(pid)?partyById(pid).name:pid}の議員（結党メンバー）`, age: age - (S.year-2026), terms: ri(1,3)});
+  });
+}
 /* 新党が登場した際に、その党の大臣候補（架空議員）を最低限そろえる。
    閣僚候補プール（S.rosterNew）に入れるので、連立を組めば組閣・改造で選べるようになる */
 function seedNewPartyMinisters(pid){
@@ -1640,91 +1834,99 @@ const SEGMENTS = [
   {id:"urban", name:"都市部在住", w:0.10},
 ];
 /* ---------------- イデオロギー軸 ---------------- */
-/* 3本の軸を -2〜+2 で表す。位置は各党の公約・これまでの政策姿勢など公知のスタンスに寄せた
+/* 4本の軸を -2〜+2 で表す。位置は各党の公約・これまでの政策姿勢など公知のスタンスに寄せた
    ゲーム内パラメータで、どちらが正しいかという評価ではない。説明文は中立に保つ。
    cons: - リベラル ／ + 保守（社会・価値観）
    hawk: - ハト派 ／ + タカ派（外交・防衛）
-   gov : - 小さな政府 ／ + 大きな政府（財政・経済） */
+   gov : - 小さな政府 ／ + 大きな政府（政府の役割・規模）
+   fisc: - 財政健全化 ／ + 積極財政（財政運営の姿勢）
+   ※fisc は gov とは独立の軸として分離した（プレイヤー指摘への対応）。
+     「大きな政府だが財政健全化志向」「小さな政府だが積極財政（減税・財政出動）」の
+     ような組み合わせを表現できるようにするためで、従来 gov に寄せていた財政姿勢を
+     こちらへ切り出した。既存3軸の意味・値は変更していない */
 const IDEO_AXES = [
   {id:"cons", name:"価値観", left:"リベラル", right:"保守"},
   {id:"hawk", name:"外交・防衛", left:"ハト派", right:"タカ派"},
   {id:"gov", name:"政府の大きさ", left:"小さな政府", right:"大きな政府"},
+  {id:"fisc", name:"財政", left:"財政健全化", right:"積極財政"},
 ];
 /* 有権者層ごとの「好みに近い位置」の中心。無党派・中間層は全体に真ん中へ厚く分布する前提で、
    各層の中心からの距離が支持の動きに効く（政権の色が近い層は上がり、遠い層は下がる） */
 const SEG_IDEO = {
-  youth:{cons:-0.7,hawk:-0.3,gov:0.3, label:"リベラル寄りで変化を好む傾向"},
-  parents:{cons:-0.2,hawk:-0.2,gov:0.9, label:"子育て支援など大きな政府を好む傾向"},
-  elderly:{cons:0.8,hawk:0.4,gov:1.0, label:"保守寄りで社会保障を重視する傾向"},
-  business:{cons:0.4,hawk:0.5,gov:-1.0, label:"市場重視で小さな政府を好む傾向"},
-  rural:{cons:1.0,hawk:0.4,gov:0.8, label:"保守寄りで地方への配分を重視する傾向"},
-  urban:{cons:-0.6,hawk:-0.1,gov:-0.3, label:"リベラル寄りで効率を好む傾向"},
+  youth:{cons:-0.7,hawk:-0.3,gov:0.3,fisc:0.6, label:"リベラル寄りで変化を好み、減税など積極財政に前向きな傾向"},
+  parents:{cons:-0.2,hawk:-0.2,gov:0.9,fisc:0.7, label:"子育て支援など大きな政府を好み、その財源には積極財政を許容する傾向"},
+  elderly:{cons:0.8,hawk:0.4,gov:1.0,fisc:-0.3, label:"保守寄りで社会保障を重視しつつ、将来の財政悪化には不安を持つ傾向"},
+  business:{cons:0.4,hawk:0.5,gov:-1.0,fisc:-0.7, label:"市場重視で小さな政府を好み、財政規律も重視する傾向"},
+  rural:{cons:1.0,hawk:0.4,gov:0.8,fisc:0.6, label:"保守寄りで地方への配分を重視し、公共投資に積極的な傾向"},
+  urban:{cons:-0.6,hawk:-0.1,gov:-0.3,fisc:-0.2, label:"リベラル寄りで効率を好み、財政の持続可能性も気にする傾向"},
 };
 /* 政策の選択肢ごとの位置（選択肢の並び順に対応）。継続交渉は各ラウンド内の並び順に対応 */
 const POLICY_IDEO_INDEX = {
-  tariff:[{cons:0.6,hawk:0.7,gov:0},{cons:-0.2,hawk:-0.2,gov:0.3},{cons:0.5,hawk:0,gov:0.8}],
-  nuclear:[{cons:0.8,hawk:0.2,gov:-0.2},{cons:0,hawk:0,gov:0.1},{cons:-1.1,hawk:-0.2,gov:0.9}],
-  child:[{cons:-0.2,hawk:0,gov:1.6},{cons:0,hawk:0,gov:0.9},{cons:0.2,hawk:0,gov:-0.4}],
-  defense:[{cons:0.7,hawk:1.8,gov:0.7},{cons:0.3,hawk:0.9,gov:0.3},{cons:-0.6,hawk:-1.5,gov:-0.3}],
-  pension:[{cons:0,hawk:0,gov:1.3},{cons:0.2,hawk:0,gov:-1.1},{cons:-0.4,hawk:0,gov:0.6}],
-  tax:[{cons:0,hawk:0,gov:-0.2},{cons:-0.2,hawk:0,gov:0.9},{cons:0.3,hawk:0,gov:-1.3}],
-  wage:[{cons:-0.7,hawk:0,gov:1.0},{cons:0,hawk:0,gov:0.2},{cons:-0.6,hawk:0,gov:0.6}],
-  local:[{cons:0.4,hawk:0,gov:1.1},{cons:-0.2,hawk:0,gov:0.1},{cons:0.2,hawk:0,gov:-0.6}],
-  disaster:[{cons:0.3,hawk:0,gov:1.0},{cons:0,hawk:0,gov:0.5},{cons:0,hawk:0,gov:-0.2}],
-  summit:[{cons:0.5,hawk:1.2,gov:0},{cons:0,hawk:0.2,gov:0},{cons:-0.7,hawk:-0.4,gov:0.3}],
-  price:[{cons:-0.2,hawk:0,gov:1.4},{cons:0,hawk:0,gov:0.8},{cons:0.3,hawk:0,gov:-1.2}],
-  agri:[{cons:-0.2,hawk:0,gov:-0.4},{cons:0.5,hawk:0,gov:0.9},{cons:0.2,hawk:0,gov:0}],
-  science:[{cons:0,hawk:0.3,gov:1.3},{cons:-0.3,hawk:0,gov:0.8},{cons:0.2,hawk:0,gov:-1.4}],
-  health:[{cons:0,hawk:0,gov:0.8},{cons:-0.2,hawk:0,gov:-0.2},{cons:0.2,hawk:0,gov:-1.0}],
-  immig:[{cons:-0.8,hawk:0,gov:0.4},{cons:0.9,hawk:0.2,gov:0},{cons:-0.3,hawk:0,gov:0.7}],
-  edu:[{cons:-0.4,hawk:0,gov:1.4},{cons:0,hawk:0,gov:0.8},{cons:0,hawk:0,gov:-0.1}],
-  care:[{cons:0,hawk:0,gov:1.2},{cons:0,hawk:0,gov:-0.4},{cons:0,hawk:0,gov:-0.2}],
-  tourism:[{cons:0.2,hawk:0,gov:0.4},{cons:-0.2,hawk:0,gov:0.2},{cons:0,hawk:0,gov:-0.7}],
-  housing:[{cons:-0.4,hawk:0,gov:1.2},{cons:0.2,hawk:0,gov:-1.2},{cons:0.4,hawk:0,gov:0.5}],
-  digital:[{cons:-0.2,hawk:0,gov:-0.6},{cons:0,hawk:0,gov:0.5},{cons:0,hawk:0,gov:0.4}],
-  climate:[{cons:-1.1,hawk:0,gov:0.9},{cons:0.6,hawk:0,gov:-0.3},{cons:0,hawk:0,gov:0.5}],
-  sme:[{cons:0,hawk:0,gov:0.6},{cons:0.2,hawk:0,gov:0.4},{cons:0,hawk:0,gov:0.9}],
-  justice:[{cons:0.7,hawk:0.3,gov:0.5},{cons:-0.4,hawk:0,gov:0.8},{cons:0.8,hawk:0.2,gov:0.2}],
-  culture:[{cons:-0.2,hawk:0,gov:0.4},{cons:-0.3,hawk:0,gov:1.1},{cons:0,hawk:0,gov:0.6}],
-  foodsec:[{cons:0.2,hawk:0,gov:0.9},{cons:0.5,hawk:0.3,gov:0.9},{cons:-0.2,hawk:0,gov:-0.3}],
-  infra:[{cons:0.2,hawk:0,gov:1.1},{cons:0,hawk:0,gov:1.0},{cons:0.3,hawk:0,gov:-0.5}],
-  recycle:[{cons:-0.7,hawk:0,gov:0.7},{cons:-0.3,hawk:0,gov:0.3},{cons:-0.5,hawk:0,gov:0.8}],
-  mynumber:[{cons:0,hawk:0,gov:-0.7},{cons:-0.2,hawk:0,gov:0.5},{cons:0.2,hawk:0,gov:0.1}],
-  bosai:[{cons:0.3,hawk:0,gov:1.1},{cons:0,hawk:0,gov:0.9},{cons:0,hawk:0,gov:0.3}],
-  growth:[{cons:-0.2,hawk:0,gov:0.2},{cons:0,hawk:0,gov:-0.4},{cons:0.2,hawk:0,gov:0.7}],
-  iju:[{cons:-0.2,hawk:0,gov:0.5},{cons:0.2,hawk:0,gov:0.7},{cons:0,hawk:0,gov:0.2}],
-  anzen:[{cons:0.6,hawk:0.1,gov:0.4},{cons:-0.2,hawk:0,gov:0.8},{cons:-0.2,hawk:0,gov:0.5}],
+  tariff:[{cons:0.6,hawk:0.7,gov:0,fisc:0},{cons:-0.2,hawk:-0.2,gov:0.3,fisc:0.1},{cons:0.5,hawk:0,gov:0.8,fisc:0.9}],
+  nuclear:[{cons:0.8,hawk:0.2,gov:-0.2,fisc:-0.3},{cons:0,hawk:0,gov:0.1,fisc:0},{cons:-1.1,hawk:-0.2,gov:0.9,fisc:0.5}],
+  child:[{cons:-0.2,hawk:0,gov:1.6,fisc:1.6},{cons:0,hawk:0,gov:0.9,fisc:0.8},{cons:0.2,hawk:0,gov:-0.4,fisc:-0.7}],
+  defense:[{cons:0.7,hawk:1.8,gov:0.7,fisc:1.3},{cons:0.3,hawk:0.9,gov:0.3,fisc:0.6},{cons:-0.6,hawk:-1.5,gov:-0.3,fisc:-0.7}],
+  pension:[{cons:0,hawk:0,gov:1.3,fisc:0.8},{cons:0.2,hawk:0,gov:-1.1,fisc:-1.3},{cons:-0.4,hawk:0,gov:0.6,fisc:0.2}],
+  tax:[{cons:0,hawk:0,gov:-0.2,fisc:1.2},{cons:-0.2,hawk:0,gov:0.9,fisc:0.9},{cons:0.3,hawk:0,gov:-1.3,fisc:-1.6}],
+  wage:[{cons:-0.7,hawk:0,gov:1.0,fisc:0.7},{cons:0,hawk:0,gov:0.2,fisc:0.1},{cons:-0.6,hawk:0,gov:0.6,fisc:0.4}],
+  local:[{cons:0.4,hawk:0,gov:1.1,fisc:1},{cons:-0.2,hawk:0,gov:0.1,fisc:0},{cons:0.2,hawk:0,gov:-0.6,fisc:-0.8}],
+  disaster:[{cons:0.3,hawk:0,gov:1.0,fisc:0.9},{cons:0,hawk:0,gov:0.5,fisc:0.4},{cons:0,hawk:0,gov:-0.2,fisc:-0.3}],
+  summit:[{cons:0.5,hawk:1.2,gov:0,fisc:0.1},{cons:0,hawk:0.2,gov:0,fisc:0},{cons:-0.7,hawk:-0.4,gov:0.3,fisc:0.2}],
+  price:[{cons:-0.2,hawk:0,gov:1.4,fisc:1.3},{cons:0,hawk:0,gov:0.8,fisc:0.7},{cons:0.3,hawk:0,gov:-1.2,fisc:-1}],
+  agri:[{cons:-0.2,hawk:0,gov:-0.4,fisc:-0.2},{cons:0.5,hawk:0,gov:0.9,fisc:0.8},{cons:0.2,hawk:0,gov:0,fisc:0}],
+  science:[{cons:0,hawk:0.3,gov:1.3,fisc:1.1},{cons:-0.3,hawk:0,gov:0.8,fisc:0.6},{cons:0.2,hawk:0,gov:-1.4,fisc:-1.2}],
+  health:[{cons:0,hawk:0,gov:0.8,fisc:0.6},{cons:-0.2,hawk:0,gov:-0.2,fisc:-0.3},{cons:0.2,hawk:0,gov:-1.0,fisc:-1}],
+  immig:[{cons:-0.8,hawk:0,gov:0.4,fisc:0.3},{cons:0.9,hawk:0.2,gov:0,fisc:0},{cons:-0.3,hawk:0,gov:0.7,fisc:0.5}],
+  edu:[{cons:-0.4,hawk:0,gov:1.4,fisc:1.3},{cons:0,hawk:0,gov:0.8,fisc:0.7},{cons:0,hawk:0,gov:-0.1,fisc:-0.2}],
+  care:[{cons:0,hawk:0,gov:1.2,fisc:1},{cons:0,hawk:0,gov:-0.4,fisc:-0.5},{cons:0,hawk:0,gov:-0.2,fisc:-0.3}],
+  tourism:[{cons:0.2,hawk:0,gov:0.4,fisc:0.4},{cons:-0.2,hawk:0,gov:0.2,fisc:0.1},{cons:0,hawk:0,gov:-0.7,fisc:-0.5}],
+  housing:[{cons:-0.4,hawk:0,gov:1.2,fisc:1},{cons:0.2,hawk:0,gov:-1.2,fisc:-0.9},{cons:0.4,hawk:0,gov:0.5,fisc:0.3}],
+  digital:[{cons:-0.2,hawk:0,gov:-0.6,fisc:-0.7},{cons:0,hawk:0,gov:0.5,fisc:0.3},{cons:0,hawk:0,gov:0.4,fisc:0.2}],
+  climate:[{cons:-1.1,hawk:0,gov:0.9,fisc:0.9},{cons:0.6,hawk:0,gov:-0.3,fisc:-0.4},{cons:0,hawk:0,gov:0.5,fisc:0.4}],
+  sme:[{cons:0,hawk:0,gov:0.6,fisc:0.6},{cons:0.2,hawk:0,gov:0.4,fisc:0.3},{cons:0,hawk:0,gov:0.9,fisc:0.8}],
+  justice:[{cons:0.7,hawk:0.3,gov:0.5,fisc:0.2},{cons:-0.4,hawk:0,gov:0.8,fisc:0.4},{cons:0.8,hawk:0.2,gov:0.2,fisc:0.1}],
+  culture:[{cons:-0.2,hawk:0,gov:0.4,fisc:0.3},{cons:-0.3,hawk:0,gov:1.1,fisc:0.8},{cons:0,hawk:0,gov:0.6,fisc:0.4}],
+  foodsec:[{cons:0.2,hawk:0,gov:0.9,fisc:0.8},{cons:0.5,hawk:0.3,gov:0.9,fisc:0.7},{cons:-0.2,hawk:0,gov:-0.3,fisc:-0.3}],
+  infra:[{cons:0.2,hawk:0,gov:1.1,fisc:1.2},{cons:0,hawk:0,gov:1.0,fisc:0.9},{cons:0.3,hawk:0,gov:-0.5,fisc:-0.8}],
+  recycle:[{cons:-0.7,hawk:0,gov:0.7,fisc:0.5},{cons:-0.3,hawk:0,gov:0.3,fisc:0.2},{cons:-0.5,hawk:0,gov:0.8,fisc:0.5}],
+  mynumber:[{cons:0,hawk:0,gov:-0.7,fisc:-0.6},{cons:-0.2,hawk:0,gov:0.5,fisc:0.3},{cons:0.2,hawk:0,gov:0.1,fisc:0}],
+  bosai:[{cons:0.3,hawk:0,gov:1.1,fisc:1.1},{cons:0,hawk:0,gov:0.9,fisc:0.8},{cons:0,hawk:0,gov:0.3,fisc:0.2}],
+  growth:[{cons:-0.2,hawk:0,gov:0.2,fisc:0.7},{cons:0,hawk:0,gov:-0.4,fisc:-0.4},{cons:0.2,hawk:0,gov:0.7,fisc:0.8}],
+  iju:[{cons:-0.2,hawk:0,gov:0.5,fisc:0.5},{cons:0.2,hawk:0,gov:0.7,fisc:0.6},{cons:0,hawk:0,gov:0.2,fisc:0.1}],
+  anzen:[{cons:0.6,hawk:0.1,gov:0.4,fisc:0.3},{cons:-0.2,hawk:0,gov:0.8,fisc:0.5},{cons:-0.2,hawk:0,gov:0.5,fisc:0.3}],
 };
 /* 代替バリエーション（alts）の選択肢は、文言で位置を上書きする */
 const POLICY_IDEO_KEYWORDS = [
-  ["副業・兼業を後押し",{cons:-0.3,gov:-0.7}],["学び直し",{gov:0.7}],["残業規制",{cons:-0.6,gov:0.5}],
-  ["育休給付を引き上げ",{cons:-0.4,gov:1.0}],["病児保育",{gov:0.6}],["不妊治療",{gov:0.5}],
-  ["二地域居住",{cons:0.2,gov:0.3}],["ふるさと納税のルール",{gov:-0.4}],["地域おこし協力隊",{cons:0.3,gov:0.6}],
-  ["ガソリンの暫定税率",{gov:-0.3}],["燃料補助金",{gov:0.7}],["公共交通と省エネ",{cons:-0.5,gov:0.2}],
+  ["副業・兼業を後押し",{cons:-0.3,gov:-0.7}],["学び直し",{gov:0.7,fisc:0.5}],["残業規制",{cons:-0.6,gov:0.5}],
+  ["育休給付を引き上げ",{cons:-0.4,gov:1.0,fisc:0.8}],["病児保育",{gov:0.6,fisc:0.5}],["不妊治療",{gov:0.5,fisc:0.4}],
+  ["二地域居住",{cons:0.2,gov:0.3}],["ふるさと納税のルール",{gov:-0.4,fisc:-0.3}],["地域おこし協力隊",{cons:0.3,gov:0.6}],
+  ["ガソリンの暫定税率",{gov:-0.3,fisc:0.7}],["燃料補助金",{gov:0.7,fisc:0.9}],["公共交通と省エネ",{cons:-0.5,gov:0.2}],
   ["次世代炉",{cons:0.4,gov:0.6}],["最終処分",{cons:0.2,gov:0.4}],["需要側",{cons:-0.4,gov:0.3}],
   ["新領域",{hawk:1.2,gov:0.5}],["防衛産業",{hawk:0.8,gov:0.2}],["住民避難",{hawk:0.3,gov:0.6}],
-  ["支え手を増やす",{gov:-0.2}],["低年金",{cons:-0.3,gov:1.0}],
-  ["金融所得",{cons:-0.5,gov:0.5}],["優遇措置を整理",{gov:-0.6}],["現行制度を維持",{gov:-0.8}],
-  ["耐震化",{gov:0.8}],["生活再建",{gov:1.0}],
+  ["支え手を増やす",{gov:-0.2}],["低年金",{cons:-0.3,gov:1.0,fisc:0.8}],
+  ["金融所得",{cons:-0.5,gov:0.5,fisc:-0.5}],["優遇措置を整理",{gov:-0.6,fisc:-0.7}],["現行制度を維持",{gov:-0.8,fisc:-0.4}],
+  ["耐震化",{gov:0.8,fisc:0.6}],["生活再建",{gov:1.0,fisc:0.8}],
   ["サプライチェーン",{hawk:0.5,gov:0.3}],["ODA",{cons:-0.3,gov:0.6}],
   ["スマート農業",{gov:0.1}],["輸出を拡大",{gov:-0.3}],["有機",{cons:-0.6,gov:0.3}],
-  ["宇宙開発",{hawk:0.4,gov:1.0}],["スタートアップ",{gov:-0.9}],["地方大学",{gov:0.5}],
+  ["宇宙開発",{hawk:0.4,gov:1.0,fisc:0.8}],["スタートアップ",{gov:-0.9,fisc:-0.2}],["地方大学",{gov:0.5}],
   ["予防医療",{gov:0.5}],["地域合意",{gov:0.1}],["薬価",{gov:-0.3}],
   ["日本語教育",{cons:-0.5,gov:0.6}],["留学生",{cons:-0.4,gov:0}],["監督と人権",{cons:-0.6,gov:0.4}],
-  ["高校授業料",{cons:-0.3,gov:1.1}],["専門高校",{gov:0.4}],["給付型奨学金",{cons:-0.3,gov:0.9}],
-  ["介護離職",{cons:-0.3,gov:0.7}],["認知症",{gov:0.7}],["訪問介護",{gov:0.8}],
+  ["高校授業料",{cons:-0.3,gov:1.1,fisc:1.0}],["専門高校",{gov:0.4}],["給付型奨学金",{cons:-0.3,gov:0.9,fisc:0.8}],
+  ["介護離職",{cons:-0.3,gov:0.7,fisc:0.5}],["認知症",{gov:0.7}],["訪問介護",{gov:0.8,fisc:0.6}],
   ["文化財",{cons:0.4,gov:0.3}],["ロケ地",{gov:-0.2}],["国際会議の誘致",{gov:0.1}],
-  ["中古住宅",{gov:-0.6}],["リノベ",{cons:-0.3,gov:0.3}],["公営住宅",{gov:0.9}],
+  ["中古住宅",{gov:-0.6,fisc:-0.3}],["リノベ",{cons:-0.3,gov:0.3}],["公営住宅",{gov:0.9,fisc:0.7}],
   ["自治体システム",{gov:-0.2}],["マイナンバー",{gov:0.1}],["サイバーセキュリティ",{hawk:0.4,gov:0.5}],
   ["水素",{gov:0.6}],["森林吸収",{cons:-0.5,gov:0.3}],["アジアの脱炭素",{cons:-0.4,gov:0.5}],
   ["DX・EC",{gov:-0.2}],["伴走支援",{gov:0.4}],["支払いサイト",{gov:0.3}],
-  ["給食費",{gov:0.9}],["子ども医療費",{gov:0.9}],["放課後",{gov:0.7}],
+  ["給食費",{gov:0.9,fisc:0.8}],["子ども医療費",{gov:0.9,fisc:0.8}],["放課後",{gov:0.7}],
   ["フリーランス",{cons:-0.3,gov:0.2}],["ジョブ型",{gov:-0.5}],["地域間格差",{cons:-0.4,gov:0.6}],
-  ["地方交通",{gov:0.9}],["買い物弱者",{gov:0.6}],["公共施設の利活用",{gov:-0.3}],
+  ["地方交通",{gov:0.9,fisc:0.7}],["買い物弱者",{gov:0.6,fisc:0.5}],["公共施設の利活用",{gov:-0.3}],
   ["価格転嫁の実態調査",{gov:0.2}],["安定供給網",{gov:0.5}],
 ];
-function partyIdeo(id){ const p = partyById(id); return (p && p.ideo) ? p.ideo : {cons:0,hawk:0,gov:0}; }
-function ideoDist(a,b){ if(!a||!b) return 0; let s=0; IDEO_AXES.forEach(ax=>{ const d=(a[ax.id]||0)-(b[ax.id]||0); s+=d*d; }); return Math.sqrt(s); }
+function partyIdeo(id){ const p = partyById(id); return (p && p.ideo) ? p.ideo : {cons:0,hawk:0,gov:0,fisc:0}; }
+/* 距離は4軸の二乗和を「3軸換算」に正規化して返す。財政軸を足しても距離の物差しが
+   従来（3軸時代の閾値・バランス）と揃うようにするためで、財政軸の差もきちんと距離に効く */
+function ideoDist(a,b){ if(!a||!b) return 0; let s=0; IDEO_AXES.forEach(ax=>{ const d=(a[ax.id]||0)-(b[ax.id]||0); s+=d*d; }); return Math.sqrt(s * 3 / IDEO_AXES.length); }
 /* 争点ごとの立場：政策ベクトル v が関与する軸だけで測った、その政策への賛否（-1=反対〜1=賛成）。
    全体の色（全軸の距離）とは別に、争点単位では全体に遠い党が政権側と一致することも、
    近い党が割れることもある、という現実の対立構図を出すための機械的な割り当て */
@@ -1761,15 +1963,19 @@ function govIdeoVec(){
 function ensureIdeo(){
   if(!S) return;
   if(!S.ideoGov) S.ideoGov = Object.assign({}, partyIdeo(S.pmParty));
+  /* 財政軸より前の旧セーブ互換：政権の色に fisc が無ければ、自党本来の財政姿勢で補完する
+     （旧セーブの他3軸の蓄積はそのまま保持される） */
+  if(S.ideoGov.fisc==null) S.ideoGov.fisc = partyIdeo(S.pmParty).fisc || 0;
+  if(S.lastOptIdeo && S.lastOptIdeo.fisc==null) S.lastOptIdeo.fisc = 0;
   if(S.ideoCore==null) S.ideoCore = 55;
   if(S.ideoCenter==null) S.ideoCenter = 50;
   if(!S.lastIdeoNote) S.lastIdeoNote = "";
 }
 function getOptIdeo(p, opt, idx){
   /* フォローアップ選択肢など、選択肢自身が立ち位置を持つ場合はそれを優先する（元の政策の方向性と整合させるため） */
-  if(opt && opt._ideo) return Object.assign({cons:0,hawk:0,gov:0}, opt._ideo);
-  const base = (POLICY_IDEO_INDEX[p.id] && POLICY_IDEO_INDEX[p.id][idx!=null?idx:0]) || {cons:0,hawk:0,gov:0};
-  const v = Object.assign({cons:0,hawk:0,gov:0}, base);
+  if(opt && opt._ideo) return Object.assign({cons:0,hawk:0,gov:0,fisc:0}, opt._ideo);
+  const base = (POLICY_IDEO_INDEX[p.id] && POLICY_IDEO_INDEX[p.id][idx!=null?idx:0]) || {cons:0,hawk:0,gov:0,fisc:0};
+  const v = Object.assign({cons:0,hawk:0,gov:0,fisc:0}, base);
   const label = (opt && opt.label) || "";
   POLICY_IDEO_KEYWORDS.forEach(([kw,ov])=>{ if(label.includes(kw)) Object.assign(v, ov); });
   return v;
@@ -1798,7 +2004,7 @@ function applyIdeoPolicy(p, opt, idx){
   });
   if(Object.keys(segExtra).length) applySeg(segExtra);
   const distBase = ideoDist(v, partyIdeo(S.pmParty));
-  const distCenter = ideoDist(v, {cons:0,hawk:0,gov:0});
+  const distCenter = ideoDist(v, {cons:0,hawk:0,gov:0,fisc:0});
   let coreD=0, centerD=0;
   if(distBase<=1.3) coreD=4; else if(distBase>=2.6) coreD=-5; else coreD=Math.round((1.8-distBase)*10)/10;
   if(distCenter<=0.9) centerD=3; else if(distCenter<=1.6) centerD=1; else if(distCenter>=2.7) centerD=-4;
@@ -1920,7 +2126,7 @@ function ideoGovCardHtml(){
   const drift = ideoDist(gov, base);
   return `<div class="card mb ideo-card"><h3 style="font-size:16px">政権の色（イデオロギー）</h3>
   <div class="ideo-detail">
-  <p class="mini">自党（${esc(partyById(S.pmParty).name)}）本来の立ち位置と、選んできた政策の蓄積で動く「現在の政権の色」。岩盤は色が合う政策で固まり、中間層・無党派は真ん中から離れすぎると離れる。</p>
+  <p class="mini">自党（${esc(partyById(S.pmParty).name)}）本来の立ち位置と、選んできた政策の蓄積で動く「現在の政権の色」。岩盤は色が合う政策で固まり、中間層・無党派は真ん中から離れすぎると離れる。財政（健全化か積極財政か）は、政府の大きさとは別の軸として数える。</p>
   ${ideoBarHtml(gov,true)}
   <div class="kv"><span>自党本来の位置</span><b>${esc(describeIdeo(base))}</b></div>
   </div>
@@ -2894,158 +3100,158 @@ const EVENTS = [
  {id:"stock_crash", cat:"shock", title:"株価が急落", prob:0.014,
   text:"株式市場で株価が急落し、日経平均が大きく値を下げた。海外市場の混乱が発端とみられ、年金資産や企業業績への影響を懸念する声が広がっている。",
   opts:[
-   {label:"大型の経済対策で景気を下支え", detail:"財政出動で市場の不安を抑え込み、景気の腰折れを防ぐ", ideo:{gov:1.0}, eff:{business:1, elderly:1}, econ:1, fisc:-3, msg:"対策の表明で市場はひとまず落ち着きを取り戻した。規模の大きさに財政を懸念する声もある。"},
+   {label:"大型の経済対策で景気を下支え", detail:"財政出動で市場の不安を抑え込み、景気の腰折れを防ぐ", ideo:{gov:1.0,fisc:1.2}, eff:{business:1, elderly:1}, econ:1, fisc:-3, msg:"対策の表明で市場はひとまず落ち着きを取り戻した。規模の大きさに財政を懸念する声もある。"},
    {label:"日銀と連携し共同声明を出す", detail:"政府・日銀で冷静な対応を呼びかけ、市場の動揺を鎮める", eff:{business:1}, econ:1, msg:"共同声明が安心感を広げ、売りは一巡した。"},
-   {label:"家計への緊急支援を優先する", detail:"株価対策より生活支援を前面に出し、家計の下支えを急ぐ", ideo:{gov:0.8, cons:-0.4}, eff:{parents:1, elderly:1, business:-1}, fisc:-2, msg:"家計には好評だが、市場関係者からは物足りなさの声も出た。"},
-   {label:"市場の調整に委ね静観する", detail:"介入は最小限にとどめ、実体経済への影響を見極める", ideo:{gov:-1.0}, eff:{business:-2, elderly:-1}, econ:-1, msg:"「無策だ」との批判が出た一方、過剰反応を避けたとの評価もあった。"},
+   {label:"家計への緊急支援を優先する", detail:"株価対策より生活支援を前面に出し、家計の下支えを急ぐ", ideo:{gov:0.8, cons:-0.4,fisc:0.9}, eff:{parents:1, elderly:1, business:-1}, fisc:-2, msg:"家計には好評だが、市場関係者からは物足りなさの声も出た。"},
+   {label:"市場の調整に委ね静観する", detail:"介入は最小限にとどめ、実体経済への影響を見極める", ideo:{gov:-1.0,fisc:-0.8}, eff:{business:-2, elderly:-1}, econ:-1, msg:"「無策だ」との批判が出た一方、過剰反応を避けたとの評価もあった。"},
   ]},
  {id:"yen_plunge", cat:"shock", title:"円相場が急落", prob:0.014,
   text:"為替市場で円が短期間に急落し、輸入品やエネルギー価格のさらなる上昇が懸念されている。投機的な動きも指摘され、政府の対応が問われている。",
   opts:[
    {label:"為替介入に踏み切る", detail:"財務省が円買い介入を行い、投機的な動きを牽制する", eff:{business:1, elderly:1}, econ:1, msg:"介入で円は反発し、市場の警戒感は和らいだ。"},
    {label:"日銀と密に連携し引き締めも示唆", detail:"金融政策の見直しも視野に、日銀との連携を強める", eff:{business:-1, parents:1}, msg:"引き締め観測が広がり、円安には歯止めがかかった。"},
-   {label:"輸入企業・中小への支援に絞る", detail:"為替予約や価格転嫁の支援で、実体経済を守る", ideo:{gov:0.7}, eff:{business:1, rural:1}, fisc:-2, msg:"実務的な支援に、産業界から歓迎の声が上がった。"},
-   {label:"市場の動きとして静観する", detail:"介入の効果は限定的として、政府は距離を置く", ideo:{gov:-0.8}, eff:{all:-1}, msg:"「見て見ぬふり」との批判と、冷静さへの評価が交錯した。"},
+   {label:"輸入企業・中小への支援に絞る", detail:"為替予約や価格転嫁の支援で、実体経済を守る", ideo:{gov:0.7,fisc:0.7}, eff:{business:1, rural:1}, fisc:-2, msg:"実務的な支援に、産業界から歓迎の声が上がった。"},
+   {label:"市場の動きとして静観する", detail:"介入の効果は限定的として、政府は距離を置く", ideo:{gov:-0.8,fisc:-0.7}, eff:{all:-1}, msg:"「見て見ぬふり」との批判と、冷静さへの評価が交錯した。"},
   ]},
  {id:"oil_spike", cat:"shock", title:"原油価格が高騰", prob:0.014,
   text:"国際情勢の緊迫で原油価格が高騰し、ガソリンや電気料金への波及が避けられない情勢だ。輸送・農業・漁業など幅広い現場から悲鳴が上がっている。",
   opts:[
-   {label:"燃料補助金を拡充する", detail:"ガソリン・電気・ガスへの補助で価格上昇を抑える", ideo:{gov:0.9}, eff:{all:1, rural:2}, fisc:-3, msg:"価格の上昇が和らぎ、現場からは安堵の声。財政負担は重い。"},
+   {label:"燃料補助金を拡充する", detail:"ガソリン・電気・ガスへの補助で価格上昇を抑える", ideo:{gov:0.9,fisc:1.1}, eff:{all:1, rural:2}, fisc:-3, msg:"価格の上昇が和らぎ、現場からは安堵の声。財政負担は重い。"},
    {label:"備蓄石油を放出する", detail:"国家備蓄を取り崩して需給を緩和する", eff:{business:1, rural:1}, fisc:-1, msg:"放出の表明で、価格は小幅に落ち着いた。"},
-   {label:"エネルギー転換への投資を加速", detail:"危機を機に、省エネ・再エネへの投資を振り向ける", ideo:{cons:-0.5, gov:0.5}, eff:{youth:1, business:-1}, fisc:-2, msg:"若い世代には好評だが、即効性への疑問も出た。"},
-   {label:"価格は市場に委ねる", detail:"補助は行わず、価格シグナルで需要の調整を促す", ideo:{gov:-1.1}, eff:{all:-2, rural:-2}, econ:-1, msg:"物価の上昇が家計を直撃し、不満が広がった。"},
+   {label:"エネルギー転換への投資を加速", detail:"危機を機に、省エネ・再エネへの投資を振り向ける", ideo:{cons:-0.5, gov:0.5,fisc:0.8}, eff:{youth:1, business:-1}, fisc:-2, msg:"若い世代には好評だが、即効性への疑問も出た。"},
+   {label:"価格は市場に委ねる", detail:"補助は行わず、価格シグナルで需要の調整を促す", ideo:{gov:-1.1,fisc:-0.9}, eff:{all:-2, rural:-2}, econ:-1, msg:"物価の上昇が家計を直撃し、不満が広がった。"},
   ]},
  /* 感染症の拡大 */
  {id:"new_virus", cat:"infect", title:"新たな感染症が拡大", prob:0.013,
   text:"新たな感染症の国内での感染拡大が確認され、医療機関に患者が増え始めている。重症化率など不明な点も多く、国民の不安が高まっている。",
   opts:[
-   {label:"対策本部を格上げし強い措置を取る", detail:"首相直轄の対策本部で、検査・医療体制の拡充と行動の自粛要請を打ち出す", ideo:{gov:1.0}, eff:{elderly:2, parents:1}, fisc:-3, msg:"強い措置に安心の声。経済活動への影響を心配する声もある。"},
+   {label:"対策本部を格上げし強い措置を取る", detail:"首相直轄の対策本部で、検査・医療体制の拡充と行動の自粛要請を打ち出す", ideo:{gov:1.0,fisc:0.9}, eff:{elderly:2, parents:1}, fisc:-3, msg:"強い措置に安心の声。経済活動への影響を心配する声もある。"},
    {label:"医療体制の確保に集中する", detail:"行動制限は避け、病床と医療従事者の確保を最優先する", eff:{elderly:1, business:1}, fisc:-2, msg:"バランスの取れた対応との評価。感染の推移に注目が集まる。"},
    {label:"ワクチン・治療薬の確保を急ぐ", detail:"国内外の製薬企業と緊急契約し、供給体制を前倒しする", eff:{all:1}, fisc:-2, msg:"供給の見通しが立ったことで、不安はやや和らいだ。"},
-   {label:"過剰反応を避け平常を維持する", detail:"季節性の疾患と同様の扱いとし、社会経済活動を止めない", ideo:{gov:-0.9}, eff:{business:1, elderly:-2}, msg:"経済界は歓迎したが、高齢者層に不安が広がった。"},
+   {label:"過剰反応を避け平常を維持する", detail:"季節性の疾患と同様の扱いとし、社会経済活動を止めない", ideo:{gov:-0.9,fisc:-0.7}, eff:{business:1, elderly:-2}, msg:"経済界は歓迎したが、高齢者層に不安が広がった。"},
   ]},
  {id:"flu_wave", cat:"infect", title:"インフルエンザが大流行", prob:0.013, months:[11,12,1,2],
   text:"インフルエンザが全国的に大流行し、学級閉鎖や欠勤の増加が相次いでいる。医療機関の混雑も深刻だ。",
   opts:[
-   {label:"ワクチン接種の助成を拡大", detail:"高齢者と子どもの接種費用を助成し、流行の山を抑える", ideo:{gov:0.7}, eff:{elderly:2, parents:2}, fisc:-2, msg:"接種が進み、重症者は抑えられたとの報告が上がった。"},
+   {label:"ワクチン接種の助成を拡大", detail:"高齢者と子どもの接種費用を助成し、流行の山を抑える", ideo:{gov:0.7,fisc:0.7}, eff:{elderly:2, parents:2}, fisc:-2, msg:"接種が進み、重症者は抑えられたとの報告が上がった。"},
    {label:"医療機関への支援を前倒しする", detail:"発熱外来の体制強化に補助を出す", eff:{elderly:1, parents:1}, fisc:-1, msg:"現場の負担が和らぎ、対応が評価された。"},
    {label:"柔軟な働き方を呼びかける", detail:"官民にテレワークや時差出勤を要請し、感染機会を減らす", eff:{youth:1, parents:1}, msg:"呼びかけに応じる企業が増え、混雑は緩和された。"},
-   {label:"例年の流行として静観する", detail:"特別な対策は打ち出さない", ideo:{gov:-0.8}, eff:{elderly:-1, parents:-1}, msg:"「後手だ」との批判が医療現場から出た。"},
+   {label:"例年の流行として静観する", detail:"特別な対策は打ち出さない", ideo:{gov:-0.8,fisc:-0.7}, eff:{elderly:-1, parents:-1}, msg:"「後手だ」との批判が医療現場から出た。"},
   ]},
  {id:"drug_shortage", cat:"infect", title:"医薬品の供給不安が広がる", prob:0.010,
   text:"一部の医薬品で供給不安が広がり、薬局で代替薬への切り替えが相次いでいる。患者団体からは早急な対応を求める声が上がっている。",
   opts:[
-   {label:"増産支援と備蓄の放出を行う", detail:"製薬企業への増産要請と支援、国の備蓄分を市場に回す", ideo:{gov:0.8}, eff:{elderly:2, parents:1}, fisc:-2, msg:"供給の見通しが示され、現場の不安は和らいだ。"},
-   {label:"薬価を見直し採算を改善する", detail:"不採算品目の薬価を引き上げ、生産を続けられる環境を整える", ideo:{gov:-0.3}, eff:{elderly:1, business:1}, fisc:-1, msg:"業界は歓迎。医療費の増加を懸念する声もある。"},
+   {label:"増産支援と備蓄の放出を行う", detail:"製薬企業への増産要請と支援、国の備蓄分を市場に回す", ideo:{gov:0.8,fisc:0.7}, eff:{elderly:2, parents:1}, fisc:-2, msg:"供給の見通しが示され、現場の不安は和らいだ。"},
+   {label:"薬価を見直し採算を改善する", detail:"不採算品目の薬価を引き上げ、生産を続けられる環境を整える", ideo:{gov:-0.3,fisc:0.2}, eff:{elderly:1, business:1}, fisc:-1, msg:"業界は歓迎。医療費の増加を懸念する声もある。"},
    {label:"海外からの緊急輸入を手配する", detail:"手続きを迅速化し、同成分の薬を確保する", eff:{elderly:1}, fisc:-1, msg:"一時的な不足は緩和された。"},
-   {label:"市場の調整に委ねる", detail:"行政の介入は最小限にとどめる", ideo:{gov:-1.0}, eff:{elderly:-2}, msg:"患者団体から強い批判が出た。"},
+   {label:"市場の調整に委ねる", detail:"行政の介入は最小限にとどめる", ideo:{gov:-1.0,fisc:-0.8}, eff:{elderly:-2}, msg:"患者団体から強い批判が出た。"},
   ]},
  /* サイバー攻撃・大規模システム障害 */
  {id:"cyber_gov", cat:"cyber", title:"政府機関にサイバー攻撃", prob:0.013,
   text:"政府機関のシステムが大規模なサイバー攻撃を受け、一部の行政サービスが停止した。攻撃元の特定は進んでおらず、安全保障上の問題としても注目されている。",
   opts:[
-   {label:"対策本部を設置し徹底調査する", detail:"官邸主導で被害の全容解明と再発防止に当たる", ideo:{hawk:0.5, gov:0.6}, eff:{all:1}, fisc:-1, msg:"迅速な体制づくりが評価された。調査の行方に注目が集まる。"},
-   {label:"同盟国と連携して対処する", detail:"情報共有と共同の対抗措置を進める", ideo:{hawk:0.8}, eff:{business:1}, fisc:-1, msg:"国際連携の姿勢が評価された。"},
+   {label:"対策本部を設置し徹底調査する", detail:"官邸主導で被害の全容解明と再発防止に当たる", ideo:{hawk:0.5, gov:0.6,fisc:0.4}, eff:{all:1}, fisc:-1, msg:"迅速な体制づくりが評価された。調査の行方に注目が集まる。"},
+   {label:"同盟国と連携して対処する", detail:"情報共有と共同の対抗措置を進める", ideo:{hawk:0.8,fisc:0.2}, eff:{business:1}, fisc:-1, msg:"国際連携の姿勢が評価された。"},
    {label:"民間のセキュリティ人材と連携する", detail:"官民の緊急チームで防御と復旧を固める", eff:{youth:1, business:1}, fisc:-1, msg:"民間の知見を生かした対応に、好意的な評価が出た。"},
    {label:"公表は最小限にし復旧を優先する", detail:"混乱を避けるため、復旧を優先し公表は必要最小限にとどめる", eff:{all:-2, youth:-1}, msg:"「隠している」との批判が後から強まった。"},
   ]},
  {id:"payment_outage", cat:"cyber", title:"決済システムで大規模障害", prob:0.013,
   text:"銀行やキャッシュレス決済のシステム障害が全国で発生し、買い物や送金ができない混乱が広がった。復旧の見通しを巡り、金融当局の対応が問われている。",
   opts:[
-   {label:"金融機関に総点検を指示する", detail:"当局が全金融機関にシステムの総点検と再発防止策の報告を求める", ideo:{gov:0.7}, eff:{all:1}, msg:"厳しい姿勢が、利用者の安心感につながった。"},
-   {label:"被害者への補償の枠組みを用意する", detail:"障害で生じた損失への補償を後押しする", ideo:{gov:0.6}, eff:{parents:1, elderly:1}, fisc:-1, msg:"利用者からは歓迎の声が上がった。"},
+   {label:"金融機関に総点検を指示する", detail:"当局が全金融機関にシステムの総点検と再発防止策の報告を求める", ideo:{gov:0.7,fisc:0.1}, eff:{all:1}, msg:"厳しい姿勢が、利用者の安心感につながった。"},
+   {label:"被害者への補償の枠組みを用意する", detail:"障害で生じた損失への補償を後押しする", ideo:{gov:0.6,fisc:0.5}, eff:{parents:1, elderly:1}, fisc:-1, msg:"利用者からは歓迎の声が上がった。"},
    {label:"多様な決済手段の確保を促す", detail:"デジタル一辺倒のリスクを認め、現金も含めた備えを呼びかける", eff:{elderly:1, rural:1}, msg:"現場の実感に沿った発信と受け止められた。"},
-   {label:"原因究明は事業者に委ね静観する", detail:"行政は報告を受けて判断する立場を貫く", ideo:{gov:-0.9}, eff:{all:-1, business:-1}, msg:"「他人事だ」との批判が出た。"},
+   {label:"原因究明は事業者に委ね静観する", detail:"行政は報告を受けて判断する立場を貫く", ideo:{gov:-0.9,fisc:-0.7}, eff:{all:-1, business:-1}, msg:"「他人事だ」との批判が出た。"},
   ]},
  {id:"telecom_outage", cat:"cyber", title:"通信インフラで大規模障害", prob:0.011,
   text:"大手通信事業者のネットワーク障害で、携帯電話やインターネットが広範囲でつながりにくい状態が続いている。緊急通報への影響も懸念されている。",
   opts:[
    {label:"事業者に復旧と説明を強く求める", detail:"行政指導を行い、経過の随時公表を求める", eff:{all:1}, msg:"厳しい姿勢に、利用者から支持が集まった。"},
-   {label:"他社回線への乗り換えを支援する", detail:"臨時の相互接続や公衆Wi-Fiの開放を進める", ideo:{gov:0.5}, eff:{urban:1, youth:1}, fisc:-1, msg:"機転の利いた対応と評価された。"},
-   {label:"通信網の冗長化へ投資を支援する", detail:"インフラの多重化に国も費用を負担する", ideo:{gov:0.9}, eff:{business:1, rural:1}, fisc:-2, msg:"将来への備えとして評価された。"},
-   {label:"事業者の責任として静観する", detail:"行政の関与は報告の聴取にとどめる", ideo:{gov:-0.8}, eff:{all:-1}, msg:"生活への影響の大きさに、批判が集まった。"},
+   {label:"他社回線への乗り換えを支援する", detail:"臨時の相互接続や公衆Wi-Fiの開放を進める", ideo:{gov:0.5,fisc:0.4}, eff:{urban:1, youth:1}, fisc:-1, msg:"機転の利いた対応と評価された。"},
+   {label:"通信網の冗長化へ投資を支援する", detail:"インフラの多重化に国も費用を負担する", ideo:{gov:0.9,fisc:0.8}, eff:{business:1, rural:1}, fisc:-2, msg:"将来への備えとして評価された。"},
+   {label:"事業者の責任として静観する", detail:"行政の関与は報告の聴取にとどめる", ideo:{gov:-0.8,fisc:-0.7}, eff:{all:-1}, msg:"生活への影響の大きさに、批判が集まった。"},
   ]},
  /* 近隣国の軍事的緊張 */
  {id:"missile_launch", cat:"military", title:"近隣国がミサイルを発射", prob:0.014,
   text:"近隣国が弾道ミサイルを発射し、日本の排他的経済水域の内外に落下したとみられる。国民の間に不安が広がり、政府の対応が問われている。",
   opts:[
-   {label:"断固として抗議し制裁も検討する", detail:"国連安保理への働きかけと、独自制裁の検討を表明する", ideo:{hawk:1.0}, eff:{all:1, elderly:1}, msg:"毅然とした対応に支持が集まった。"},
-   {label:"同盟国と連携し警戒を強化する", detail:"情報収集と警戒監視を強化し、共同声明を出す", ideo:{hawk:0.6}, eff:{all:1}, fisc:-1, msg:"連携の確認が安心感につながった。"},
-   {label:"防衛力の強化を前倒しする", detail:"関連予算の増額と装備の前倒し配備を打ち出す", ideo:{hawk:1.2, gov:0.4}, eff:{rural:1, youth:-1}, fisc:-3, msg:"安全保障の強化を評価する声と、財政や平和主義の観点からの懸念が並んだ。"},
-   {label:"対話の窓は閉ざさないと強調する", detail:"抗議と併せ、対話再開の呼びかけも続ける", ideo:{hawk:-0.7}, eff:{youth:1, elderly:-1}, msg:"「弱腰」との批判と、冷静さへの評価が交錯した。"},
+   {label:"断固として抗議し制裁も検討する", detail:"国連安保理への働きかけと、独自制裁の検討を表明する", ideo:{hawk:1.0,fisc:0}, eff:{all:1, elderly:1}, msg:"毅然とした対応に支持が集まった。"},
+   {label:"同盟国と連携し警戒を強化する", detail:"情報収集と警戒監視を強化し、共同声明を出す", ideo:{hawk:0.6,fisc:0.3}, eff:{all:1}, fisc:-1, msg:"連携の確認が安心感につながった。"},
+   {label:"防衛力の強化を前倒しする", detail:"関連予算の増額と装備の前倒し配備を打ち出す", ideo:{hawk:1.2, gov:0.4,fisc:1.1}, eff:{rural:1, youth:-1}, fisc:-3, msg:"安全保障の強化を評価する声と、財政や平和主義の観点からの懸念が並んだ。"},
+   {label:"対話の窓は閉ざさないと強調する", detail:"抗議と併せ、対話再開の呼びかけも続ける", ideo:{hawk:-0.7,fisc:0}, eff:{youth:1, elderly:-1}, msg:"「弱腰」との批判と、冷静さへの評価が交錯した。"},
   ]},
  {id:"sea_incursion", cat:"military", title:"領海周辺への接近が相次ぐ", prob:0.013,
   text:"近隣国の公船や艦艇が領海周辺に繰り返し接近し、現場の緊張が高まっている。漁業関係者からも不安の声が上がっている。",
   opts:[
-   {label:"警戒監視の体制を増強する", detail:"海上保安と自衛隊の巡視体制を厚くし、常時監視を続ける", ideo:{hawk:0.8}, eff:{rural:1, elderly:1}, fisc:-2, msg:"現場の安心につながったとの声が上がった。"},
+   {label:"警戒監視の体制を増強する", detail:"海上保安と自衛隊の巡視体制を厚くし、常時監視を続ける", ideo:{hawk:0.8,fisc:0.7}, eff:{rural:1, elderly:1}, fisc:-2, msg:"現場の安心につながったとの声が上がった。"},
    {label:"外交ルートで厳重に抗議する", detail:"抗議を重ね、国際社会にも実態を発信する", eff:{all:1}, msg:"粘り強い外交姿勢が報じられた。"},
-   {label:"衝突回避の仕組みづくりを提案する", detail:"ホットラインの整備など、危機管理の枠組みを呼びかける", ideo:{hawk:-0.4}, eff:{all:1}, msg:"現実的な対応との評価が出た。"},
+   {label:"衝突回避の仕組みづくりを提案する", detail:"ホットラインの整備など、危機管理の枠組みを呼びかける", ideo:{hawk:-0.4,fisc:0}, eff:{all:1}, msg:"現実的な対応との評価が出た。"},
    {label:"地元漁業者への支援を表明する", detail:"警戒海域での操業への影響に、補償と支援を用意する", eff:{rural:2}, fisc:-1, msg:"地元からは歓迎の声が上がった。"},
   ]},
  {id:"big_exercise", cat:"military", title:"近隣国が大規模な軍事演習", prob:0.011,
   text:"近隣国が日本周辺で大規模な軍事演習を実施し、航空機や艦艇の活動が活発化している。直接の被害はないものの、地域の緊張が高まっている。",
   opts:[
    {label:"情報収集と警戒監視を強化する", detail:"演習の動向を注視し、国民への情報提供を徹底する", eff:{all:1}, fisc:-1, msg:"冷静な対応が評価された。"},
-   {label:"同盟国との共同訓練で牽制する", detail:"抑止力の維持を示すため、共同訓練を実施する", ideo:{hawk:0.9}, eff:{elderly:1, youth:-1}, fisc:-2, msg:"抑止の姿勢を評価する声と、緊張の高まりを懸念する声が並んだ。"},
-   {label:"緊張緩和へ対話を呼びかける", detail:"軍事的な応酬を避け、外交的な働きかけを強める", ideo:{hawk:-0.8}, eff:{youth:1}, msg:"平和的な姿勢への支持と、「甘い」との批判が交錯した。"},
-   {label:"恒例の演習として静観する", detail:"過剰な反応は避け、特別な対応は取らない", ideo:{gov:-0.5}, eff:{all:-1}, msg:"「危機感が薄い」との指摘が出た。"},
+   {label:"同盟国との共同訓練で牽制する", detail:"抑止力の維持を示すため、共同訓練を実施する", ideo:{hawk:0.9,fisc:0.6}, eff:{elderly:1, youth:-1}, fisc:-2, msg:"抑止の姿勢を評価する声と、緊張の高まりを懸念する声が並んだ。"},
+   {label:"緊張緩和へ対話を呼びかける", detail:"軍事的な応酬を避け、外交的な働きかけを強める", ideo:{hawk:-0.8,fisc:0}, eff:{youth:1}, msg:"平和的な姿勢への支持と、「甘い」との批判が交錯した。"},
+   {label:"恒例の演習として静観する", detail:"過剰な反応は避け、特別な対応は取らない", ideo:{gov:-0.5,fisc:-0.4}, eff:{all:-1}, msg:"「危機感が薄い」との指摘が出た。"},
   ]},
  /* 大企業の倒産・大量解雇 */
  {id:"big_bankruptcy", cat:"corp", title:"大手企業が経営破綻", prob:0.013,
   text:"長い歴史を持つ大手メーカーが経営破綻し、再建手続きに入った。取引先や雇用への波及が懸念され、地域経済への影響も大きい。",
   opts:[
-   {label:"雇用と取引先の支援に全力を挙げる", detail:"再就職支援と、取引先への資金繰り支援を矢継ぎ早に打ち出す", ideo:{gov:0.9}, eff:{rural:2, business:1}, fisc:-2, msg:"現場に寄り添う姿勢が評価された。"},
-   {label:"公的な事業再生の枠組みで関与する", detail:"産業再生の仕組みで国が関与し、事業と雇用を守る", ideo:{gov:1.2}, eff:{rural:1, business:-1}, fisc:-3, msg:"雇用の維持は歓迎されたが、「救済ありき」への批判も出た。"},
-   {label:"民間の再建スポンサー探しを後押しする", detail:"国は環境整備に徹し、再建は民間の力で進める", ideo:{gov:-0.6}, eff:{business:1, rural:-1}, msg:"経済界は評価したが、地元には不安が残った。"},
-   {label:"市場の新陳代謝として受け止める", detail:"個別企業の救済には踏み込まない", ideo:{gov:-1.1}, eff:{business:-1, rural:-2}, msg:"冷たさへの批判が、地元を中心に広がった。"},
+   {label:"雇用と取引先の支援に全力を挙げる", detail:"再就職支援と、取引先への資金繰り支援を矢継ぎ早に打ち出す", ideo:{gov:0.9,fisc:0.8}, eff:{rural:2, business:1}, fisc:-2, msg:"現場に寄り添う姿勢が評価された。"},
+   {label:"公的な事業再生の枠組みで関与する", detail:"産業再生の仕組みで国が関与し、事業と雇用を守る", ideo:{gov:1.2,fisc:1.1}, eff:{rural:1, business:-1}, fisc:-3, msg:"雇用の維持は歓迎されたが、「救済ありき」への批判も出た。"},
+   {label:"民間の再建スポンサー探しを後押しする", detail:"国は環境整備に徹し、再建は民間の力で進める", ideo:{gov:-0.6,fisc:-0.4}, eff:{business:1, rural:-1}, msg:"経済界は評価したが、地元には不安が残った。"},
+   {label:"市場の新陳代謝として受け止める", detail:"個別企業の救済には踏み込まない", ideo:{gov:-1.1,fisc:-0.8}, eff:{business:-1, rural:-2}, msg:"冷たさへの批判が、地元を中心に広がった。"},
   ]},
  {id:"mass_layoff", cat:"corp", title:"大量解雇・工場閉鎖が発表される", prob:0.011,
   text:"大手企業が国内工場の閉鎖と大規模な人員削減を発表した。城下町型の地域では、街全体への影響が心配されている。",
   opts:[
-   {label:"雇用対策本部を地元に設置する", detail:"ハローワークの増員と職業訓練、企業誘致を一体で進める", ideo:{gov:0.8}, eff:{rural:2}, fisc:-2, msg:"地元からは「寄り添ってくれている」との声が上がった。"},
+   {label:"雇用対策本部を地元に設置する", detail:"ハローワークの増員と職業訓練、企業誘致を一体で進める", ideo:{gov:0.8,fisc:0.8}, eff:{rural:2}, fisc:-2, msg:"地元からは「寄り添ってくれている」との声が上がった。"},
    {label:"経済界に雇用の維持努力を求める", detail:"産業界全体に、雇用の安定への配慮を要請する", eff:{business:-1, rural:1}, msg:"要請の実効性を疑問視する声もある。"},
-   {label:"成長分野への転職支援に集中する", detail:"学び直しと成長産業への移動を支援する", ideo:{gov:-0.2}, eff:{youth:1, rural:-1}, fisc:-1, msg:"若い世代には前向きに受け止められた。"},
-   {label:"個別企業の経営判断として静観する", detail:"行政の介入は控える", ideo:{gov:-1.0}, eff:{rural:-2, elderly:-1}, msg:"地元の落胆は大きい。"},
+   {label:"成長分野への転職支援に集中する", detail:"学び直しと成長産業への移動を支援する", ideo:{gov:-0.2,fisc:0.3}, eff:{youth:1, rural:-1}, fisc:-1, msg:"若い世代には前向きに受け止められた。"},
+   {label:"個別企業の経営判断として静観する", detail:"行政の介入は控える", ideo:{gov:-1.0,fisc:-0.8}, eff:{rural:-2, elderly:-1}, msg:"地元の落胆は大きい。"},
   ]},
  {id:"sme_chain", cat:"corp", title:"中小企業の倒産が増加", prob:0.010,
   text:"資材高と人手不足を背景に、中小企業の倒産が増え続けている。地域の雇用と商店街の灯をどう守るかが問われている。",
   opts:[
-   {label:"資金繰り支援を拡充する", detail:"信用保証と低利融資の枠を広げ、倒産の連鎖を止める", ideo:{gov:0.9}, eff:{business:2, rural:1}, fisc:-2, msg:"経営者から歓迎の声が相次いだ。"},
+   {label:"資金繰り支援を拡充する", detail:"信用保証と低利融資の枠を広げ、倒産の連鎖を止める", ideo:{gov:0.9,fisc:0.9}, eff:{business:2, rural:1}, fisc:-2, msg:"経営者から歓迎の声が相次いだ。"},
    {label:"価格転嫁の徹底を後押しする", detail:"大企業との取引条件の適正化を強く促す", eff:{business:1, rural:1}, msg:"実務的な対策として評価された。"},
    {label:"事業承継・再編を支援する", detail:"後継者不足の企業の譲渡や統合を後押しする", eff:{business:1}, fisc:-1, msg:"静かだが着実な対策との評価が出た。"},
-   {label:"淘汰はやむを得ないと静観する", detail:"支援は真に必要な先に絞る", ideo:{gov:-1.0}, eff:{business:-2, rural:-1}, msg:"「切り捨てだ」との批判が出た。"},
+   {label:"淘汰はやむを得ないと静観する", detail:"支援は真に必要な先に絞る", ideo:{gov:-1.0,fisc:-0.7}, eff:{business:-2, rural:-1}, msg:"「切り捨てだ」との批判が出た。"},
   ]},
  /* SNS炎上・フェイクニュース拡散 */
  {id:"fake_news", cat:"sns", title:"フェイクニュースが拡散", prob:0.014,
   text:"政権の政策を巡る誤った情報がSNSで急速に拡散し、事実と異なる批判が広がっている。海外からの組織的な関与を疑う指摘もある。",
   opts:[
    {label:"根拠を示した正確な発信を強化する", detail:"官邸と関係省庁で、事実に基づく説明を矢継ぎ早に出す", eff:{youth:1, all:1}, msg:"丁寧な発信が徐々に浸透し、誤情報は下火になった。"},
-   {label:"プラットフォームに対策を求める", detail:"事業者へ、偽情報への対応と透明性の確保を要請する", ideo:{gov:0.6}, eff:{youth:1}, msg:"事業者側も対応を表明。表現の自由との兼ね合いを問う声も出た。"},
-   {label:"悪質な偽情報への法規制を検討する", detail:"法的な枠組みづくりに着手する", ideo:{gov:0.9, cons:0.3}, eff:{elderly:1, youth:-1}, msg:"「言論統制につながる」との懸念も出た。"},
-   {label:"言論の自由として静観する", detail:"政府が個別の言説に介入することは避ける", ideo:{gov:-0.7, cons:-0.3}, eff:{all:-1}, msg:"誤情報の拡散は続いたが、介入しない姿勢への評価も一部にあった。"},
+   {label:"プラットフォームに対策を求める", detail:"事業者へ、偽情報への対応と透明性の確保を要請する", ideo:{gov:0.6,fisc:0.1}, eff:{youth:1}, msg:"事業者側も対応を表明。表現の自由との兼ね合いを問う声も出た。"},
+   {label:"悪質な偽情報への法規制を検討する", detail:"法的な枠組みづくりに着手する", ideo:{gov:0.9, cons:0.3,fisc:0.2}, eff:{elderly:1, youth:-1}, msg:"「言論統制につながる」との懸念も出た。"},
+   {label:"言論の自由として静観する", detail:"政府が個別の言説に介入することは避ける", ideo:{gov:-0.7, cons:-0.3,fisc:-0.5}, eff:{all:-1}, msg:"誤情報の拡散は続いたが、介入しない姿勢への評価も一部にあった。"},
   ]},
  {id:"sns_backlash", cat:"sns", title:"SNSで政権批判が炎上", prob:0.013,
   text:"政権の発言や政策の一部がSNSで大きな批判を集め、関連ワードがトレンドを占拠している。若い世代を中心に反発が広がっている。",
   opts:[
    {label:"首相自ら動画で説明する", detail:"短い動画で、経緯と意図を自分の言葉で語る", eff:{youth:2}, msg:"率直な発信が若い世代に届き、炎上は収束に向かった。"},
    {label:"官房長官が丁寧に説明する", detail:"定例会見で事実関係を整理して示す", eff:{all:1}, msg:"落ち着いた説明で、批判はやや和らいだ。"},
-   {label:"批判を受け止め政策を見直す", detail:"指摘のあった部分は修正する姿勢を示す", ideo:{gov:0.4}, eff:{youth:1, parents:1}, msg:"柔軟な対応が評価された。一方で「ぶれた」との声も出た。"},
+   {label:"批判を受け止め政策を見直す", detail:"指摘のあった部分は修正する姿勢を示す", ideo:{gov:0.4,fisc:0.1}, eff:{youth:1, parents:1}, msg:"柔軟な対応が評価された。一方で「ぶれた」との声も出た。"},
    {label:"一部の声として静観する", detail:"世論全体の動向を見極める", eff:{youth:-2, all:-1}, msg:"「無視された」との受け止めが広がり、批判は長引いた。"},
   ]},
  {id:"ai_fake", cat:"sns", title:"なりすまし偽情報が拡散", prob:0.011,
   text:"著名な企業や公的機関を騙る偽の発表がSNSで拡散し、一時、市場や問い合わせ窓口が混乱した。生成AIによる精巧な偽情報も確認されている。",
   opts:[
    {label:"注意喚起と削除要請を迅速に行う", detail:"公式チャネルで否定を発信し、事業者へ削除を求める", eff:{all:1}, msg:"素早い否定で、混乱は短時間で収まった。"},
-   {label:"AI偽情報への対策会議を設置する", detail:"技術と法制度の両面から対策を検討する", ideo:{gov:0.6}, eff:{business:1, youth:1}, fisc:-1, msg:"先回りの姿勢が評価された。"},
-   {label:"刑事告発も含め厳しく対処する", detail:"悪質な発信者への法的措置を進める", ideo:{hawk:0.3, gov:0.5}, eff:{elderly:1}, msg:"抑止への期待と、過剰対応への懸念が並んだ。"},
-   {label:"国民への注意喚起にとどめる", detail:"行政の関与は注意喚起の範囲に限る", ideo:{gov:-0.8}, eff:{all:-1}, msg:"具体策のなさに、物足りなさの声が出た。"},
+   {label:"AI偽情報への対策会議を設置する", detail:"技術と法制度の両面から対策を検討する", ideo:{gov:0.6,fisc:0.3}, eff:{business:1, youth:1}, fisc:-1, msg:"先回りの姿勢が評価された。"},
+   {label:"刑事告発も含め厳しく対処する", detail:"悪質な発信者への法的措置を進める", ideo:{hawk:0.3, gov:0.5,fisc:0.1}, eff:{elderly:1}, msg:"抑止への期待と、過剰対応への懸念が並んだ。"},
+   {label:"国民への注意喚起にとどめる", detail:"行政の関与は注意喚起の範囲に限る", ideo:{gov:-0.8,fisc:-0.6}, eff:{all:-1}, msg:"具体策のなさに、物足りなさの声が出た。"},
   ]},
  /* 大型国際イベント（プラス系） */
  {id:"sports_fest", cat:"big_event", title:"国際大会で日本選手が躍進", prob:0.011, months:[2,7,8],
   text:"国際スポーツ大会で日本選手のメダルラッシュが続き、国中が沸いている。この追い風をどう活かすかが注目されている。",
   opts:[
    {label:"選手団を祝福し官邸に招く", detail:"健闘を称え、スポーツ振興への決意も示す", eff:{all:2, youth:1}, msg:"祝福の様子が好意的に報じられ、支持率にも追い風となった。"},
-   {label:"スポーツ予算の拡充を表明する", detail:"次世代の育成と施設整備への投資を打ち出す", ideo:{gov:0.7}, eff:{youth:1, parents:1}, fisc:-1, msg:"将来への投資として歓迎された。"},
+   {label:"スポーツ予算の拡充を表明する", detail:"次世代の育成と施設整備への投資を打ち出す", ideo:{gov:0.7,fisc:0.6}, eff:{youth:1, parents:1}, fisc:-1, msg:"将来への投資として歓迎された。"},
    {label:"経済効果を成長戦略に結びつける", detail:"インバウンドと地域活性化の好機として政策に位置づける", eff:{business:1, rural:1}, fisc:-1, msg:"経済界から歓迎の声が上がった。"},
    {label:"静かに見守り政治色を出さない", detail:"選手の舞台に政治を持ち込まない姿勢を貫く", eff:{all:1}, msg:"節度ある対応と評価された。"},
   ]},
@@ -3061,7 +3267,7 @@ const EVENTS = [
   text:"日本が主催する国際会議が成功裏に閉幕し、議長国としての調整力が各国から評価された。共同声明の取りまとめも、首相のリーダーシップの成果と報じられている。",
   opts:[
    {label:"成果を積極的に発信する", detail:"会見で日本の存在感の高まりをアピールする", eff:{all:2, urban:1}, msg:"外交成果が好意的に報じられ、支持率にも追い風となった。"},
-   {label:"共同声明の実行計画を即座に発表する", detail:"合意を形にするための国内の段取りを示す", ideo:{gov:0.4}, eff:{all:1}, fisc:-1, msg:"実行への本気度が評価された。"},
+   {label:"共同声明の実行計画を即座に発表する", detail:"合意を形にするための国内の段取りを示す", ideo:{gov:0.4,fisc:0.3}, eff:{all:1}, fisc:-1, msg:"実行への本気度が評価された。"},
    {label:"連携を深めた国々との関係拡大を進める", detail:"次の国際課題への布石として、協力関係を広げる", eff:{business:1}, fisc:-1, msg:"着実な外交との評価が出た。"},
    {label:"国内課題への集中を強調する", detail:"外交の成果は認めつつ、内政の立て直しを前面に出す", eff:{elderly:1, rural:1}, msg:"地に足の着いた姿勢と受け止められた。"},
   ]},
@@ -3070,50 +3276,50 @@ const EVENTS = [
   text:"少雨と猛暑で各地のダムの貯水率が低下し、取水制限が始まった地域が出ている。農業用水や生活用水への影響が広がっている。",
   opts:[
    {label:"節水の呼びかけと応急給水を行う", detail:"国民への節水要請と、影響地域への給水支援を行う", eff:{all:1, rural:1}, fisc:-1, msg:"冷静な呼びかけで、大きな混乱は避けられた。"},
-   {label:"農業・産業用水を優先的に配分する", detail:"被害の大きい分野へ水を融通し、補償も用意する", ideo:{gov:0.7}, eff:{rural:2, business:1}, fisc:-2, msg:"現場からは歓迎の声が上がった。"},
-   {label:"水インフラへの緊急投資を行う", detail:"老朽化した水道・ダムの改修を前倒しする", ideo:{gov:1.0}, eff:{rural:1, urban:1}, fisc:-3, msg:"将来への備えとして評価された。"},
-   {label:"自治体の対応に委ねる", detail:"国は情報提供にとどめる", ideo:{gov:-0.9}, eff:{rural:-2, all:-1}, msg:"「他人事だ」と影響地域から批判が出た。"},
+   {label:"農業・産業用水を優先的に配分する", detail:"被害の大きい分野へ水を融通し、補償も用意する", ideo:{gov:0.7,fisc:0.8}, eff:{rural:2, business:1}, fisc:-2, msg:"現場からは歓迎の声が上がった。"},
+   {label:"水インフラへの緊急投資を行う", detail:"老朽化した水道・ダムの改修を前倒しする", ideo:{gov:1.0,fisc:1.1}, eff:{rural:1, urban:1}, fisc:-3, msg:"将来への備えとして評価された。"},
+   {label:"自治体の対応に委ねる", detail:"国は情報提供にとどめる", ideo:{gov:-0.9,fisc:-0.7}, eff:{rural:-2, all:-1}, msg:"「他人事だ」と影響地域から批判が出た。"},
   ]},
  {id:"heatwave_long", cat:"drought", title:"猛暑が長期化", prob:0.013, months:[7,8,9],
   text:"猛暑が長期化し、電力需要の逼迫と農作物への被害、熱中症の増加が同時に進んでいる。秋の実りへの影響も懸念されている。",
   opts:[
    {label:"電力の安定供給と節電要請を両立させる", detail:"供給力の確保と、無理のない節電の呼びかけを行う", eff:{all:1, business:1}, fisc:-1, msg:"大きな停電なく乗り切ることができた。"},
-   {label:"農家への緊急支援を行う", detail:"高温被害への補償と、暑さに強い品種への転換支援を行う", ideo:{gov:0.8}, eff:{rural:2}, fisc:-2, msg:"生産現場から安堵の声が上がった。"},
+   {label:"農家への緊急支援を行う", detail:"高温被害への補償と、暑さに強い品種への転換支援を行う", ideo:{gov:0.8,fisc:0.8}, eff:{rural:2}, fisc:-2, msg:"生産現場から安堵の声が上がった。"},
    {label:"学校・職場の暑さ対策を徹底する", detail:"冷房の設置加速と、作業基準の見直しを進める", eff:{parents:2, youth:1}, fisc:-1, msg:"子育て世代を中心に好評だった。"},
-   {label:"気候変動への適応策を加速する", detail:"危機を機に、適応策と排出削減を前倒しする", ideo:{cons:-0.6, gov:0.6}, eff:{youth:1, elderly:-1}, fisc:-2, msg:"若い世代は歓迎した一方、高齢者層には負担への不安も出た。"},
+   {label:"気候変動への適応策を加速する", detail:"危機を機に、適応策と排出削減を前倒しする", ideo:{cons:-0.6, gov:0.6,fisc:0.8}, eff:{youth:1, elderly:-1}, fisc:-2, msg:"若い世代は歓迎した一方、高齢者層には負担への不安も出た。"},
   ]},
  {id:"crop_damage", cat:"drought", title:"高温・干ばつで農作物に被害", prob:0.011, months:[7,8,9,10],
   text:"高温と干ばつの影響で、米や野菜の生育不良が各地で報告されている。価格の上昇と農家の収入減が心配されている。",
   opts:[
    {label:"備蓄米の放出で価格を安定させる", detail:"需給を緩和し、消費者の不安を抑える", eff:{all:1, parents:1}, fisc:-1, msg:"価格は落ち着き、家計から安堵の声が上がった。"},
-   {label:"被害農家への補償を手厚くする", detail:"収入保険の迅速な支払いと追加支援を行う", ideo:{gov:0.9}, eff:{rural:2}, fisc:-2, msg:"生産現場で評価された。"},
+   {label:"被害農家への補償を手厚くする", detail:"収入保険の迅速な支払いと追加支援を行う", ideo:{gov:0.9,fisc:0.9}, eff:{rural:2}, fisc:-2, msg:"生産現場で評価された。"},
    {label:"輸入の拡大で供給を確保する", detail:"一時的に輸入枠を広げ、品不足を防ぐ", eff:{urban:1, rural:-1}, msg:"消費者は歓迎したが、生産者には不満も残った。"},
-   {label:"市場の調整に委ねる", detail:"価格変動は需給の結果として受け止める", ideo:{gov:-1.0}, eff:{rural:-2, elderly:-1}, msg:"食卓への影響に批判が集まった。"},
+   {label:"市場の調整に委ねる", detail:"価格変動は需給の結果として受け止める", ideo:{gov:-1.0,fisc:-0.8}, eff:{rural:-2, elderly:-1}, msg:"食卓への影響に批判が集まった。"},
   ]},
  /* エネルギー施設のトラブル */
  {id:"plant_stop", cat:"energy", title:"発電所のトラブルで電力が逼迫", prob:0.013,
   text:"大規模発電所のトラブル停止が重なり、電力需給が逼迫している。節電への協力を呼びかけるかどうかの判断を迫られている。",
   opts:[
    {label:"需給対策を総動員し節電も要請する", detail:"予備電源の稼働と節電要請で乗り切る", eff:{all:1}, fisc:-1, msg:"停電は回避され、対応が評価された。"},
-   {label:"休止中の火力発電の再稼働を急ぐ", detail:"安全確認のうえ、休止中の発電所を動かす", ideo:{cons:0.4, gov:0.4}, eff:{business:2, urban:1}, fisc:-1, msg:"産業界は歓迎。環境面の懸念も出た。"},
-   {label:"原発の再稼働手続きを加速する", detail:"審査の迅速化を促し、供給力を底上げする", ideo:{cons:0.7, hawk:0.2, gov:0.3}, eff:{business:1, youth:-2, elderly:-1}, msg:"賛否が大きく割れ、議論が沸騰した。"},
+   {label:"休止中の火力発電の再稼働を急ぐ", detail:"安全確認のうえ、休止中の発電所を動かす", ideo:{cons:0.4, gov:0.4,fisc:0.3}, eff:{business:2, urban:1}, fisc:-1, msg:"産業界は歓迎。環境面の懸念も出た。"},
+   {label:"原発の再稼働手続きを加速する", detail:"審査の迅速化を促し、供給力を底上げする", ideo:{cons:0.7, hawk:0.2, gov:0.3,fisc:0.1}, eff:{business:1, youth:-2, elderly:-1}, msg:"賛否が大きく割れ、議論が沸騰した。"},
    {label:"計画停電も視野に正直に説明する", detail:"最悪の場合は計画停電に踏み切ると率直に示す", eff:{elderly:1, all:-1}, msg:"正直さへの評価と、不安の声が交錯した。"},
   ]},
  {id:"gas_trouble", cat:"energy", title:"ガス・燃料の調達に支障", prob:0.010,
   text:"液化天然ガス（LNG）の調達に支障が出て、都市ガスや発電用燃料の確保に黄信号が灯っている。寒い時期を控え、代替調達が急務だ。",
   opts:[
    {label:"産出国への緊急要請と追加調達を行う", detail:"首脳外交も使って追加の調達を確保する", eff:{business:1, all:1}, fisc:-2, msg:"調達の目処が立ち、安心感が広がった。"},
-   {label:"事業者間の融通の枠組みを作る", detail:"電力・ガス事業者で在庫を融通し合えるようにする", ideo:{gov:0.6}, eff:{all:1}, msg:"機転の利いた対応と評価された。"},
+   {label:"事業者間の融通の枠組みを作る", detail:"電力・ガス事業者で在庫を融通し合えるようにする", ideo:{gov:0.6,fisc:0.2}, eff:{all:1}, msg:"機転の利いた対応と評価された。"},
    {label:"省ガス・省エネの協力を要請する", detail:"産業と家庭に、無理のない節約を呼びかける", eff:{elderly:1}, msg:"協力の輪は広がったが、根本策を求める声も出た。"},
-   {label:"市場の調達に委ね静観する", detail:"価格は上がっても、供給は市場が調整すると考える", ideo:{gov:-1.0}, eff:{business:-2, all:-1}, econ:-1, msg:"料金上昇への不満が広がった。"},
+   {label:"市場の調達に委ね静観する", detail:"価格は上がっても、供給は市場が調整すると考える", ideo:{gov:-1.0,fisc:-0.8}, eff:{business:-2, all:-1}, econ:-1, msg:"料金上昇への不満が広がった。"},
   ]},
  {id:"grid_trouble", cat:"energy", title:"送電網のトラブルで停電", prob:0.010,
   text:"再生可能エネルギーの出力変動と送電網のトラブルが重なり、一部地域で停電が発生した。エネルギー転換の進め方そのものが問われている。",
   opts:[
-   {label:"送電網の増強を前倒しする", detail:"地域間連系線の強化に国も投資する", ideo:{gov:0.9}, eff:{rural:1, business:1}, fisc:-2, msg:"将来への投資として評価された。"},
+   {label:"送電網の増強を前倒しする", detail:"地域間連系線の強化に国も投資する", ideo:{gov:0.9,fisc:0.9}, eff:{rural:1, business:1}, fisc:-2, msg:"将来への投資として評価された。"},
    {label:"蓄電池・調整力の導入を支援する", detail:"変動を吸収する仕組みづくりを急ぐ", eff:{youth:1, business:1}, fisc:-1, msg:"技術面の前進として好意的な報道が出た。"},
-   {label:"事業者の管理体制を厳しく点検する", detail:"原因究明と再発防止の報告を求める", ideo:{gov:0.5}, eff:{all:1}, msg:"厳しい姿勢が安心感につながった。"},
-   {label:"エネルギー転換のペースを見直す", detail:"安定供給を優先し、再エネ導入の速度を調整する", ideo:{cons:0.5, gov:-0.3}, eff:{elderly:1, youth:-1}, msg:"安定重視への支持と、「後退だ」との批判が並んだ。"},
+   {label:"事業者の管理体制を厳しく点検する", detail:"原因究明と再発防止の報告を求める", ideo:{gov:0.5,fisc:0.1}, eff:{all:1}, msg:"厳しい姿勢が安心感につながった。"},
+   {label:"エネルギー転換のペースを見直す", detail:"安定供給を優先し、再エネ導入の速度を調整する", ideo:{cons:0.5, gov:-0.3,fisc:-0.2}, eff:{elderly:1, youth:-1}, msg:"安定重視への支持と、「後退だ」との批判が並んだ。"},
   ]},
 ];
 
@@ -3133,6 +3339,7 @@ function newState(){
     started:false, over:false,
     difficulty:"normal", /* 難易度 "easy"|"normal"|"hard"。開始時にだけ決まり、途中変更は不可。旧セーブには無いので読み込み時に "normal" を補う */
     pmName:"", pmParty:"ldp", pmSkill:70, pmPop:60, pmDebate:70, pmRisk:25, fictional:false,
+    customPartyDef:null, /* 架空モードでプレイヤーが作った政党の定義 {id:"custom", name, short, color, ideo, stance, hr, hc, support, scale}。作成した場合だけ入る。旧セーブには無いので、読み込み側は undefined を null と同じ扱いにすること */
     pmCareer:null, /* 架空首相の経歴 {originId, originName, firstAge, terms, posts, specId, specName, summary}。実在首相・旧セーブでは null */
     pmSpecFields:[], /* 得意分野に当たる政策 field 名。該当政策の効果が少し強くなる */
     year:2026, month:11, turn:0,
@@ -3166,6 +3373,7 @@ function newState(){
     startedMinority:false, /* 発足時に与党が衆院過半数を割っていたか（少数与党スタート）。1回目の衆院選敗北時の立て直しの対象判定に使う */
     minorityRecoveryUsed:false, /* 少数与党スタート限定の立て直しを使ったかどうか（1周回に1回だけ） */
     pendingMinorityRecovery:null, /* 立て直し局面の保留情報 {afterGov, majority, reason}。画面の復元用（災害復旧フォローの pendingRecovery とは別物） */
+    designation:null, /* 首班指名フェーズの状態 {active, done, won, rivalId, rivalName, actionsLeft, shortForm, divided, unified, unifyStage, deals, dealOrder, stance, tried, log, result, applied}。開始時に「首班指名選挙から始める」を選んだ場合だけ使う。フェーズは新規ゲーム開始時にしか発生せず、旧セーブにこのフィールドは無いが、その場合は参照されないので読み込み時の補完は不要 */
     termBonus:{}, talentRoster:[], pmAge:0, pmTerms:0,
     pmHistory:[], /* この周回で退任した歴代首相の記録 [{name, party, partyName, months, endKind, endLabel}]。首相交代のたびに前任を積む。現首相の代数＝この件数＋1 */
     pmStartTurn:0, /* 現首相が就任したターン（その首相の在任月数＝S.turn−pmStartTurn の計算用） */
@@ -3180,7 +3388,7 @@ function newState(){
     restrictPolicy:false, /* 災害の現地視察をした翌月は政策判断が制限される */
     pendingRecovery:null, /* 災害の復旧フォロー {region, kindName, visited} */
     eventDisaster:null, /* 進行中イベントの災害情報 {id, region, headline, text, kindName} */
-    ideoGov:null, /* 政権の色 {cons,hawk,gov}：自党の位置から始まり、選んだ政策で少しずつ動く */
+    ideoGov:null, /* 政権の色 {cons,hawk,gov,fisc}：自党の位置から始まり、選んだ政策で少しずつ動く */
     ideoCore:55, /* 岩盤支持層の結束 0-100 */
     ideoCenter:50, /* 中間層・無党派の好感 0-100 */
     lastIdeoNote:"", lastOptIdeo:null,
@@ -3659,7 +3867,7 @@ function showTitle(){
     </button>
     <button class="card mode-card" onclick="requestNewGame('fiction')">
       <h3>架空のオリジナル首相で始める</h3>
-      <p>名前と所属政党に加えて、首相になるまでの経歴――出発点（地方議員・官僚・タレント出身など）、初当選の年齢と当選回数、歴任した役職、得意分野――まで作り込める。経歴が初期の能力と支持の傾向を決める。</p>
+      <p>名前と所属政党に加えて、首相になるまでの経歴――出発点（地方議員・官僚・タレント出身など）、初当選の年齢と当選回数、歴任した役職、得意分野――まで作り込める。経歴が初期の能力と支持の傾向を決める。既存の政党に所属する代わりに、政党名・立ち位置・規模を決めて自分で政党を作ることもできる。</p>
     </button>
   </div>
   ${arcHtml}
@@ -3705,6 +3913,7 @@ function cancelNewGame(){
    難易度はここでだけ選べる。決めた値は pendingDifficulty に入り、beginSetup で
    S.difficulty としてセーブデータに保持される。プレイ中の変更手段は用意しない */
 let pendingGameMode = "real";
+let pendingDesignation = false; /* 政権の発足方法の選択（true＝首班指名選挙から始める）。デフォルトは従来どおり false。beginSetup で参照し、フェーズを使う場合は S.designation を初期化する。難易度と同じく開始時にだけ決める */
 function showDifficultyStep(mode){
   pendingGameMode = mode || "real";
   if(!DIFFS[pendingDifficulty]) pendingDifficulty = "normal";
@@ -3718,9 +3927,25 @@ function showDifficultyStep(mode){
         <p>${esc(d.desc)}</p>
       </button>`; }).join("")}
     </div>
-    <button class="btn big" onclick="startWithDifficulty()">この難易度で始める</button>
+    <h2 class="section-title" style="margin-top:24px">政権の発足方法</h2>
+    <p class="mini mb">「首班指名選挙から始める」では、政権発足の前に、国会の首相指名選挙に向けて他党の支持を取り付ける政局フェーズをプレイします。選べるのはゲーム開始時だけで、デフォルトは従来どおりです。</p>
+    <div class="diff-list">
+      <button class="card diff-card ${!pendingDesignation?"sel":""}" onclick="selectDesignation(false)">
+        <h3>従来どおり発足する ${!pendingDesignation?'<span class="diff-state">― 選択中</span>':""}</h3>
+        <p>首相に指名された前提で、これまで通り連立協議から始まります。すぐに政権運営に入りたい人向け。</p>
+      </button>
+      <button class="card diff-card ${pendingDesignation?"sel":""}" onclick="selectDesignation(true)">
+        <h3>首班指名選挙から始める ${pendingDesignation?'<span class="diff-state">― 選択中</span>':""}</h3>
+        <p>首相指名選挙に向けて、政策協定（閣外協力）や連立入りと引き換えに他党の支持を取り付ける政局をプレイします。野党側も対抗馬の擁立や統一候補の調整を進めてきます。少数与党の党首では駆け引きが本編級になり、単独過半数の党首では短く終わります。取り付けた協力は連立や「約束」として発足後の政権に引き継がれますが、指名を逃すと政権は発足しません。</p>
+      </button>
+    </div>
+    <button class="btn big" onclick="startWithDifficulty()">この内容で始める</button>
     <button class="btn ghost mt" onclick="showTitle()">← 戻る</button>
   `);
+}
+function selectDesignation(on){
+  pendingDesignation = !!on;
+  showDifficultyStep(pendingGameMode);
 }
 function selectDifficulty(id){
   if(!DIFFS[id]) return;
@@ -3996,14 +4221,28 @@ function careerProfileBody(){
 }
 
 let ficDraft = null;
+/* 政党作成で選べる党カラー（既存政党の色と重なりにくい色から用意） */
+const CP_COLORS = ["#4a4e69","#6a4c93","#1982c4","#386641","#00a896","#bc4749","#b07d10","#5f0f40"];
 function ficStepsBar(step){
-  const labels = ["出発点", "政界での歩み", "得意分野と確認"];
+  const labels = ["出発点と所属", "政界での歩み", "得意分野と確認"];
   return `<div class="flex mb" style="gap:6px">${labels.map((l,i)=>`<span class="tag ${i+1===step?"red":""}">STEP ${i+1}：${l}</span>`).join("")}</div>`;
 }
 function startFictionFlow(){
   setup = {mode:"fiction"};
-  ficDraft = {name:"", party:"ldp", origin:null, firstAge:30, terms:5, posts:[], spec:null};
+  /* 前の周回で作った政党が党リストに残っていたら外しておく（既存政党の選択肢に混ざらないように） */
+  for(let i=PARTIES.length-1;i>=0;i--){ if(PARTIES[i].isCustomParty) PARTIES.splice(i,1); }
+  ficDraft = {name:"", party:"ldp", partyMode:"existing",
+    cpName:"", cpIdeo:{cons:0.3, hawk:0, gov:0, fisc:0}, cpScale:"medium", cpColor:CP_COLORS[0],
+    origin:null, firstAge:30, terms:5, posts:[], spec:null};
   renderFicStep1();
+}
+/* STEP1の入力欄（名前・所属・政党作成フォーム）から下書きへ読み戻す共通処理。
+   画面を描き直す操作（出発点の選択など）の前に呼んで、入力途中の値を失わないようにする */
+function ficReadStep1(){
+  if(!ficDraft) return;
+  const n = document.getElementById("ficName"); if(n) ficDraft.name = n.value.trim();
+  const p = document.getElementById("ficParty"); if(p) ficDraft.party = p.value;
+  const cn = document.getElementById("cpName"); if(cn) ficDraft.cpName = cn.value.trim();
 }
 function renderFicStep1(keepScroll){
   currentUndoUid = null;
@@ -4014,10 +4253,43 @@ function renderFicStep1(keepScroll){
     <div class="card mb">
       <label class="fl" style="margin-top:0">首相の名前</label>
       <input type="text" id="ficName" maxlength="12" placeholder="例：桜庭 翔太" value="${esc(d.name)}">
+      <label class="fl">所属の決め方</label>
+      <div class="cp-mode-row">
+        <button class="btn ${d.partyMode==="existing"?"":"ghost"}" onclick="ficSetPartyMode('existing')">既存の政党に所属する</button>
+        <button class="btn ${d.partyMode==="custom"?"":"ghost"}" onclick="ficSetPartyMode('custom')">自分で政党を作る</button>
+      </div>
+      ${d.partyMode==="existing" ? `
       <label class="fl">所属政党</label>
       <select id="ficParty">
-        ${PARTIES.filter(p=>p.id!=="other").map(p=>`<option value="${p.id}" ${d.party===p.id?"selected":""}>${esc(p.name)}（衆院${p.hr}議席）</option>`).join("")}
-      </select>
+        ${PARTIES.filter(p=>p.id!=="other" && !p.isCustomParty).map(p=>`<option value="${p.id}" ${d.party===p.id?"selected":""}>${esc(p.name)}（衆院${p.hr}議席）</option>`).join("")}
+      </select>` : `
+      <label class="fl">政党名</label>
+      <input type="text" id="cpName" maxlength="16" placeholder="例：日本再生党" value="${esc(d.cpName)}">
+      <p class="tiny mt">作った政党は、支持率・連立協議・選挙・政権の色など、既存の政党とまったく同じ仕組みで扱われます。党名はゲーム中の表示（勢力図・新聞・記録など）にそのまま出ます。</p>
+      <label class="fl">党カラー</label>
+      <div class="cp-colors">
+        ${CP_COLORS.map(c=>`<button class="cp-color ${d.cpColor===c?"sel":""}" style="background:${c}" onclick="ficSetCpColor('${c}')" aria-label="党カラー ${c}"></button>`).join("")}
+      </div>
+      <label class="fl">政党の立ち位置（イデオロギー）</label>
+      ${IDEO_AXES.map(ax=>`
+      <div class="cp-slider-row">
+        <div class="ia-top"><span>${esc(ax.left)}</span><b>${esc(ax.name)}：<span id="cpWord-${ax.id}">${esc(ideoWord(ax.id, d.cpIdeo[ax.id]))}</span></b><span>${esc(ax.right)}</span></div>
+        <input type="range" min="-20" max="20" step="1" value="${Math.round((d.cpIdeo[ax.id]||0)*10)}" oninput="ficCpIdeo('${ax.id}', this.value)">
+      </div>`).join("")}
+      <div id="cpIdeoPreview">${ideoBarHtml(d.cpIdeo,false)}</div>
+      <p class="mini">現在の立ち位置：<b id="cpIdeoDesc">${esc(describeIdeo(d.cpIdeo))}</b> ― 政権の色はこの位置から始まり、自党の岩盤の固まり方や、他党との連立の組みやすさにも効いてきます。</p>
+      <label class="fl">結党時の規模</label>
+      <div class="pick-list">
+      ${CUSTOM_PARTY_SCALES.map(s=>`
+        <button class="pick ${d.cpScale===s.id?"sel":""}" onclick="ficSetCpScale('${s.id}')">
+          <div class="avatar" style="background:${d.cpColor}">${esc(s.name[0])}</div>
+          <div class="grow"><h4>${esc(s.name)} ${d.cpScale===s.id?'<span class="tag red">選択中</span>':""}</h4>
+          <div class="desc">${esc(s.desc)}</div>
+          <div class="stat-chips">
+            <span class="chip">衆院 <b>${s.hr}</b>議席</span><span class="chip">参院 <b>${s.hc}</b>議席</span><span class="chip">政党支持率の目安 <b>約${s.support}%</b></span>
+          </div></div></button>`).join("")}
+      </div>
+      <p class="tiny mt">他党の議席は、定数（衆院465／参院248）に収まるよう比例で調整されます。</p>`}
     </div>
     <p class="mini mb">まず「首相になる前の出発点」を選ぼう。出発点ごとに長所と弱点があり、初期の能力と、どの層から支持されやすいかが変わる。</p>
     <div class="pick-list">
@@ -4038,14 +4310,45 @@ function renderFicStep1(keepScroll){
   `, keepScroll ? {keepScroll:true} : undefined);
 }
 function ficSetOrigin(id){
-  ficDraft.name = (document.getElementById("ficName").value||"").trim();
-  ficDraft.party = document.getElementById("ficParty").value;
+  ficReadStep1();
   ficDraft.origin = id;
   renderFicStep1(true);
 }
+/* 所属の決め方（既存政党／政党作成）の切り替え。入力途中の値は読み戻してから描き直す */
+function ficSetPartyMode(mode){
+  ficReadStep1();
+  ficDraft.partyMode = (mode==="custom") ? "custom" : "existing";
+  renderFicStep1(true);
+}
+function ficSetCpColor(c){
+  ficReadStep1();
+  if(CP_COLORS.includes(c)) ficDraft.cpColor = c;
+  renderFicStep1(true);
+}
+function ficSetCpScale(id){
+  ficReadStep1();
+  if(CUSTOM_PARTY_SCALES.some(s=>s.id===id)) ficDraft.cpScale = id;
+  renderFicStep1(true);
+}
+/* イデオロギーのスライダー：描き直しはせず、言葉とプレビューだけをその場で更新する
+   （スライダー操作中に入力要素が差し替わると、つまみを掴み直すことになるため） */
+function ficCpIdeo(ax, v){
+  if(!ficDraft || !IDEO_AXES.some(a=>a.id===ax)) return;
+  ficDraft.cpIdeo[ax] = Math.round(parseInt(v,10)||0)/10;
+  const w = document.getElementById("cpWord-"+ax);
+  if(w) w.textContent = ideoWord(ax, ficDraft.cpIdeo[ax]);
+  const pv = document.getElementById("cpIdeoPreview");
+  if(pv) pv.innerHTML = ideoBarHtml(ficDraft.cpIdeo, false);
+  const ds = document.getElementById("cpIdeoDesc");
+  if(ds) ds.textContent = describeIdeo(ficDraft.cpIdeo);
+}
 function ficNext1(){
-  ficDraft.name = (document.getElementById("ficName").value||"").trim();
-  ficDraft.party = document.getElementById("ficParty").value;
+  ficReadStep1();
+  if(ficDraft.partyMode==="custom"){
+    if(!ficDraft.cpName){ alertInPage("政党名を入力してください"); return; }
+    if(PARTIES.some(p=>p.id!==CUSTOM_PARTY_ID && p.name===ficDraft.cpName)){ alertInPage("その名前の政党はすでに存在します。別の政党名にしてください"); return; }
+    ficDraft.party = CUSTOM_PARTY_ID;
+  }
   if(!ficDraft.origin){ alertInPage("出発点（前職・出身）を選んでください"); return; }
   pushUndo("fic", "経歴づくり（出発点）", {step:1, draft:deepCopy(ficDraft)});
   renderFicStep2();
@@ -4110,6 +4413,11 @@ function renderFicStep3(keepScroll){
   const {stats, age} = computeCareerStats(d);
   const name = d.name || "桜庭 翔太";
   const spec = careerSpec(d.spec);
+  /* 政党作成の場合は、まだ PARTIES に登録されていないので下書きの値から表示する */
+  const isCp = d.partyMode==="custom";
+  const pName = isCp ? (d.cpName || "（無名の政党）") : partyById(d.party).name;
+  const pIdeo = isCp ? d.cpIdeo : partyById(d.party).ideo;
+  const cpScale = isCp ? customPartyScale(d.cpScale) : null;
   show(`
     <h2 class="section-title">得意分野と最終確認 <small>経歴から首相が出来上がる</small></h2>
     ${ficStepsBar(3)}
@@ -4126,10 +4434,11 @@ function renderFicStep3(keepScroll){
     <div class="paper mb">
       <div class="p-head"><span>政権日報（フィクション）</span><span>人物ファイル</span><span>就任前</span></div>
       <h2 style="font-size:clamp(20px,5.4vw,28px)">${esc(name)} ― 首相への道</h2>
-      <div class="p-sub">${esc(careerOrigin(d.origin).name)}／${esc(partyById(d.party).name)}</div>
+      <div class="p-sub">${esc(careerOrigin(d.origin).name)}／${esc(pName)}${isCp?'（結党したばかりの新政党）':""}</div>
       <p>${d.firstAge}歳で初当選、当選${d.terms}回。${d.posts.length?`歴任した役職は${d.posts.map(pid=>careerPost(pid).name).join("、")}。`:"目立った役職歴はないが、地道な活動で支持を広げてきた。"}現在${age}歳で、首相の座に就く。</p>
       <p>得意分野は${esc(spec.name)}。${esc(careerOrigin(d.origin).strong)}のが持ち味だが、${esc(careerOrigin(d.origin).weak)}点が弱点と目される。</p>
-      <p>所属政党の立ち位置は「${esc(describeIdeo(partyById(d.party).ideo))}」。政権の色はここから始まり、選ぶ政策で少しずつ動いていく。</p>
+      <p>所属政党の立ち位置は「${esc(describeIdeo(pIdeo))}」。政権の色はここから始まり、選ぶ政策で少しずつ動いていく。</p>
+      ${isCp?`<p>結党時の勢力は、衆院${cpScale.hr}議席・参院${cpScale.hc}議席（${esc(cpScale.name)}）。${cpScale.hr>=233?"単独過半数を持つ第一党として船出する。":"単独では過半数に届かないため、連立協議が最初の関門になる。"}</p>`:""}
       <table>
         <tr><th>実務能力</th><td>${stats.skill}</td><th>人気</th><td>${stats.pop}</td></tr>
         <tr><th>答弁力</th><td>${stats.debate}</td><th>失言リスク</th><td>${stats.risk}</td></tr>
@@ -4152,21 +4461,39 @@ function chooseFictionPM(){
     specId:spec.id, specName:spec.name,
   };
   career.summary = careerSummaryText(career);
+  /* 政党作成の場合は、定義を組み立てて beginSetup へ渡す（登録・議席調整・結党メンバーの
+     用意は beginSetup 側で行い、定義はセーブにも保持される） */
+  let customParty = null;
+  if(d.partyMode==="custom"){
+    const sc = customPartyScale(d.cpScale);
+    const ideo = {cons:d.cpIdeo.cons||0, hawk:d.cpIdeo.hawk||0, gov:d.cpIdeo.gov||0, fisc:d.cpIdeo.fisc||0};
+    customParty = { id:CUSTOM_PARTY_ID, name:d.cpName, short:customPartyShort(d.cpName), color:d.cpColor,
+      ideo, stance:customPartyStance(ideo), hr:sc.hr, hc:sc.hc, support:sc.support, scale:sc.id };
+  }
   beginSetup({
-    name: d.name || "桜庭 翔太", party: d.party,
+    name: d.name || "桜庭 翔太", party: customParty ? CUSTOM_PARTY_ID : d.party,
     skill:stats.skill, pop:stats.pop, debate:stats.debate, risk:stats.risk, base:stats.base,
     age, terms:d.terms, fictional:true,
     career, specFields:spec.fields.slice(), segFx:seg,
+    customParty,
   });
 }
 
 /* ---------------- セットアップ共通 ---------------- */
 function beginSetup(pm){
-  /* 前の周回で登場した新党はグローバルの党リストから外し、素の顔ぶれで始める */
-  for(let i=PARTIES.length-1;i>=0;i--){ if(PARTIES[i].isNewParty) PARTIES.splice(i,1); }
+  /* 前の周回で登場した新党・作成政党はグローバルの党リストから外し、素の顔ぶれで始める */
+  for(let i=PARTIES.length-1;i>=0;i--){ if(PARTIES[i].isNewParty || PARTIES[i].isCustomParty) PARTIES.splice(i,1); }
   S = newState();
   resumeScreen = null;
+  /* 架空モードで政党を作った場合は、その党を通常の政党として登録してから議席を配る。
+     定義は S.customPartyDef に保持され、セーブ・読み込みでも復元される */
+  if(pm.customParty){
+    S.customPartyDef = pm.customParty;
+    registerCustomPartyDef(pm.customParty);
+  }
   PARTIES.forEach(p=>{ S.hrSeats[p.id]=p.hr; S.hcSeats[p.id]=p.hc; S.partySupport[p.id]=p.support; });
+  /* 作成政党の議席ぶん他党を比例圧縮し、両院の合計を定数（465／248）にそろえる */
+  if(pm.customParty) fitCustomPartySeats(pm.customParty);
   S.pmName = pm.name; S.pmParty = pm.party; S.pmSkill = pm.skill; S.pmPop = pm.pop;
   S.pmDebate = pm.debate; S.pmRisk = pm.risk; S.fictional = pm.fictional;
   S.pmAge = pm.age||0; S.pmTerms = pm.terms||0;
@@ -4176,7 +4503,7 @@ function beginSetup(pm){
   /* イデオロギー：政権の色は自党の位置から始まる。立ち位置がはっきりした党ほど岩盤は固まりやすく、
      中道に近い党ほど中間層の初期好感が高い */
   S.ideoGov = Object.assign({}, partyIdeo(pm.party));
-  const _ideoDistinct = ideoDist(S.ideoGov, {cons:0,hawk:0,gov:0});
+  const _ideoDistinct = ideoDist(S.ideoGov, {cons:0,hawk:0,gov:0,fisc:0});
   S.ideoCore = clamp(Math.round(52 + _ideoDistinct*4), 40, 72);
   S.ideoCenter = clamp(Math.round(58 - _ideoDistinct*5), 34, 62);
   S.lastIdeoNote = "";
@@ -4195,7 +4522,12 @@ function beginSetup(pm){
   /* 衆院は直近選挙後という設定で残り任期をランダム化、参院選も */
   S.hrTermLeft = ri(10, 44);
   S.hcTermLeft = ri(8, 34);
-  coalitionStep();
+  /* 作成政党には結党メンバー（大臣候補の架空議員）をそろえておく */
+  if(pm.customParty) seedCustomPartyMinisters();
+  /* 発足方法で「首班指名選挙から始める」を選んだ場合は、連立協議の前に
+     首相指名選挙をめぐる政局フェーズを挟む。選ばなければ従来どおり連立協議から */
+  if(pendingDesignation) designationStart();
+  else coalitionStep();
 }
 
 /* ---------------- 連立選択（就任時：パートナーは最大4党＝五党連立まで選べる） ---------------- */
@@ -4214,7 +4546,7 @@ function coalitionStep(){
    押すだけでパートナーの組み合わせを提案し、選択状態（coalitionDraft）にする機能。
    判断基準は既存のゲームデータだけを使う：①与党合計（衆院）が過半数に届くか
    （届く組み合わせが無い場合は最も近づくもの）②自党とのイデオロギー距離
-   （3軸：coalitionDistTo）。候補の母集団は手動選択と完全に同じ
+   （4軸：coalitionDistTo）。候補の母集団は手動選択と完全に同じ
    （coalitionInvitable を満たす党）で、上限も同じ COALITION_MAX_PARTNERS。
    あくまで下書きを書き換えるだけなので、提案後は各党を個別に追加・除外でき、
    押し直せば別の組み合わせも提案される。相手の条件・約束は従来どおり
@@ -4223,7 +4555,7 @@ function coalitionStep(){
 const COALITION_AUTO_MODES = [
   {id:"balance", name:"バランス", desc:"過半数の確保を優先しつつ、自党と政策の近い党から組む"},
   {id:"minimal", name:"最小構成", desc:"過半数に届く範囲で、パートナーの党数をなるべく少なくする"},
-  {id:"close", name:"政策の近さ優先", desc:"イデオロギー（3軸）が自党に近い党を優先して組む"},
+  {id:"close", name:"政策の近さ優先", desc:"イデオロギー（4軸）が自党に近い党を優先して組む"},
   {id:"random", name:"ランダム", desc:"過半数を狙いながら、候補からランダムに組む"},
 ];
 let coalitionAutoMode = "balance";
@@ -4293,7 +4625,7 @@ function renderCoalitionPicker(push, keepScroll){
       : `<p class="mini mb">政権を発足させるには連立相手が必要だ。<b>パートナーは最大4党まで</b>選べる（自党と合わせて五党連立まで。党数が多い大連立は1993年の非自民連立など前例もある形だ）。相手には「協力の条件」があり、重視する政策を無視し続けると関係が悪化し、連立離脱の危機になる。相手に渡す閣僚ポストも安定度に影響する。パートナーを増やすほど議席は安定するが、調整相手が増えて政策の自由度は下がる。</p>`}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">連立もおまかせ</h3>
-      <p class="mini" style="margin-top:4px">連立相手を選ぶのが面倒なときは、組み方を選んでボタンを押すだけで、パートナーの組み合わせを提案して選択状態にします。判断基準は、与党合計で過半数に届くこと（届かなければ最も近づくこと）と、自党との政策・イデオロギー（3軸）の近さです。提案はあくまで下書きで、確定は下の「この枠組みで政権を発足する」ボタンです。各党は下の一覧で個別に追加・除外でき、ボタンを押し直せば別の組み合わせも提案されます。相手の「協力の条件」や提示条件・約束は、従来どおり各党のカードと選択中の枠組みに表示されます。</p>
+      <p class="mini" style="margin-top:4px">連立相手を選ぶのが面倒なときは、組み方を選んでボタンを押すだけで、パートナーの組み合わせを提案して選択状態にします。判断基準は、与党合計で過半数に届くこと（届かなければ最も近づくこと）と、自党との政策・イデオロギー（4軸）の近さです。提案はあくまで下書きで、確定は下の「この枠組みで政権を発足する」ボタンです。各党は下の一覧で個別に追加・除外でき、ボタンを押し直せば別の組み合わせも提案されます。相手の「協力の条件」や提示条件・約束は、従来どおり各党のカードと選択中の枠組みに表示されます。</p>
       <label class="fl" for="coalitionAutoModeSel">組み方</label>
       <select id="coalitionAutoModeSel" onchange="setCoalitionAutoMode(this.value)">
         ${COALITION_AUTO_MODES.map(mo=>`<option value="${mo.id}" ${coalitionAutoMode===mo.id?"selected":""}>${esc(mo.name)} ― ${esc(mo.desc)}</option>`).join("")}
@@ -4413,6 +4745,381 @@ function chooseCoalition(partyId){
   const need = Math.floor(HR_TOTAL/2)+1;
   S.coalitionHist.push((S.hrSeats[S.pmParty]||0) >= need ? "単独政権で発足" : "少数与党で発足");
   cabinetStep(true);
+}
+
+/* ---------------- 首班指名フェーズ（首相指名選挙をめぐる政局） ----------------
+   ゲーム開始時に「首班指名選挙から始める」を選んだ場合だけ、連立協議（組閣）の前に挟まる。
+   国会の首相指名選挙に向けて、各党へ政策協定（閣外協力）や連立入りを持ちかけて支持を
+   取り付ける。野党側は対抗馬（最大野党の党首）の擁立や統一候補の調整を進めてくる。
+   勝てば、取り付けた合意は既存の仕組みにそのまま引き継がれる：連立入りの合意は
+   S.coalition＋coalitionTerms（約束）に、閣外協力の合意は oppRel・coopHist・policyLog・
+   coalitionHist に記録され、そのまま組閣（cabinetStep）へ進む。負ければ政権は発足せず
+   結果画面で終了する。自党が単独過半数を持つ場合は情勢が確定しているため短く終わる。
+   状態は S.designation に保持するので、通常の自動セーブ・再開の対象になる
+   （旧セーブにこのフェーズが現れることはない） */
+function designationParties(){
+  return PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && coalitionInvitable(p))
+    .sort((a,b)=>((S.hrSeats[b.id]||0)+(S.hcSeats[b.id]||0))-((S.hrSeats[a.id]||0)+(S.hcSeats[a.id]||0)));
+}
+/* 未定の党が、あなた／対抗馬それぞれに寄せる度合い（0〜100）。イデオロギー距離と
+   野党との関係（好感度）で決まる。野党統一候補が成立すると野党側の結束が強まる */
+function dzLeanFor(pid){
+  const d = ideoDist(partyIdeo(S.pmParty), partyIdeo(pid));
+  return clamp(Math.round(58 - d*10 + oppRelOf(pid)*0.45), 4, 92);
+}
+function dzLeanAgainst(pid){
+  const dz = S.designation; if(!dz) return 50;
+  const d = ideoDist(partyIdeo(dz.rivalId), partyIdeo(pid));
+  let v = 58 - d*10;
+  if(dz.unified) v += 10;
+  return clamp(Math.round(v), 4, 94);
+}
+/* 未定の党の票があなたに入る割合（0〜1）と、どちらの候補にも共感できず
+   自党党首への投票・棄権に流れる割合 */
+function dzOpenShare(pid){
+  return clamp(0.5 + (dzLeanFor(pid) - dzLeanAgainst(pid))/70, 0.03, 0.97);
+}
+function dzFragRate(pid){
+  return Math.max(dzLeanFor(pid), dzLeanAgainst(pid)) < 40 ? 0.3 : 0;
+}
+/* 対抗馬の所属党の結束率。通常は党として対抗馬に固まるが、その党が単独過半数を
+   持つ大政党の場合は、前首相の辞任と後継選びの混乱で一枚岩ではなく、対抗馬を推す
+   主流派は党の約3割にとどまり、残りは流動票になる、という流動的な政局として扱う
+   （そうでないと、最大党が野党側にいる構成では誰が挑んでも数学的に指名を得られ
+   なくなってしまうため）。流動票の行き先は、イデオロギーではなく世論の支持と
+   「勝ち馬」の勢い（すでに取り付けた合意の広がり）で決まる */
+function dzRivalCohesion(){
+  const dz = S.designation; if(!dz) return 1;
+  return (S.hrSeats[dz.rivalId]||0) >= Math.floor(HR_TOTAL/2)+1 ? 0.32 : 1;
+}
+function dzRivalFluidShare(){
+  const dz = S.designation; if(!dz) return 0.3;
+  let locked = S.hrSeats[S.pmParty]||0;
+  designationParties().forEach(p=>{ if(dz.deals[p.id]) locked += S.hrSeats[p.id]||0; });
+  return clamp(0.38 + (S.approval-50)/120 + (S.pmPop-60)/250 + (locked/HR_TOTAL)*0.6, 0.05, 0.85);
+}
+/* 票の集計。expected=true なら流動票のブレなしの「予想」、false なら実際の投票として
+   小さなブレを入れる。runoff=true は決選投票用（流動票が二大候補へ寄り、自党党首への
+   投票・棄権は半減する） */
+function dzTally(expected, runoff){
+  const dz = S.designation;
+  const coh = dzRivalCohesion();
+  const out = {hrFor:S.hrSeats[S.pmParty]||0, hrAgainst:0, hrFrag:0,
+               hcFor:S.hcSeats[S.pmParty]||0, hcAgainst:0, hcFrag:0,
+               hrCommitFor:S.hrSeats[S.pmParty]||0, hrCommitAgainst:0};
+  designationParties().forEach(p=>{
+    const pid = p.id, hr = S.hrSeats[pid]||0, hc = S.hcSeats[pid]||0;
+    if(dz.deals[pid]){ out.hrFor += hr; out.hcFor += hc; out.hrCommitFor += hr; return; }
+    if(pid !== dz.rivalId && dz.stance[pid]==="against"){ out.hrAgainst += hr; out.hcAgainst += hc; out.hrCommitAgainst += hr; return; }
+    let sh = dzOpenShare(pid), fr = dzFragRate(pid);
+    if(runoff){ sh = clamp(sh + (sh-0.5)*0.35, 0.02, 0.98); fr = fr/2; }
+    if(!expected) sh = clamp(sh + ri(-5,5)/100, 0.01, 0.99);
+    if(pid === dz.rivalId){
+      const rest = 1 - coh;
+      /* 分裂状態の大政党では、流動票の行き先はイデオロギーではなく世論と勢いで決まる */
+      let fsh = coh < 1 ? dzRivalFluidShare() : sh;
+      if(runoff && coh < 1) fsh = clamp(fsh + (fsh-0.5)*0.35, 0.02, 0.98);
+      if(!expected && coh < 1) fsh = clamp(fsh + ri(-5,5)/100, 0.01, 0.99);
+      out.hrAgainst += hr*coh; out.hcAgainst += hc*coh; out.hrCommitAgainst += hr*coh;
+      out.hrFor += hr*rest*(1-fr)*fsh; out.hrAgainst += hr*rest*(1-fr)*(1-fsh); out.hrFrag += hr*rest*fr;
+      out.hcFor += hc*rest*(1-fr)*fsh; out.hcAgainst += hc*rest*(1-fr)*(1-fsh); out.hcFrag += hc*rest*fr;
+      return;
+    }
+    out.hrFor += hr*(1-fr)*sh; out.hrAgainst += hr*(1-fr)*(1-sh); out.hrFrag += hr*fr;
+    out.hcFor += hc*(1-fr)*sh; out.hcAgainst += hc*(1-fr)*(1-sh); out.hcFrag += hc*fr;
+  });
+  return out;
+}
+function dzPredict(){ return dzTally(true, false); }
+function dzChanceSupport(pid){
+  const dz = S.designation;
+  let c = 85 - coalitionDistTo(pid)*11 + oppRelOf(pid)*0.4 - (dz.tried[pid]||0)*10;
+  if(dz.stance[pid]==="against") c -= 15;
+  return clamp(Math.round(c), 15, 97);
+}
+function dzChanceCoalition(pid){
+  const dz = S.designation;
+  let c = coalitionOfferTerms(pid).success - 10 - (dz.tried[pid]||0)*10;
+  if(dz.stance[pid]==="against") c -= 15;
+  return clamp(Math.round(c), 10, 95);
+}
+function designationStart(){
+  const need = Math.floor(HR_TOTAL/2)+1;
+  const opps = designationParties().slice().sort((a,b)=>(S.hrSeats[b.id]||0)-(S.hrSeats[a.id]||0));
+  const rival = opps[0];
+  const own = S.hrSeats[S.pmParty]||0;
+  const shortForm = own >= need;
+  const divided = (S.hrSeats[rival.id]||0) >= need;
+  S.designation = {
+    active:true, done:false, won:false, applied:false, result:null,
+    rivalId:rival.id, rivalName:partyLeaderName(rival.id),
+    actionsLeft: shortForm ? 3 : 8,
+    shortForm:shortForm, divided:divided,
+    unified:false, unifyStage:0,
+    deals:{}, dealOrder:[], stance:{}, tried:{},
+    log:[
+      `国会で首相指名選挙が行われる。対抗馬には、最大野党・${rival.name}の${partyLeaderName(rival.id)}党首の擁立が取り沙汰されている。`,
+      ...(divided ? [`ただし${rival.name}は、前首相の辞任と後継選びの混乱で足並みがそろっていない。主流派以外の票は流動的で、各党の思惑が交錯する政局になっている。`] : []),
+      ...(shortForm ? [`${partyById(S.pmParty).name}は衆院で単独過半数を確保しており、指名は確実な情勢だ。政局は短く終わる見通しだが、指名の前に連立や閣外協力の合意を取り付けておくこともできる。`] : []),
+    ],
+  };
+  renderDesignation();
+}
+function dzStanceLabel(pid){
+  const dz = S.designation;
+  const deal = dz.deals[pid];
+  if(deal) return deal.kind==="coalition" ? "支持確約（連立入り）" : "支持確約（閣外協力）";
+  if(pid===dz.rivalId) return dz.divided ? "対抗馬の所属党（足並みは乱れている）" : "対抗馬の所属党";
+  if(dz.stance[pid]==="against") return "対抗馬を支持";
+  return "未定";
+}
+function dzStanceTag(pid){
+  const dz = S.designation;
+  if(dz.deals[pid]) return "navy";
+  if(pid===dz.rivalId || dz.stance[pid]==="against") return "red";
+  return "";
+}
+function renderDesignation(){
+  const dz = S.designation;
+  if(!dz || !dz.active){ coalitionStep(); return; }
+  const pmParty = partyById(S.pmParty);
+  const rivalParty = partyById(dz.rivalId);
+  const need = Math.floor(HR_TOTAL/2)+1, hcNeed = Math.floor(HC_TOTAL/2)+1;
+  const pr = dzPredict();
+  const hrFor = Math.round(pr.hrFor), hrAg = Math.round(pr.hrAgainst);
+  const hcFor = Math.round(pr.hcFor), hcAg = Math.round(pr.hcAgainst);
+  const hrCommit = Math.round(pr.hrCommitFor), hrCommitAg = Math.round(pr.hrCommitAgainst);
+  const leadText = hrFor >= need ? "あなたの過半数確保が見込める情勢です"
+    : hrFor > hrAg ? "対抗馬をリードしていますが、過半数には届かず決選投票にもつれ込む見通しです"
+    : "対抗馬がリードしています。このままでは指名を逃します";
+  const bar = (forV, agV, total)=>{
+    const fp = Math.max(0, Math.min(100, forV/total*100)), ap = Math.max(0, Math.min(100-fp, agV/total*100));
+    const mp = (Math.floor(total/2)+1)/total*100;
+    return `<div style="position:relative;margin:6px 0 2px">
+      <div style="display:flex;height:16px;border-radius:4px;overflow:hidden;background:#e8e2d4">
+        <div style="background:${pmParty.color};width:${fp}%"></div>
+        <div style="background:${rivalParty.color};width:${ap}%"></div>
+      </div>
+      <div style="position:absolute;left:${mp}%;top:-3px;bottom:-3px;border-left:2px dashed #a33" title="過半数ライン"></div>
+    </div>
+    <div class="mini" style="display:flex;justify-content:space-between"><span>過半数ライン ${Math.floor(total/2)+1}票</span><span>その他・自党党首への投票など ${Math.max(0, total-forV-agV)}票</span></div>`;
+  };
+  const parties = designationParties();
+  show(`
+    <h2 class="section-title">首班指名選挙に向けた政局 <small>首相指名選挙で指名を得なければ、政権は発足しない</small></h2>
+    <p class="mini mb">国会の首相指名選挙が迫っている。対抗馬は${esc(rivalParty.name)}の${esc(dz.rivalName)}党首。各党に働きかけて支持を取り付け、衆院の指名で過半数を確保（届かなければ決選投票で対抗馬を上回る）ことを目指す。取り付けた連立入り・政策協定の合意は、発足後の政権にそのまま引き継がれる。交渉できる回数は限られており、その間にも野党側は対抗馬の擁立や統一候補の調整を進めてくる。</p>
+    <div class="card mb">
+      <h3 style="font-size:17px">投票結果の予測（現在の情勢）</h3>
+      <div class="kv"><span>衆議院：あなた（${esc(pmParty.name)}・${esc(S.pmName)}氏）</span><b>予想 ${hrFor}票（確約 ${hrCommit}票）</b></div>
+      ${bar(hrFor, hrAg, HR_TOTAL)}
+      <div class="kv"><span>衆議院：対抗馬（${esc(rivalParty.name)}・${esc(dz.rivalName)}氏）</span><b>予想 ${hrAg}票（確約 ${hrCommitAg}票）</b></div>
+      <div class="kv"><span>参議院の予想</span><b>あなた ${hcFor}票 ／ 対抗馬 ${hcAg}票（過半数 ${hcNeed}票）</b></div>
+      <p class="mini mt"><b>${esc(leadText)}</b>。参院で結果が分かれても、憲法の衆議院の優越により衆院の指名が優先されます。「確約」は合意済みの党と自党の票で、予想には未定の党の流動票の見込みを含みます。</p>
+    </div>
+    <div class="card mb">
+      <h3 style="font-size:17px">対抗馬の動き</h3>
+      <div class="kv"><span>対抗馬</span><b>${esc(dz.rivalName)} 氏（${esc(rivalParty.name)}党首／衆院${S.hrSeats[dz.rivalId]||0}議席）</b></div>
+      <div class="kv"><span>野党統一候補</span><b>${dz.unified?`${esc(dz.rivalName)}氏で一本化が成立 ― 野党の結束が強まっている`:(dz.unifyStage===1?"一本化に向けた調整が進んでいる":"まだ一本化には至っていない")}</b></div>
+      ${dz.divided?`<p class="mini mt">${esc(rivalParty.name)}は単独過半数を持つものの、前首相の辞任と後継選びの混乱で足並みがそろっていない。主流派以外の票は流動的で、働きかけ次第でこちらに流れる余地がある。</p>`:""}
+    </div>
+    ${dz.log.length?`<div class="card mb"><h3 style="font-size:17px">政局の動き</h3>${dz.log.slice(0,8).map(t=>`<p class="mini" style="margin-top:5px">・${esc(t)}</p>`).join("")}</div>`:""}
+    <h3 class="section-title" style="font-size:18px">各党への働きかけ <small>交渉できる回数：残り ${dz.actionsLeft} 回</small></h3>
+    <div class="pick-list">
+    ${parties.map(p=>{
+      const deal = dz.deals[p.id];
+      const cond = coalitionCondition(p.id);
+      const terms = coalitionOfferTerms(p.id);
+      return `<div class="card dz-card" style="margin-bottom:10px">
+        <div class="flex" style="justify-content:space-between;align-items:baseline">
+          <h4><span class="party-dot" style="background:${p.color};display:inline-block"></span> ${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""}</h4>
+          <span class="tag ${dzStanceTag(p.id)}">${esc(dzStanceLabel(p.id))}</span>
+        </div>
+        <div class="desc">衆院${S.hrSeats[p.id]||0}議席・参院${S.hcSeats[p.id]||0}議席 ／ 自党とのイデオロギー距離：<b>${esc(coalitionDistLabelTo(p.id))}</b></div>
+        <div class="desc">協力の条件：<b>${esc(cond.label)}</b> ― ${esc(cond.desc)}</div>
+        ${deal
+          ? `<div class="desc" style="margin-top:4px"><b>合意済み：</b>${deal.kind==="coalition"
+              ? `連立入り（協力条件「${esc(deal.label)}」${deal.postDemand?`／閣僚ポスト${deal.postDemand}つの配分`:""}を約束）。この合意は発足後の連立と「約束」に引き継がれる`
+              : `政策協定による閣外協力（協力条件「${esc(deal.label)}」への配慮を約束）。指名では支持に回り、約束は発足後の政権に引き継がれる`}</div>`
+          : p.id===dz.rivalId
+          ? `<div class="desc" style="margin-top:4px">対抗馬・${esc(dz.rivalName)}氏の所属党であり、支持の取り付けはできない。${dz.divided?"ただし足並みは乱れており、主流派以外の票は世論と情勢次第でこちらにも流れうる。":""}</div>`
+          : `<div class="flex mt" style="gap:8px;flex-wrap:wrap">
+              <button class="btn grow" ${dz.actionsLeft>0?"":"disabled"} onclick="dzAsk('${p.id}','support')">政策協定を持ちかける（閣外協力）<br><span class="mini">成功の見通し ${dzChanceSupport(p.id)}%</span></button>
+              <button class="btn sub grow" ${dz.actionsLeft>0?"":"disabled"} onclick="dzAsk('${p.id}','coalition')">連立入りを要請する<br><span class="mini">成功の見通し ${dzChanceCoalition(p.id)}%${terms.postDemand?`／条件：閣僚ポスト${terms.postDemand}つ`:""}</span></button>
+            </div>
+            ${dz.stance[p.id]==="against"?`<div class="desc" style="margin-top:4px">対抗馬支持を表明済みのため、翻意の説得は難しくなっている。</div>`:""}
+            ${(dz.tried[p.id]||0)>0?`<div class="desc" style="margin-top:4px">これまでの働きかけは${dz.tried[p.id]}回実っていない。繰り返すほど相手は硬化する。</div>`:""}`}
+      </div>`;
+    }).join("")}
+    </div>
+    ${dz.actionsLeft<=0?`<p class="mini mb" style="font-weight:700;color:var(--red)">交渉の時間は尽きた。あとは指名選挙に臨むしかない。</p>`:`<p class="mini mb">交渉は1回ごとに残り回数を消費します。情勢が固まったと判断すれば、回数を残して指名選挙に臨むこともできます。</p>`}
+    <button class="btn big" onclick="dzVote()">首班指名選挙に臨む</button>
+    <p class="mini mt">※ 指名選挙で敗れれば、対抗馬の政権が発足し、この周回は終了します。</p>
+  `);
+  setResume("designation", {});
+}
+/* 各党への働きかけ。成功すれば合意（deal）が記録され、その党は支持確約になる。
+   失敗すると相手は硬化し（成功率が下がり）、対抗馬に近い党は決裂を機に対抗馬支持へ回ることがある。
+   1回の働きかけのあと、野党側の動き（dzOppositionMove）が入ることがある */
+function dzAsk(pid, kind){
+  const dz = S.designation;
+  if(!dz || !dz.active || dz.actionsLeft<=0 || dz.deals[pid] || pid===dz.rivalId){ renderDesignation(); return; }
+  dz.actionsLeft--;
+  const p = partyById(pid);
+  const chance = kind==="coalition" ? dzChanceCoalition(pid) : dzChanceSupport(pid);
+  if(Math.random()*100 < chance){
+    if(kind==="coalition"){
+      const t = coalitionOfferTerms(pid);
+      dz.deals[pid] = {kind:"coalition", postDemand:t.postDemand, field:t.cond.field, label:t.cond.label};
+      dz.log.unshift(`${p.name}が連立入りに合意した。協力条件は「${t.cond.label}」${t.postDemand?`、閣僚ポスト${t.postDemand}つの配分が条件になった`:""}。指名選挙では${S.pmName}氏に投票する。`);
+    } else {
+      const cond = coalitionCondition(pid);
+      dz.deals[pid] = {kind:"support", postDemand:0, field:cond.field, label:cond.label};
+      dz.log.unshift(`${p.name}と政策協定を結び、指名への支持を取り付けた。見返りに、協力条件「${cond.label}」への配慮を約束した（閣外協力）。`);
+    }
+    dz.stance[pid] = "for";
+    dz.dealOrder.push(pid);
+    addOppRel(pid, kind==="coalition" ? 10 : 6);
+  } else {
+    dz.tried[pid] = (dz.tried[pid]||0)+1;
+    dz.log.unshift(`${p.name}への${kind==="coalition"?"連立入りの要請":"政策協定の持ちかけ"}は実らなかった。条件面の溝は埋まっていない。`);
+    if(kind==="coalition" && dz.stance[pid]!=="against" && pid!==dz.rivalId
+       && ideoDist(partyIdeo(dz.rivalId), partyIdeo(pid)) < coalitionDistTo(pid) - 1.2 && Math.random()<0.35){
+      dz.stance[pid] = "against";
+      dz.log.unshift(`交渉決裂を受け、${p.name}は指名選挙で${dz.rivalName}氏を支持すると表明した。`);
+    }
+  }
+  dzOppositionMove();
+  renderDesignation();
+}
+/* 野党側の動き：統一候補の調整が進んだり、未定の党が対抗馬支持を表明したりする */
+function dzOppositionMove(){
+  const dz = S.designation;
+  if(!dz || dz.done) return;
+  if(Math.random() > (dz.shortForm ? 0.25 : 0.5)) return;
+  const openParties = designationParties().filter(p=>p.id!==dz.rivalId && !dz.deals[p.id] && dz.stance[p.id]!=="against");
+  if(!dz.unified && dz.unifyStage===0 && openParties.length>=2 && Math.random()<0.55){
+    dz.unifyStage = 1;
+    dz.log.unshift(`野党各党が、対抗馬の一本化に向けた調整に入ったと報じられた。このままでは野党票が対抗馬に結集しかねない。`);
+    return;
+  }
+  if(!dz.unified && dz.unifyStage===1 && Math.random()<0.6){
+    dz.unified = true;
+    dz.log.unshift(`野党側の調整が決着し、統一候補として${dz.rivalName}氏（${partyById(dz.rivalId).name}）を擁立することで一致した。野党の結束が強まり、未定の党の票が対抗馬側へ流れやすくなっている。`);
+    return;
+  }
+  if(openParties.length && Math.random()<0.7){
+    const p = openParties.slice().sort((a,b)=>ideoDist(partyIdeo(dz.rivalId), partyIdeo(a.id)) - ideoDist(partyIdeo(dz.rivalId), partyIdeo(b.id)))[0];
+    dz.stance[p.id] = "against";
+    dz.log.unshift(`${p.name}が、指名選挙では${dz.rivalName}氏を支持すると表明した。`);
+    return;
+  }
+  dz.log.unshift(`永田町では各党の動きが活発化しているが、情勢に大きな変化はない。`);
+}
+/* 指名選挙の実施。衆院で過半数を取れば指名。どちらも届かなければ上位2名の決選投票で決める。
+   参院の結果も数えるが、食い違った場合は衆議院の優越で衆院の結果が優先される */
+function dzVote(){
+  const dz = S.designation;
+  if(!dz || !dz.active) return;
+  const need = Math.floor(HR_TOTAL/2)+1;
+  const t1 = dzTally(false, false);
+  let fin = t1, runoff = false, won;
+  if(t1.hrFor >= need) won = true;
+  else if(t1.hrAgainst >= need) won = false;
+  else { runoff = true; fin = dzTally(false, true); won = fin.hrFor > fin.hrAgainst; }
+  dz.done = true; dz.active = false; dz.won = won;
+  dz.result = {
+    hrFor:Math.round(fin.hrFor), hrAgainst:Math.round(fin.hrAgainst),
+    firstFor:Math.round(t1.hrFor), firstAgainst:Math.round(t1.hrAgainst),
+    hcFor:Math.round(t1.hcFor), hcAgainst:Math.round(t1.hcAgainst),
+    hcWon: t1.hcFor > t1.hcAgainst, runoff:runoff,
+  };
+  if(!won){ renderDesignationLose(); return; }
+  designationApplyDeals();
+  setResume("designation", {});
+  const r = dz.result;
+  const coalNames = dz.dealOrder.filter(pid=>dz.deals[pid].kind==="coalition").map(pid=>partyById(pid).name);
+  const supNames = dz.dealOrder.filter(pid=>dz.deals[pid].kind==="support").map(pid=>partyById(pid).name);
+  showPaper({
+    kicker:"号外",
+    title:`${esc(S.pmName)}氏が首相に指名された`,
+    sub:`衆院の指名選挙で${r.hrFor}票を獲得${r.runoff?`（決選投票の末）`:""} ― 対抗馬の${esc(dz.rivalName)}氏は${r.hrAgainst}票`,
+    body:`国会の首相指名選挙で、${esc(partyById(S.pmParty).name)}の${esc(S.pmName)}氏が新しい首相に指名された。衆議院では${r.hrFor}票を獲得し、${esc(partyById(dz.rivalId).name)}の${esc(dz.rivalName)}氏の${r.hrAgainst}票を上回った${r.runoff?`。第1回投票では両者とも過半数（${need}票）に届かず、決選投票にもつれ込む接戦だった`:""}。`
+      + (r.hcWon ? `参議院でも${r.hcFor}票で指名を獲得し、両院で名前が一致した。`
+                 : `参議院では対抗馬の${esc(dz.rivalName)}氏が${r.hcAgainst}票で上回ったが、憲法の衆議院の優越により、衆院の指名が優先される。参院側の不満は、今後の国会運営に影を落としそうだ。`)
+      + (coalNames.length ? `指名に先立つ政局では、${coalNames.map(esc).join("・")}が連立入りに合意し、政権の枠組みが固まった。` : ``)
+      + (supNames.length ? `${supNames.map(esc).join("・")}とは政策協定による閣外協力で合意しており、指名の後押しになった。` : ``)
+      + `取り付けた合意と約束は、そのまま新政権に引き継がれる。次は組閣だ。`,
+    btn:"組閣へ進む", fn:"cabinetStep(true)",
+  });
+}
+/* 指名で勝った場合の締め処理：取り付けた合意を既存の連立・協力・約束の仕組みへ移す。
+   連立入りの合意は S.coalition と coalitionTerms（約束）に、閣外協力の合意は
+   野党との関係（oppRel）・政策協力の記録（coopHist）・政策ログ・連立の変遷に残す */
+function designationApplyDeals(){
+  const dz = S.designation;
+  if(!dz || dz.applied) return;
+  const need = Math.floor(HR_TOTAL/2)+1;
+  const coalIds = dz.dealOrder.filter(pid=>dz.deals[pid] && dz.deals[pid].kind==="coalition");
+  let prev = null;
+  coalIds.forEach(pid=>{
+    const deal = dz.deals[pid];
+    let rel = coalitionStability(pid);
+    if(prev) rel = clamp(rel - Math.round(ideoDist(partyIdeo(prev), partyIdeo(pid))*3), 22, 92);
+    addCoalitionPartner(pid, rel, 0);
+    S.coalitionTerms[pid] = {postDemand:deal.postDemand||0, field:deal.field, label:deal.label, dueTurn:S.turn+2, promiseLabel:deal.label, promiseTurn:S.turn};
+    prev = pid;
+  });
+  if(coalIds.length){
+    const names = coalIds.map(id=>partyById(id).name).join("・");
+    S.coalitionHist.push(coalIds.length>=2 ? `首班指名の合意で${names}との${coalitionSizeLabel(coalIds.length)}が成立し発足` : `首班指名の合意で${names}と連立を組んで発足`);
+  } else {
+    S.coalitionHist.push((S.hrSeats[S.pmParty]||0) >= need ? "首班指名を経て単独政権で発足" : "首班指名を経て少数与党で発足");
+  }
+  dz.dealOrder.filter(pid=>dz.deals[pid] && dz.deals[pid].kind==="support").forEach(pid=>{
+    const deal = dz.deals[pid], p = partyById(pid);
+    addOppRel(pid, 12);
+    if(S.coopHist) S.coopHist[pid] = S.turn;
+    S.coalitionHist.push(`首班指名に向け${p.name}と政策協定（閣外協力）`);
+    S.policyLog.push({title:`${p.name}と首班指名の政策協定`, text:`首相指名選挙に向けて、${p.name}の協力条件「${deal.label}」への配慮を柱とする政策協定を締結し、指名への支持を取り付けた。連立には入らない閣外協力で、約束の履行は今後の政策判断で問われる。`});
+  });
+  dz.applied = true;
+}
+/* 指名で敗れた場合の結果画面：対抗馬の政権が発足して、この周回は終了する */
+function renderDesignationLose(){
+  const dz = S.designation, r = dz.result;
+  const rivalParty = partyById(dz.rivalId);
+  S.over = true;
+  S.gameOverReason = `首相指名選挙で${dz.rivalName}氏（${rivalParty.name}）に敗れ、政権の座には届かなかった。`;
+  resumeScreen = null;
+  clearSave();
+  clearUndo();
+  const backers = designationParties().filter(p=>p.id!==dz.rivalId && dz.stance[p.id]==="against").map(p=>p.name);
+  const govText = backers.length
+    ? `${rivalParty.name}に${backers.join("・")}が加わる枠組みで、${dz.rivalName}政権が発足する見通しだ。指名に向けた野党側の結集が、最後に勝敗を分けた。`
+    : `${rivalParty.name}を軸に、${dz.rivalName}政権が発足する見通しだ。`;
+  const coalN = dz.dealOrder.filter(pid=>dz.deals[pid].kind==="coalition").length;
+  const supN = dz.dealOrder.filter(pid=>dz.deals[pid].kind==="support").length;
+  show(`
+    <div class="newsflash mb"><div class="nf-k">号外</div><div class="nf-t">${esc(dz.rivalName)}氏が首相に指名された</div></div>
+    <div class="paper mb">
+      <div class="p-head"><span>政権日報（フィクション）</span><span>${S.year}年${S.month}月</span><span>号外</span></div>
+      <h2>指名選挙で敗れ、政権には届かず</h2>
+      <div class="p-sub">${esc(S.pmName)}氏は衆院で${r.hrFor}票、対抗馬の${esc(dz.rivalName)}氏は${r.hrAgainst}票${r.runoff?"（決選投票の末）":""}</div>
+      <p>国会の首相指名選挙で、${esc(partyById(S.pmParty).name)}の${esc(S.pmName)}氏は指名を得られなかった。衆議院の得票は${r.hrFor}票で、${esc(rivalParty.name)}の${esc(dz.rivalName)}氏の${r.hrAgainst}票に届かなかった${r.runoff?`。第1回投票では両者とも過半数に届かず決選投票となったが、流動票の多くは対抗馬側に流れた`:""}。${esc(govText)}</p>
+      <p>取り付けた協力は連立${coalN}党・閣外協力${supN}党にとどまり、あと一歩が埋まらなかった。${esc(S.pmName)}氏は政権の座を逃し、この挑戦はここで終わる。</p>
+    </div>
+    <div class="card mb">
+      <h3 style="font-size:16px">記録サマリー</h3>
+      <div class="kv"><span>難易度</span><b>${esc(diffCfg().label)}</b></div>
+      <div class="kv"><span>首相候補</span><b>${esc(S.pmName)}（${esc(partyById(S.pmParty).name)}）</b></div>
+      <div class="kv"><span>衆院の指名選挙</span><b>あなた ${r.hrFor}票 ／ ${esc(dz.rivalName)}氏 ${r.hrAgainst}票${r.runoff?"（決選投票）":""}</b></div>
+      <div class="kv"><span>参院の指名選挙</span><b>あなた ${r.hcFor}票 ／ ${esc(dz.rivalName)}氏 ${r.hcAgainst}票</b></div>
+      <div class="kv"><span>取り付けた協力</span><b>連立入り ${coalN}党 ／ 閣外協力 ${supN}党</b></div>
+      <div class="kv"><span>終わり方</span><b>首班指名選挙で敗北（政権は発足せず）</b></div>
+    </div>
+    <button class="btn big" onclick="showDifficultyStep(pendingGameMode)">もう一度挑戦する（難易度・発足方法の選択へ）</button>
+    <button class="btn ghost mt" onclick="showTitle()">タイトルに戻る</button>
+  `);
 }
 
 /* ---------------- 連立の見直し（通常月からプレイヤー主導で追加・変更・除外） ----------------
@@ -4968,6 +5675,33 @@ function isEligibleChief(c){
   if(S && (S.rosterRetired||[]).includes(c.name)) return false; /* 勇退・引退した議員は選対委員長にも戻らない */
   return c.party===S.pmParty;
 }
+/* 選対委員長候補の母集団。静的リスト ELECTION_CHIEFS はページ読み込み時に
+   PARTIES（既存政党だけ）から作られるため、ゲーム開始時に登録される
+   プレイヤー作成政党（id:"custom"）の候補は1人も含まれていない。そのままだと
+   isEligibleChief（自党の議員だけが候補）が全員をはじき、カスタム政党では
+   候補が0人になって選対委員長を選べず、組閣を確定できなくなっていた。
+   ここで結党メンバー（S.rosterNew の自党議員）から候補を動的に合成して足す。
+   セーブに残る S.rosterNew から毎回作るので、読み込み直後でも同じ候補が出る。
+   選挙のうまさは他党の架空候補と同じ決め方（名前ハッシュで58〜81）にそろえ、
+   強い順に並べて初期表示（上位5人）に有力どころが来るようにする */
+function chiefPoolAll(){
+  const list = ELECTION_CHIEFS.slice();
+  if(S && S.customPartyDef){
+    const seen = new Set(list.map(c=>c.name));
+    const mine = [];
+    (S.rosterNew||[]).forEach(m=>{
+      if(!m || m.party!==CUSTOM_PARTY_ID || !m.name || seen.has(m.name)) return;
+      seen.add(m.name);
+      const h = hashName(m.name + CUSTOM_PARTY_ID + "chief");
+      mine.push({name:m.name, party:CUSTOM_PARTY_ID, skill:58+(h%24), fic:true,
+        note:m.note || `架空の人物：${partyById(CUSTOM_PARTY_ID)?partyById(CUSTOM_PARTY_ID).name:"自党"}の議員（結党メンバー）`,
+        age:(m.age!=null?m.age:null), terms:(m.terms!=null?m.terms:0)});
+    });
+    mine.sort((a,b)=> b.skill-a.skill);
+    mine.forEach(c=>list.push(c));
+  }
+  return list;
+}
 let cabinetDraft = {};
 let cabinetNotice = "";
 let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／選対委員長は "__chief"） */
@@ -5072,7 +5806,7 @@ function autoFillCabinet(){
   /* 選挙対策委員長も自動で選ぶ（そのまま「組閣を確定」に進めるように）。
      大臣と同一人物にはしない。選対委員長には人気の指標が無いため、
      人気順・実力順・適材適所では「選挙のうまさ」、経験順では当選回数を軸にする */
-  const chiefCands = ELECTION_CHIEFS.filter(c=>isEligibleChief(c));
+  const chiefCands = chiefPoolAll().filter(c=>isEligibleChief(c));
   const chiefFree = chiefCands.filter(c=>!used.has(c.name));
   const chiefPool = chiefFree.length ? chiefFree : chiefCands;
   if(chiefPool.length){
@@ -5126,7 +5860,13 @@ function cabinetStep(first){
    usedNames・chiefOptions・searching はここで求める（候補の母集団・並び順・適格ルールは従来どおり） */
 function cabinetPickAreaHtml(){
   const usedNames = Object.values(cabinetDraft).filter(Boolean).map(m=>m.name);
-  const chiefOptions = ELECTION_CHIEFS.map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c));
+  /* 候補の母集団は chiefPoolAll（カスタム政党の結党メンバーを含む）。
+     大臣ポストに編成済みの人物は選対委員長と兼任させない（大臣側が委員長を
+     usedNames で除外しているのと対称。カスタム政党では候補が大臣候補と
+     同じ結党メンバーなので、この除外がないと全員が兼任可能になってしまう）。
+     ただし現在選ばれている委員長本人は常に残す */
+  const chiefOptions = chiefPoolAll().map((c,i)=>({c,i})).filter(x=>isEligibleChief(x.c)
+    && (!usedNames.includes(x.c.name) || (cabinetDraft.chief && cabinetDraft.chief.name===x.c.name)));
   const searching = !!nameQueryNorm(cabinetNameQuery);
   return `
     ${POSTS.map(post=>{
@@ -5502,7 +6242,7 @@ function civilianCandidates(post){
   return pool.slice(0,2);
 }
 function electionChiefCandidates(){
-  return ELECTION_CHIEFS.filter(c=>isEligibleChief(c));
+  return chiefPoolAll().filter(c=>isEligibleChief(c));
 }
 function suggestCoalitionPost(partyId){
   const m = ministerPoolAll().find(x=>x.party===partyId);
@@ -5517,7 +6257,7 @@ function setPost(postId, name){
   renderCabinetKeep();
 }
 function clearPost(postId){ cabinetDraft[postId]=null; cabinetAutoNote = ""; renderCabinetKeep(); }
-function setChief(i){ const c = ELECTION_CHIEFS[i]; if(!c || !isEligibleChief(c)) return; cabinetDraft.chief = c; cabinetAutoNote = ""; renderCabinetKeep(); }
+function setChief(i){ const c = chiefPoolAll()[i]; if(!c || !isEligibleChief(c)) return; cabinetDraft.chief = c; cabinetAutoNote = ""; renderCabinetKeep(); }
 function clearChief(){ cabinetDraft.chief=null; cabinetAutoNote = ""; renderCabinetKeep(); }
 let cabinetFirstFlag = true;
 function renderCabinetKeep(){ renderCabinet(cabinetFirstFlag, true); }
@@ -5764,7 +6504,7 @@ function recalcApproval(){
   target += (S.ideoCore-55)/65 + (S.ideoCenter-50)/70;
   /* 実績の蓄積による下支え：決めてきた政策の数が多い政権ほど、多少の逆風では支持が崩れにくい（上限つきの小さな効果） */
   target += Math.min(1.2, (S.policiesDone ? S.policiesDone.length : 0) * 0.06);
-  const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0});
+  const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
   if(_cd > 2.4) target -= (_cd-2.4)*0.7;
   if(S.twisted) target -= 1.2;
   if(!S.coalition && totalGovHR() < HR_TOTAL/2) target -= 0.8;
@@ -6597,9 +7337,9 @@ function showDiet(){
       <div class="kv"><span>衆院 与党合計</span><b>${totalGovHR()} / ${HR_TOTAL}</b></div>
       <div class="kv"><span>参院 与党合計</span><b>${totalGovHC()} / ${HC_TOTAL} ${S.twisted?"（ねじれ）":""}</b></div></div>
     </div>
-    <h2 class="section-title">政党のイデオロギー・マップ <small>右翼・左翼を3本の軸で見る</small></h2>
+    <h2 class="section-title">政党のイデオロギー・マップ <small>右翼・左翼を4本の軸で見る</small></h2>
     <div class="card">
-      <p class="mini">「右翼／左翼」を、価値観（リベラル―保守）・外交防衛（ハト派―タカ派）・政府の大きさ（小さな政府―大きな政府）の3本に分けた位置。点が真ん中から離れるほど、その方向の色が強い。位置は各党の公約や政策姿勢など公知のスタンスをもとにした目安で、良し悪しの評価ではない。現在の政権の色は、自党の位置から出発して選んだ政策で動いていく。</p>
+      <p class="mini">「右翼／左翼」を、価値観（リベラル―保守）・外交防衛（ハト派―タカ派）・政府の大きさ（小さな政府―大きな政府）・財政（財政健全化―積極財政）の4本に分けた位置。点が真ん中から離れるほど、その方向の色が強い。財政は政府の大きさとは別の軸で、「大きな政府だが財政健全化志向」「小さな政府だが積極財政」のような組み合わせもありうる。位置は各党の公約や政策姿勢など公知のスタンスをもとにした目安で、良し悪しの評価ではない。現在の政権の色は、自党の位置から出発して選んだ政策で動いていく。</p>
       ${PARTIES.filter(p=>p.id!=="other" && !isDormantParty(p.id)).map(p=>`<div class="ideo-party"><div class="flex" style="align-items:center;gap:8px"><span class="party-dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${p.isNewParty?'<span class="newparty-badge">新党</span><span class="mini">'+esc(p.kindLabel||"")+"／党首："+esc(p.leader||"")+(p.leaderTitle?"＝"+esc(p.leaderTitle):"")+'</span>':""}${govIds.includes(p.id)?'<span class="gov-mark">与党</span>':""}<span class="mini">${esc(describeIdeo(p.ideo))}</span></div>${ideoBarHtml(p.ideo,false)}</div>`).join("")}
       <div class="mt"><b style="font-size:14px">現在の政権の色</b><span class="mini">（自党本来の位置からの蓄積）</span>${ideoBarHtml(govIdeoVec(),true)}
       <div class="kv"><span>岩盤支持層の結束</span><b>${Math.round(S.ideoCore||55)}</b></div>
@@ -6623,28 +7363,28 @@ function showDiet(){
    S.budget は「分野ごとの実額（兆円）」を保持する（budgetVer=2）。
    旧セーブの%形式は normalizeBudgetObject で実額へ自動変換する。 */
 const BUDGET_FIELDS = [
-  {id:"welfare", name:"社会保障", min:28, max:46, note:"年金・医療・介護にかかるお金。国の予算でいちばん大きい分野", seg:"elderly", segName:"高齢者", ideo:{gov:1.2,hawk:0},
+  {id:"welfare", name:"社会保障", min:28, max:46, note:"年金・医療・介護にかかるお金。国の予算でいちばん大きい分野", seg:"elderly", segName:"高齢者", ideo:{gov:1.2,hawk:0,fisc:1.0},
    pubUp:"高齢者を中心に歓迎。現役世代からは負担増への懸念も出る見込み", pubDown:"高齢者と医療・介護の現場から反発が強い見込み",
    oppUp:"野党は「拡充は当然、まだ足りない」と迫る見込み", oppDown:"野党は「社会保障の切り捨てだ」と強く批判する見込み"},
-  {id:"public", name:"公共投資", min:2, max:12, note:"道路・橋・上下水道などのインフラ整備。地方の雇用にもつながる", seg:"rural", segName:"地方在住", ideo:{gov:0.7,hawk:0},
+  {id:"public", name:"公共投資", min:2, max:12, note:"道路・橋・上下水道などのインフラ整備。地方の雇用にもつながる", seg:"rural", segName:"地方在住", ideo:{gov:0.7,hawk:0,fisc:1.1},
    pubUp:"地方とインフラ関係は歓迎。都市部では優先順位を問う声も出る見込み", pubDown:"地方自治体と老朽インフラの現場から不安の声が出る見込み",
    oppUp:"野党は地元案件では理解を示しつつ「バラマキではないか」と問う見込み", oppDown:"野党は「地方の切り捨てだ」と批判する見込み"},
-  {id:"defense", name:"防衛", min:3, max:14, note:"自衛隊の装備や人員にかかるお金。増やすか抑えるかで世論が割れやすい", seg:null, segName:"高齢者（一部）", ideo:{gov:0.4,hawk:1.6},
+  {id:"defense", name:"防衛", min:3, max:14, note:"自衛隊の装備や人員にかかるお金。増やすか抑えるかで世論が割れやすい", seg:null, segName:"高齢者（一部）", ideo:{gov:0.4,hawk:1.6,fisc:0.9},
    pubUp:"安全保障を重視する層は好感。平和志向の層や若年層には警戒感も出る見込み", pubDown:"安保重視層は不安視。平和志向の層からは評価の声が出る見込み",
    oppUp:"野党は「軍拡路線だ」と強く批判する見込み", oppDown:"野党の一部は評価するが、与党支持層からは物足りなさも出る見込み"},
-  {id:"child", name:"子育て・教育", min:4, max:16, note:"子育て支援と学校教育への投資。子育て世代と若者に直接届く", seg:"parents", segName:"子育て世代", ideo:{gov:1.1,hawk:0},
+  {id:"child", name:"子育て・教育", min:4, max:16, note:"子育て支援と学校教育への投資。子育て世代と若者に直接届く", seg:"parents", segName:"子育て世代", ideo:{gov:1.1,hawk:0,fisc:1.0},
    pubUp:"子育て世代と若年層に強い歓迎。あわせて財源論も浮上する見込み", pubDown:"子育て世代から強い反発。少子化対策の後退と受け取られる見込み",
    oppUp:"野党も方向性は共有しやすく「規模が足りない」と迫る見込み", oppDown:"野党は「子育て軽視だ」と一斉に批判する見込み"},
-  {id:"econ", name:"経済対策", min:1, max:12, note:"景気の下支えや産業支援。ビジネス層と全体の景気に効く", seg:"business", segName:"ビジネス層", ideo:{gov:0.2,hawk:0},
+  {id:"econ", name:"経済対策", min:1, max:12, note:"景気の下支えや産業支援。ビジネス層と全体の景気に効く", seg:"business", segName:"ビジネス層", ideo:{gov:0.2,hawk:0,fisc:1.2},
    pubUp:"ビジネス層は歓迎し、景気の押し上げへの期待も出る見込み", pubDown:"ビジネス層と地方の中小企業から失望の声が出る見込み",
    oppUp:"野党は効果の検証と「大企業優遇ではないか」を問う見込み", oppDown:"野党は「景気への無策だ」と批判する見込み"},
-  {id:"science", name:"科学技術・成長投資", min:1, max:9, note:"研究開発や成長分野への投資。すぐには目立たないが長期の競争力に効く", seg:"youth", segName:"若者", ideo:{gov:0.5,hawk:0.2},
+  {id:"science", name:"科学技術・成長投資", min:1, max:9, note:"研究開発や成長分野への投資。すぐには目立たないが長期の競争力に効く", seg:"youth", segName:"若者", ideo:{gov:0.5,hawk:0.2,fisc:0.9},
    pubUp:"若年層と産業界・研究現場は歓迎。世論全体の関心はやや薄めの見込み", pubDown:"研究現場と若年層から、将来への不安の声が出る見込み",
    oppUp:"野党の批判は限定的で、成果の見せ方が焦点になる見込み", oppDown:"野党は「成長の種を摘む判断だ」と批判する見込み"},
-  {id:"local", name:"地方", min:9, max:21, note:"地方自治体へ配るお金（地方交付税など）。地方の行政サービスを支える", seg:"rural", segName:"地方在住", ideo:{gov:0.9,hawk:0},
+  {id:"local", name:"地方", min:9, max:21, note:"地方自治体へ配るお金（地方交付税など）。地方の行政サービスを支える", seg:"rural", segName:"地方在住", ideo:{gov:0.9,hawk:0,fisc:1.0},
    pubUp:"地方在住層と自治体は強い歓迎。都市部では公平感を問う声も出る見込み", pubDown:"地方在住層と自治体から強い反発が出る見込み",
    oppUp:"野党は地方案件では理解を示しつつ、配分の透明性を問う見込み", oppDown:"野党は「地方の切り捨てだ」と強く批判する見込み"},
-  {id:"disaster", name:"防災・国土強靱化", min:1, max:8, note:"地震・豪雨など災害への備え。手厚いと被災時のダメージも軽くなる", seg:null, segName:"被災地・高齢者", ideo:{gov:0.8,hawk:0},
+  {id:"disaster", name:"防災・国土強靱化", min:1, max:8, note:"地震・豪雨など災害への備え。手厚いと被災時のダメージも軽くなる", seg:null, segName:"被災地・高齢者", ideo:{gov:0.8,hawk:0,fisc:1.0},
    pubUp:"被災経験のある地域と高齢者を中心に安心感が広がる見込み", pubDown:"被災地と自治体から不安と反発が出る見込み",
    oppUp:"野党も超党派で理解を示しやすい見込み", oppDown:"野党は「命に関わる削減だ」と批判する見込み"},
 ];
@@ -6694,7 +7434,9 @@ function zoneBadge(z){ return z==="safe" ? '<span class="zone safe">安全圏</s
 function budgetBaseline(){ return S && S.budget ? normalizeBudgetObject(S.budget, S.budgetVer) : Object.assign({}, BUDGET_DEFAULTS); }
 function budgetIdeoDot(f, partyId){
   const iv = partyIdeo(partyId);
-  return (f.ideo.gov||0)*(iv.gov||0) + (f.ideo.hawk||0)*(iv.hawk||0);
+  /* 財政軸も加える。歳出分野の増額はどの分野でも「積極財政」方向なので、財政姿勢の
+     合う党ほど増額に好意的になる。従来の物差しを大きく変えないよう財政項は控えめに効かせる */
+  return (f.ideo.gov||0)*(iv.gov||0) + (f.ideo.hawk||0)*(iv.hawk||0) + 0.5*(f.ideo.fisc||0)*(iv.fisc||0);
 }
 /* 分野の増減に対する反応予測。confirmBudget の実際の効果計算（党内・連立・層別）と同じ材料から作るので、予測と結果が大きく食い違わない */
 function budgetReactionHtml(f, draft){
@@ -7260,7 +8002,7 @@ function normalizePolicyState(){
       eff: found ? deepCopy(found.eff||{}) : {},
       cost: found ? (found.cost||0) : 0,
       needPost: found ? (found.needPost || (found.eff && found.eff.needPost) || p.needPost || null) : (p.needPost||null),
-      ideo: found ? getOptIdeo(p, found, foundIdx) : {cons:0,hawk:0,gov:0},
+      ideo: found ? getOptIdeo(p, found, foundIdx) : {cons:0,hawk:0,gov:0,fisc:0},
       when: d.when || "", variant: 0, legacy: true
     };
   });
@@ -7405,7 +8147,7 @@ function buildFollowupOpts(p){
     Object.keys(seg).forEach(k=>{ const v = Math.round(seg[k]*m); if(v!==0) o[k]=v; });
     return o;
   };
-  const baseIdeo = est.ideo || {cons:0,hawk:0,gov:0};
+  const baseIdeo = est.ideo || {cons:0,hawk:0,gov:0,fisc:0};
   const upCost = clamp(Math.ceil(((est.cost||0)+1)/2), 1, 2);
   const np = est.needPost || undefined;
   return [
@@ -7414,23 +8156,23 @@ function buildFollowupOpts(p){
      pro:"方針の一貫性が評価され、現場も混乱しない", con:"目新しさはなく、効果の上積みは緩やか",
      eff:{seg:scaled(0.35), econ:(est.eff&&est.eff.econ)?Math.round(est.eff.econ*0.3):0, fisc:(est.cost||0)>=3?-1:0, infl:0, rel:(est.eff&&est.eff.rel)?Object.fromEntries(Object.entries(est.eff.rel).map(([k,v])=>[k,Math.round(v*0.3)])): {}},
      msg:`「${est.label}」を継続し、定着を図った。大きな波紋はないが、政策の一貫性は評価されている。`},
-    {label:"拡充する（対象と予算を広げる）", _action:"expand", _ideo:{cons:baseIdeo.cons||0, hawk:baseIdeo.hawk||0, gov:clamp((baseIdeo.gov||0)+0.3,-2,2)}, needPost:np,
+    {label:"拡充する（対象と予算を広げる）", _action:"expand", _ideo:{cons:baseIdeo.cons||0, hawk:baseIdeo.hawk||0, gov:clamp((baseIdeo.gov||0)+0.3,-2,2), fisc:clamp((baseIdeo.fisc||0)+0.3,-2,2)}, needPost:np,
      detail:`「${est.label}」の対象や規模を広げ、もう一段進める`, cost:upCost,
      pro:"効果が広がり、恩恵を受ける層が増える", con:"財政負担が増え、財源論争も再燃する",
      eff:{seg:scaled(0.65), econ:(est.eff&&est.eff.econ)?Math.round(est.eff.econ*0.5):0, fisc:0, infl:0},
      msg:`「${est.label}」を拡充した。対象の広がりに歓迎の声が上がる一方、財政負担への指摘も出ている。`},
-    {label:"見直して規模を縮小する", _action:"review", _ideo:{cons:(baseIdeo.cons||0)*0.5, hawk:(baseIdeo.hawk||0)*0.5, gov:clamp((baseIdeo.gov||0)*0.5-0.4,-2,2)},
+    {label:"見直して規模を縮小する", _action:"review", _ideo:{cons:(baseIdeo.cons||0)*0.5, hawk:(baseIdeo.hawk||0)*0.5, gov:clamp((baseIdeo.gov||0)*0.5-0.4,-2,2), fisc:clamp((baseIdeo.fisc||0)*0.5-0.4,-2,2)},
      detail:`「${est.label}」の効果を検証し、費用対効果の低い部分を絞る`, cost:0,
      pro:"財政の無駄を減らし、持続可能な形にできる", con:"恩恵を受けてきた層からは「後退」との反発",
      eff:{seg:scaled(-0.3), econ:0, fisc:(est.cost||0)>=2?2:1, infl:0},
      msg:`「${est.label}」の見直しに着手した。財政再建派は評価するが、現場や対象層には戸惑いも広がった。`},
     {label:"方向転換する（今の方針を改め、別のアプローチへ）", _action:"pivot",
-     _ideo:{cons:clamp(-(baseIdeo.cons||0)*0.6,-2,2), hawk:clamp(-(baseIdeo.hawk||0)*0.6,-2,2), gov:clamp(-(baseIdeo.gov||0)*0.6,-2,2)},
+     _ideo:{cons:clamp(-(baseIdeo.cons||0)*0.6,-2,2), hawk:clamp(-(baseIdeo.hawk||0)*0.6,-2,2), gov:clamp(-(baseIdeo.gov||0)*0.6,-2,2), fisc:clamp(-(baseIdeo.fisc||0)*0.6,-2,2)},
      detail:`「${est.label}」という今の方針はいったん白紙に戻し、別のアプローチでこのテーマに取り組み直す。後日、このテーマは「新たな初回判断」として改めて問われる`, cost:0,
      pro:"行き詰まった方針をリセットし、新しい選択肢を切り開ける", con:"「ブレた」との批判や支持層の戸惑いが出やすく、積み上げた実績も仕切り直しになる",
      eff:{seg:scaled(-0.25), all:-0.7, econ:0, fisc:0, infl:0},
      msg:`「${est.label}」の方針を転換し、別のアプローチで取り組み直すことを表明した。新聞各紙は一面で「路線転換」と報じ、一部からは「ブレた」との批判も出ている。政権は「状況の変化に対応する」と説明し、このテーマは改めて新しい判断として問われることになった。`},
-    {label:"新たな取り組みに発展させる", _action:"evolve", _ideo:{cons:baseIdeo.cons||0, hawk:baseIdeo.hawk||0, gov:clamp((baseIdeo.gov||0)+0.2,-2,2)}, needPost:np,
+    {label:"新たな取り組みに発展させる", _action:"evolve", _ideo:{cons:baseIdeo.cons||0, hawk:baseIdeo.hawk||0, gov:clamp((baseIdeo.gov||0)+0.2,-2,2), fisc:clamp((baseIdeo.fisc||0)+0.2,-2,2)}, needPost:np,
      detail:`「${est.label}」を土台に、関連分野まで踏み込んだ一段進んだ新施策として発展させる。以後のフォローアップは、この発展した形を前提に問われる`, cost:clamp(upCost+1,1,3),
      pro:"実績を土台にした発展策で説得力があり、新しい支持も広がりやすい", con:"新規事業として財政負担と調整コストがかかる",
      eff:{seg:scaled(0.85), econ:(est.eff&&est.eff.econ)?Math.round(est.eff.econ*0.6):1, fisc:0, infl:0},
@@ -7990,10 +8732,10 @@ function applyEvent(evid, idx){
   let ideoNote = "";
   if(o.ideo){
     ensureIdeo();
-    const v = Object.assign({cons:0,hawk:0,gov:0}, o.ideo);
+    const v = Object.assign({cons:0,hawk:0,gov:0,fisc:0}, o.ideo);
     IDEO_AXES.forEach(ax=>{ const x=v[ax.id]||0; if(x!==0) S.ideoGov[ax.id] = clamp(S.ideoGov[ax.id] + (x - S.ideoGov[ax.id])*0.10, -2, 2); });
     const distBase = ideoDist(v, partyIdeo(S.pmParty));
-    const distCenter = ideoDist(v, {cons:0,hawk:0,gov:0});
+    const distCenter = ideoDist(v, {cons:0,hawk:0,gov:0,fisc:0});
     let coreD = 0, centerD = 0;
     if(distBase<=1.3) coreD = 2.5; else if(distBase>=2.6) coreD = -3; else coreD = Math.round((1.8-distBase)*5)/10;
     if(distCenter<=0.9) centerD = 1.5; else if(distCenter<=1.6) centerD = 0.5; else if(distCenter>=2.7) centerD = -2;
@@ -9194,7 +9936,7 @@ function electionShares(kind, opts){
   const govIds = govPartyIds();
   const entries = [];
   PARTIES.forEach(p=>{ if(!isDormantParty(p.id)) entries.push({id:p.id, support: S.partySupport[p.id]||0, ideo: partyIdeo(p.id)}); });
-  (opts.extraParties||[]).forEach(x=>{ entries.push({id:x.id, support:x.support||0, ideo:x.ideo||{cons:0,hawk:0,gov:0}, extra:true}); });
+  (opts.extraParties||[]).forEach(x=>{ entries.push({id:x.id, support:x.support||0, ideo:x.ideo||{cons:0,hawk:0,gov:0,fisc:0}, extra:true}); });
   const supportTotal = entries.reduce((s,e)=>s+e.support,0) || 1;
   /* (a) 岩盤と浮動に分割し、浮動票プールを作る */
   let floatPool = 0;
@@ -9262,7 +10004,7 @@ function electionShares(kind, opts){
     diag[e.id] = { coreShare: e.core / supportTotal, floatNet: (adj - e.support) / supportTotal, capped: !!e._capped };
   });
   /* (d) 既存補正：予測・調査と結果で従来どおり係数を変えて適用する */
-  const ideoFc = (S.ideoCore-55)*0.0006 + (S.ideoCenter-50)*0.0005 - Math.max(0, ideoDist(govIdeoVec(),{cons:0,hawk:0,gov:0})-2.6)*0.008;
+  const ideoFc = (S.ideoCore-55)*0.0006 + (S.ideoCenter-50)*0.0005 - Math.max(0, ideoDist(govIdeoVec(),{cons:0,hawk:0,gov:0,fisc:0})-2.6)*0.008;
   let fatigue = 1 - Math.min(0.45, Math.min(0.30, Math.max(0, S.turn-18) * 0.0035) * diffCfg().fatigueMul); /* 長期政権への飽き（難易度で強さが変わる。ふつうは従来どおり） */
   if(alloc==="base") fatigue = 1 - (1-fatigue)/2; /* 地盤の固め直しは疲れ補正を半減する */
   const aBonus = allocDef(alloc).bonus;
@@ -9570,7 +10312,7 @@ function surveyFactors(proj){
       : "大きな変動はなく、組織票の固さが情勢を支えている。")});
   ensureIdeo();
   const core = Math.round(S.ideoCore), cen = Math.round(S.ideoCenter);
-  const distC = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0});
+  const distC = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
   f.push({k:"政権の色と支持層", t: `政権の色は「${describeIdeo(govIdeoVec())}」。`
     + (core>=62 ? "岩盤支持層の結束が固く、基礎票は安定している。" : core<=45 ? "岩盤支持層の熱が冷め気味で、基礎票の掘り起こしに課題がある。" : "岩盤の結束は平均的な水準。")
     + (cen>=58 ? "中間層の好感も高く、無党派への広がりが見られる。" : distC>2.6 ? "ただし色が真ん中から離れており、無党派層には届きにくい。" : "中間層の取り込みには伸びしろが残る。")});
@@ -9724,7 +10466,7 @@ function runElection(){
   ensureIdeo();
   let ideoMsg = "";
   strat += (S.ideoCore-55)*0.00045 + (S.ideoCenter-50)*0.00035;
-  const _eCd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0});
+  const _eCd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
   if(_eCd > 2.6) { strat -= (_eCd-2.6)*0.008; ideoMsg += "政権の色が真ん中から離れている分、無党派層の取り込みに苦戦した。"; }
   if(ctx.ideoStrat==="base"){
     strat += 0.008 + Math.max(0,(S.ideoCore-55))*0.0006;
@@ -10483,6 +11225,9 @@ function loadSave(){
     if(typeof s.approval!=="number" || typeof s.year!=="number" || typeof s.month!=="number" || typeof s.turn!=="number") return null;
     if(s.over) return null;
     if(!d.screen || typeof d.screen.name!=="string") d.screen = {name:"main", ctx:{}};
+    /* プレイヤー作成政党がある場合は先に PARTIES へ登録しておく（タイトル画面の
+       「プレイ中の政権」表示などで党名を引けるようにするため。旧セーブでは何も起きない） */
+    if(s.customPartyDef) registerCustomPartyDef(s.customPartyDef);
     /* 党構成アップデート（2026年11月）への移行：旧党IDの読み替えと新党の補完を、
        本体と「一つ前に戻る」履歴のスナップショットの両方に適用する（冪等なので何度呼んでも安全） */
     migrateSaveData(s);
@@ -10556,6 +11301,13 @@ function resumeGame(){
   try{
     switch(sc.name){
       case "coalition": coalitionStep(); break;
+      case "designation":
+        /* 首班指名フェーズの途中・結果確定後の復元。合意の適用まで済んでいれば組閣へ、
+           フェーズの途中なら政局画面をそのまま出し直す */
+        if(S.designation && S.designation.active) renderDesignation();
+        else if(S.designation && S.designation.won && S.designation.applied) cabinetStep(true);
+        else coalitionStep();
+        break;
       case "coalReview": renderCoalitionReview(); break;
       case "coalOffer": if(ctx.partyId) renderCoalitionOffer(ctx.partyId); else renderCoalitionReview(); break;
       case "coalRemove": if(ctx.partyId) renderCoalitionRemove(ctx.partyId); else renderCoalitionReview(); break;
