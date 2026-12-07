@@ -2196,7 +2196,7 @@ const POLICIES = [
    {label:"給付を手厚く・所得制限なし", detail:"児童手当を拡充し、所得制限を設けず全世帯に支給する", cost:4,
     pro:"子育て世代の負担感が大きく下がる", con:"財政負担が大きく、財源論争が避けられない",
     eff:{seg:{parents:4,youth:2}, econ:1, fisc:-4, infl:0, rel:{gomei:1,dpfp:1,inochi:1}}, msg:"子育て世代から強い歓迎。財源を問う声も大きい。"},
-   {label:"保育の受け皿拡充を優先", detail:"保育士の処遇改善と施設整備に集中投資し、待機児童解消を狙う", cost:2, stock:{delay:[18,30], birth:0.02},
+   {label:"保育の受け皿拡充を優先", detail:"保育士の処遇改善と施設整備に集中投資し、待機児童解消を狙う", cost:2, stock:{delay:[18,30], birth:0.04},
     pro:"「給付より環境」という共働き世帯のニーズに応える", con:"効果が出るまで時間がかかる",
     eff:{seg:{parents:3,urban:1}, econ:1, fisc:-2, infl:0, rel:{cdp:1}, needPost:"monka"}, msg:"共働き世帯を中心に評価。保育現場からも期待の声。"},
    {label:"対象を絞って手厚く", detail:"多子世帯と低所得世帯に重点配分し、総額を抑える", cost:1,
@@ -2418,7 +2418,7 @@ const POLICIES = [
  {id:"edu", field:"教育", title:"教育の無償化と教員の働き方",
   desc:"進学費用の負担軽減と、教員の長時間労働の是正が同時に問われている。教育への投資の配分を決める。",
   opts:[
-   {label:"大学まで無償化を広げる", detail:"所得制限を緩め、進学の経済的ハードルを下げる", cost:3, stock:{delay:[24,36], birth:0.01},
+   {label:"大学まで無償化を広げる", detail:"所得制限を緩め、進学の経済的ハードルを下げる", cost:3, stock:{delay:[24,36], birth:0.02},
     pro:"若年層と子育て世代の将来不安が和らぐ", con:"財政負担と「バラマキ」批判。教育の質への目配りも必要になる",
     eff:{seg:{youth:3,parents:3}, econ:1, fisc:-3, infl:0, rel:{gomei:1,dpfp:1}, needPost:"monka"}, msg:"進学を控えた家庭から歓迎の声。財源論議は続く。"},
    {label:"教員の待遇改善と部活改革を優先", detail:"給与と人員を増やし、学校現場の負担を軽くする", cost:2,
@@ -2653,7 +2653,7 @@ const POLICIES = [
  {id:"childbase", field:"子育て支援", title:"保育・教育基盤の全国整備",
   desc:"保育施設の整備と保育士・教員の確保を、全国一律の計画で数年かけて進める。建物と人がそろって初めて効く投資で、待機児童の解消と教育の質の底上げを同時に狙う。",
   opts:[
-   {label:"全国整備計画を打ち出す", detail:"施設整備と人材確保をセットにした複数年度計画を策定し、国の責任で進める", cost:3, stock:{delay:[18,30], bonusSeg:{parents:1,youth:1}, birth:0.03},
+   {label:"全国整備計画を打ち出す", detail:"施設整備と人材確保をセットにした複数年度計画を策定し、国の責任で進める", cost:3, stock:{delay:[18,30], bonusSeg:{parents:1,youth:1}, birth:0.05},
     pro:"数年後に待機児童の解消と現場の余裕として実り、子育て世代の安心感が大きく変わる", con:"効果が出るまでの間は「まだ変わらない」との不満が出やすい",
     eff:{seg:{parents:4,youth:2,urban:1}, econ:1, fisc:-3, infl:0, rel:{gomei:1,cdp:1}, needPost:"monka"}, msg:"子育て世代から強い期待の声。ただし実感が広がるのは整備が進む数年先になる。"},
    {label:"人材確保（処遇改善）を先行させる", detail:"施設より先に保育士・教員の処遇改善へ集中し、担い手不足の解消から始める", cost:2,
@@ -5348,8 +5348,10 @@ function ensureBirthFields(){
   if(!S) return;
   if(typeof S.birthRate!=="number") S.birthRate = 1.00;
   if(S.birthRate < 0.80) S.birthRate = 0.80;
+  if(S.birthRate > 1.60) S.birthRate = 1.60; /* 出生率の現実的な上限。これ以上は上がらない */
   if(typeof S.birthStart!=="number") S.birthStart = S.birthRate;
   if(typeof S.birthNewsMark!=="number") S.birthNewsMark = S.birthStart;
+  if(typeof S.birthMaturedCount!=="number") S.birthMaturedCount = 0; /* 実を結んだ少子化対策の数（相乗効果の判定用） */
   if(!Array.isArray(S.pendingBirthNews)) S.pendingBirthNews = [];
 }
 /* n か月後の年月（{y, m, label}）。ストック型政策の発現予定表示に使う */
@@ -6944,10 +6946,11 @@ function resolveNegotiate(choice){
    ニュース待ちに積む。実際の新聞表示は世論調査の後（postCrisisCheck）で一度だけ行う */
 /* 出生率の改善を適用する：少子化対策のストック政策が実を結んだときだけ呼ばれる。
    一定の改善幅（+0.01相当）に達したら、ニュース待ちに積んで支持率を押し上げる「ご褒美」にする。
-   逆方向（悪化）では絶対に呼ばれない ― 悪化は endMonth の自然減で数字が静かに下がるだけ */
+   逆方向（悪化）では絶対に呼ばれない ― 悪化は endMonth の自然減で数字が静かに下がるだけ。
+   改善しても上限1.60で頭打ちになる（現実的な天井） */
 function applyBirthGain(gain){
   ensureBirthFields();
-  S.birthRate = Math.round((S.birthRate + gain)*1000)/1000;
+  S.birthRate = Math.min(1.60, Math.round((S.birthRate + gain)*1000)/1000);
   if(S.birthRate - S.birthNewsMark >= 0.0095){
     const from = S.birthNewsMark, to = S.birthRate;
     const boost = (to - from) >= 0.0195 ? 3 : 2;
@@ -6972,9 +6975,17 @@ function processStockMaturity(){
     if(Math.abs(d.avg) >= 0.2 || (sp.eff && sp.eff.econ)){
       recordApproval(Math.round(Math.max(d.avg, 0)*10)/10, `「${sp.title}」が実を結んだ`);
     }
-    S.policyLog.push({title:`${sp.title}が実を結ぶ`, text:`かつて投資した「${sp.title}」の効果が表れた。${stockEffSummary(sp.eff)}。`});
+    /* 少子化対策の相乗効果：すでに実を結んだ少子化対策が多いほど、新たな実りの出生率改善は
+       1件ごとに+25%ずつ大きくなる（対策が重なって初めて暮らしの実感が変わる、という設計） */
+    let birthNote = "";
+    if(sp.birth){
+      const mult = 1 + 0.25 * (S.birthMaturedCount||0);
+      birthGain += Math.round(sp.birth * mult * 1000)/1000;
+      if(mult > 1) birthNote = ` すでに実を結んだ少子化対策と重なり、出生率の改善幅が${Math.round(mult*100)/100}倍に広がった。`;
+      S.birthMaturedCount = (S.birthMaturedCount||0) + 1;
+    }
+    S.policyLog.push({title:`${sp.title}が実を結ぶ`, text:`かつて投資した「${sp.title}」の効果が表れた。${stockEffSummary(sp.eff)}。${birthNote}`});
     S.pendingStockNews.push({ title: sp.title, field: sp.field, summary: stockEffSummary(sp.eff) });
-    if(sp.birth) birthGain += sp.birth;
   });
   if(birthGain > 0) applyBirthGain(birthGain);
 }
@@ -8217,7 +8228,7 @@ function renderOptionList(p, opts, question, isStaged, meta){
           <div class="odet">${esc(o.detail)}</div>
           <div class="odet">立ち位置：<b>${esc(optIdeoLabel(p, o, i))}</b> ― 自党の色に近いほど岩盤が固まり、真ん中に近いほど中間層・無党派に届きやすい</div>
           ${o.cost?`<div class="ocost">財政コスト：約${o.cost}兆円規模（財政に影響）</div>`:""}
-          ${o.stock?`<div class="odet" style="color:var(--green);font-weight:700">🌱 時間差で効く政策：効果が実るのは約${o.stock.delay[0]}〜${o.stock.delay[1]}か月先。即効性はないが、将来の伸びは大きい（効果の大半は成熟した月にまとめて表れる）${o.stock.birth?`あわせて、出生率の改善（+${Number(o.stock.birth).toFixed(2)}）も見込まれる。`:""}</div>`:""}
+          ${o.stock?`<div class="odet" style="color:var(--green);font-weight:700">🌱 時間差で効く政策：効果が実るのは約${o.stock.delay[0]}〜${o.stock.delay[1]}か月先。即効性はないが、将来の伸びは大きい（効果の大半は成熟した月にまとめて表れる）${o.stock.birth?`あわせて、出生率の改善（+${Number(o.stock.birth).toFixed(2)}）も見込まれる。他の少子化対策が実を結んでいるほど、改善幅はさらに大きくなる。`:""}</div>`:""}
           <div class="procon">
             <div class="pro"><b>期待される効果</b>${esc(o.pro)}</div>
             <div class="con"><b>懸念・反対論</b>${esc(o.con)}</div>
