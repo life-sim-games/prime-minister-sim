@@ -6306,20 +6306,32 @@ function rosterTurnover(reason){
       retiredMsg = ` ${r.name}氏は高齢・多選を理由に政界を引退し、候補から外れた。`;
     }
   }
-  /* 実在議員の勇退：75歳から年齢に応じて確率が上がり（75〜79歳8%／80〜84歳25%／85〜89歳50%／
-     90歳以上90%）、90歳を超えて残るのは稀なケースになる。
-     現職大臣・党役員・首相・党首級（首相候補）は対象外。一度に去るのは最大2人まで。
+  /* 実在議員の勇退：75歳から年齢に応じて確率が上がり（75〜79歳15%／80〜84歳40%／85〜89歳70%／
+     90歳以上は必ず勇退）、100歳を超える議員は残らない。
+     現職大臣・党役員・首相は対象外だが、党首級（首相候補）も判定の対象に含める
+     （大臣プールにいない首相候補も漏らさないよう、候補の母集団は大臣プールと
+     首相候補リストの合算にする）。党首級が勇退した場合は、党首の決まり方
+     （partyLeaderName＝その党の首相候補リストの筆頭。勇退済みは読み飛ばす）に
+     従って同党の次点の候補が自動で党首役に繰り上がるため、党首不在にはならない。
+     一度に去るのは90歳未満は最大2人まで。90歳以上は人数上限の対象外で、
+     その節目に全員が勇退する。
      勇退した議員は rosterRetired に残り続け、二度と候補に戻らない（セーブを再開しても復活しない）。
      与党の議員が勇退した場合は、その党の大臣候補プールに新人の架空議員を1人補充する（議席数は変えない） */
-  const leaderNames = new Set(PM_CANDIDATES.map(c=>c.name));
   const servingNow = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
-  const realCands = shuffle(MINISTER_POOL.filter(m=> !m.fic && !servingNow.has(m.name)
-    && m.name!==S.pmName && !isOfficerName(m.name)
-    && !leaderNames.has(m.name) && !S.rosterRetired.includes(m.name)));
+  const seenReal = new Set();
+  const realCands = shuffle(MINISTER_POOL.concat(PM_CANDIDATES).filter(m=>{
+    if(!m || m.fic || !m.name || seenReal.has(m.name)) return false;
+    seenReal.add(m.name);
+    return !servingNow.has(m.name) && m.name!==S.pmName && !isOfficerName(m.name)
+      && !S.rosterRetired.includes(m.name);
+  }));
   const retirees = [];
+  let under90Count = 0; /* 90歳未満の勇退は1回の判定で最大2人まで（90歳以上は数えない） */
   realCands.forEach(m=>{
-    if(retirees.length >= 2) return;
-    if(Math.random() < retireChanceOf(ageOf(m)||0)) retirees.push(m);
+    const age = ageOf(m)||0;
+    if(age >= 90){ retirees.push(m); return; } /* 90歳以上は必ず勇退し、上限の対象外 */
+    if(under90Count >= 2) return;
+    if(Math.random() < retireChanceOf(age)){ retirees.push(m); under90Count++; }
   });
   retirees.forEach(m=>{
     S.rosterRetired.push(m.name);
@@ -6947,14 +6959,14 @@ function settleRecruitPromises(){
   return notes.join("");
 }
 
-/* 実在議員の勇退確率（1回の判定＝年次または選挙の節目ごと）：75〜79歳8%／80〜84歳25%／85〜89歳50%／90歳以上90%。
-   85〜89歳で半数が去るため、開始時86歳の議員が90歳に届くのは1割未満の稀なケースになる */
+/* 実在議員の勇退確率（1回の判定＝年次または選挙の節目ごと）：75〜79歳15%／80〜84歳40%／85〜89歳70%／90歳以上100%。
+   90歳以上は必ず勇退するため、100歳を超える議員は残らない */
 function retireChanceOf(age){
   if(age < 75) return 0;
-  if(age < 80) return 0.08;
-  if(age < 85) return 0.25;
-  if(age < 90) return 0.50;
-  return 0.90;
+  if(age < 80) return 0.15;
+  if(age < 85) return 0.40;
+  if(age < 90) return 0.70;
+  return 1.0;
 }
 
 /* ---------------- 組閣 ---------------- */
@@ -10396,7 +10408,8 @@ function debateSetup(){
   const opps = PARTIES.filter(p=> !govPartyIds().includes(p.id) && p.id!=="other" && !isDormantParty(p.id));
   opps.sort((a,b)=> (S.partySupport[b.id]||0) - (S.partySupport[a.id]||0));
   const opp = opps[0] || partyById("cdp");
-  const cand = opp ? PM_CANDIDATES.find(c=>c.party===opp.id) : null;
+  const retiredD = new Set(S.rosterRetired||[]);
+  const cand = opp ? PM_CANDIDATES.find(c=>c.party===opp.id && !retiredD.has(c.name)) : null;
   let topic = "政権運営全般";
   if(S.fisc < 41) topic = "財政再建と財源のあり方";
   else if(S.infl < 40) topic = "物価高への対策";
@@ -13115,13 +13128,24 @@ function fallbackCopyShare(done){
   }catch(e){ /* コピーできない環境では何もしない（ボタンはそのまま） */ }
 }
 
-/* 政党の党首名（新党は leader、既存党は首相候補の筆頭＝党首級） */
+/* 政党の党首名（新党は leader、既存党は首相候補の筆頭＝党首級）。
+   勇退した候補は読み飛ばし、同党の次点の候補が自動で党首役に繰り上がる。
+   首相候補リストの全員が勇退した党では、首相候補の統合リスト（大臣プールの
+   実在議員を含む）→現在の候補プール（途中で加入した新人を含む）の順に同党の
+   筆頭を党首役とし、どの党も党首役・候補がゼロにはならない */
 function partyLeaderName(pid){
   const p = partyById(pid);
   if(!p) return "野党党首";
   if(p.leader) return p.leader;
-  const cand = PM_CANDIDATES.find(c=>c.party===pid);
-  return cand ? cand.name : `${p.short}党首`;
+  const retired = new Set((S && S.rosterRetired) || []);
+  const cand = PM_CANDIDATES.find(c=>c.party===pid && !retired.has(c.name))
+    || PM_PICK_LIST.find(c=>c.party===pid && !retired.has(c.name));
+  if(cand) return cand.name;
+  if(S){
+    const alive = ministerPoolAll().find(m=>m.party===pid && !m.civilian);
+    if(alive) return alive.name;
+  }
+  return `${p.short}党首`;
 }
 /* 衆院選敗北時：確定した議席（S.hrSeats）から、政権を奪う野党側の組み合わせを実際に計算する。
    野党第1党が単独過半数なら単独政権。届かなければ、第1党にイデオロギーの近い党から順に
