@@ -3697,6 +3697,7 @@ function newState(){
     partyOfficers:{secgen:null, somu:null, seicho:null, kokutai:null}, /* 党役員：幹事長／総務会長／政務調査会長／国会対策委員長の就任者。選対委員長は従来どおり electionChief に保持する。党役員より前のセーブには無いので、読み込み側は ensureOfficerFields で空席として補う */
     cabinetGen:1, /* 内閣の代数（第◯次）。政権発足時は1。衆院選を経て政権が継続するたびに+1 */
     reshuffleCount:0, /* 現在の代の中での内閣改造の回数。代数が上がると0に戻る */
+    lastReshuffleTurn:-1, /* 最後に組閣・内閣改造を確定したターン（＝月）。内閣改造は月に1回までの制限判定に使う。-1=未実施。旧セーブには無いので ensureCabinetFields で -1 を補う（＝今月は未実施として読み込む） */
     histMilestones:[], /* 在任日数で歴代トップ5を超えたことを報じた済みの元首相名（1政権で各1回だけ報じる） */
     hrSeats:{}, hcSeats:{}, partySupport:{},
     hrTermLeft:40, hcTermLeft:14, /* 次の選挙までの月数 */
@@ -5782,6 +5783,7 @@ function ensureCabinetFields(){
   POSTS.forEach(p=>{ if(!(p.id in S.cabinet)) S.cabinet[p.id] = null; });
   if(typeof S.cabinetGen!=="number" || S.cabinetGen < 1) S.cabinetGen = 1;
   if(typeof S.reshuffleCount!=="number" || S.reshuffleCount < 0) S.reshuffleCount = 0;
+  if(typeof S.lastReshuffleTurn!=="number") S.lastReshuffleTurn = -1; /* 月1回制限の記録が無い旧セーブは「今月は未実施」として読み込む */
   if(!Array.isArray(S.histMilestones)) S.histMilestones = [];
 }
 /* 時間差政策（ストック型）・ねじれ国会の野党取引より前のセーブには、新フィールドをデフォルトで
@@ -5858,17 +5860,42 @@ function ensureRosterFields(){
   if(!Array.isArray(S.transferDeclined)) S.transferDeclined = [];
 }
 function histOf(name){ ensureRosterFields(); return (name && S.scandalHist[name]) || []; }
+/* 不祥事の風化：発生から4年（48か月）が経過した記録は「ほとぼりが冷めた」ものとして扱い、
+   リスク加算と起用時の任命責任の対象から外す。履歴そのものは消さず、カードで引き続き見られる。
+   判定は記録の year/month と現在の年月だけで行うため、旧セーブの記録もそのまま風化扱いになる */
+const SCANDAL_FADE_MONTHS = 48;
+function scandalAgeMonths(rec){
+  if(!rec || typeof rec.year!=="number" || typeof rec.month!=="number" || !S) return 0;
+  return (S.year - rec.year)*12 + (S.month - rec.month);
+}
+function isScandalFaded(rec){ return scandalAgeMonths(rec) >= SCANDAL_FADE_MONTHS; }
+function activeHist(name){ return histOf(name).filter(r=>!isScandalFaded(r)); }
+function fadedHist(name){ return histOf(name).filter(r=>isScandalFaded(r)); }
 function expOf(m){ return (m && S && S.expBonus && S.expBonus[m.name]) || 0; }
 function effSkill(m){ return clamp((m.skill||0) + expOf(m), 30, 98); }
-/* 不祥事の履歴がある議員は、再び問題を起こすリスクも少し上がる（上げ幅は控えめにして再発の連鎖を防ぐ） */
-function effRisk(m){ if(!m) return 20; return clamp((m.risk||0) + histOf(m.name).length*4, 0, 95); }
+/* 不祥事の履歴がある議員は、再び問題を起こすリスクも少し上がる（上げ幅は控えめにして再発の連鎖を防ぐ）。
+   ただし風化した記録（4年以上前）は加算の対象から外す */
+function effRisk(m){ if(!m) return 20; return clamp((m.risk||0) + activeHist(m.name).length*4, 0, 95); }
 function scandalHtml(m){
-  const h = histOf(m.name);
-  if(!h.length) return "";
-  const items = h.slice(-3).map(x=>`${x.year}年${x.month}月に${x.label}`).join("／");
-  return `<div class="desc" style="color:var(--red)"><b>過去の不祥事：</b>${esc(items)}${h.length>3?`（ほか${h.length-3}件）`:""} ― 起用には任命責任を問われるリスクがある</div>`;
+  const act = activeHist(m.name), fad = fadedHist(m.name);
+  let out = "";
+  if(act.length){
+    const items = act.slice(-3).map(x=>`${x.year}年${x.month}月に${x.label}`).join("／");
+    out += `<div class="desc" style="color:var(--red)"><b>過去の不祥事：</b>${esc(items)}${act.length>3?`（ほか${act.length-3}件）`:""} ― 起用には任命責任を問われるリスクがある</div>`;
+  }
+  if(fad.length){
+    const items = fad.slice(-3).map(x=>`${x.year}年${x.month}月に${x.label}`).join("／");
+    out += `<div class="desc" style="color:var(--ink3)"><b>過去の不祥事（風化）：</b>${esc(items)}${fad.length>3?`（ほか${fad.length-3}件）`:""} ― 年月が経ち、ほとぼりは冷めている（リスク加算・任命責任の対象外）</div>`;
+  }
+  return out;
 }
-function scandalChip(m){ const h = histOf(m.name); return h.length ? `<span class="chip warn">不祥事歴 <b>${h.length}件</b></span>` : ""; }
+function scandalChip(m){
+  const act = activeHist(m.name).length, fad = fadedHist(m.name).length;
+  let out = "";
+  if(act) out += `<span class="chip warn">不祥事歴 <b>${act}件</b></span>`;
+  if(fad) out += `<span class="chip" style="color:var(--ink3)">風化済み <b>${fad}件</b></span>`;
+  return out;
+}
 /* 有効な閣僚候補プール：素のプール＋途中加入の新人 − 引退者（ただし現職大臣は引退扱いにしない） */
 function ministerPoolAll(){
   ensureRosterFields();
@@ -6460,8 +6487,20 @@ function autoFillCabinet(){
   cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました。気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
   renderCabinetKeep();
 }
+/* ---------------- 内閣改造の月1回制限 ----------------
+   組閣・内閣改造を確定した月（ターン）を S.lastReshuffleTurn に記録し、同じ月のうちは
+   任意の内閣改造をできないようにする（従来はコストもターン消費もなく連打でき、
+   そのたびに顔ぶれの人気ぶんの支持率効果が発生して、支持率を積み上げられた）。
+   ただし、更迭の後任人事・空席ポストの補充・選対委員長の補充といった「欠員を埋める
+   ための人事」は制限の対象外とし、詰みを避ける。政権発足時・首相交代直後の初回組閣
+   （first=true）も常に対象外（確定すれば、その月は実施済みとして記録される） */
+const RESHUFFLE_LIMIT_MSG = "今月はすでに内閣改造を行いました。内閣改造は月に1回までです。翌月以降に可能になります。";
+function reshuffleDoneThisMonth(){ return !!S && typeof S.lastReshuffleTurn==="number" && S.lastReshuffleTurn === S.turn; }
+function reshuffleForced(){ return !!S && (!!S.pendingDismissal || !S.electionChief || POSTS.some(p=>!S.cabinet[p.id])); }
+function reshuffleBlocked(){ return !!S && !!S.started && reshuffleDoneThisMonth() && !reshuffleForced(); }
 function cabinetStep(first){
   ensureCabinetFields();
+  if(!first && reshuffleBlocked()){ alertInPage(RESHUFFLE_LIMIT_MSG); return; }
   /* 発足時（first）に、与党が衆院過半数を割った少数与党スタートだったかを記録する。
      1回目の衆院選敗北時の立て直しの対象判定に使う（途中からの判定には使わない） */
   if(first) S.startedMinority = totalGovHR() < Math.floor(HR_TOTAL/2)+1;
@@ -6640,6 +6679,7 @@ function renderCabinet(first, keepScroll){
   const govNames = govPartyIds().map(id=>partyById(id)?partyById(id).name:id).join("・");
   show(`
     <h2 class="section-title">${first?"組閣":"内閣改造"} <small>各ポストの担当者を選ぶ</small></h2>
+    ${(!first && reshuffleBlocked())?`<div class="card mb" style="border-color:var(--red);border-width:1.5px"><b>今月は内閣改造を行えません：</b>${RESHUFFLE_LIMIT_MSG}</div>`:""}
     ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", cabinetSearchNoteText(), "cabinetSearchNote")}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">おまかせ自動編成</h3>
@@ -6664,7 +6704,7 @@ function renderCabinet(first, keepScroll){
       候補は<b>実在の議員を優先</b>して表示し、素の架空の議員は表示される実在議員の人数を超えない範囲でだけ補充されます。ただし<b>選挙で当選させた擁立候補・途中で加入した新人・新党のメンバーは、実在議員に埋もれないよう優先して表示</b>されます（カードの「選挙で当選・プール入り」「途中加入」「新党メンバー」のタグが目印です）。各ポストでは専門が一致する順、その中では大臣経験などの<b>実績がある順</b>に並びます（カードの「実績豊富」「実績あり」が目印です）。
       候補の全員は<b>大臣候補プール</b>でいつでも確認できます。さらに各ポストの<b>「プール全体から選ぶ」</b>からは、おすすめ候補に絞らず<b>与党議員の全員</b>を対象に選べます。当選したばかりの<b>新人をあえて大臣に大抜擢</b>するような起用もここからできます（専門外の起用は適性表示で分かります。新人は刷新感で若年層に響く一方、答弁や経験の面では未知数です）。
       議員ではない専門家は、各ポストの「民間人閣僚（別枠）」からのみ選べます。党役員（幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長）は、<b>${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}</b>の議員だけが候補で、大臣との兼任も役員同士の兼任もできません。幹事長・総務会長・政務調査会長・国会対策委員長は任意の枠で、空席のままでも確定できます（その役職の効果は付きません）。
-      ゲーム内で失言・週刊誌報道・更迭などを起こした議員には、カードに<b>「過去の不祥事」</b>として履歴が表示されます。
+      ゲーム内で失言・週刊誌報道・更迭などを起こした議員には、カードに<b>「過去の不祥事」</b>として履歴が表示されます。ただし発生から<b>4年</b>が経過した不祥事は<b>風化</b>したものとして扱われ、グレー表示に変わって、起用時のリスク加算と任命責任の対象から外れます（履歴そのものは残ります）。風化したタイミングでは政権の記録にも一行流れます。
       なお<b>官房長官</b>は省庁の専門分野ではなく<b>答弁力と人気</b>が適性で、カードには「官房適性」として段階表示されます（「官房・調整」が専門の候補もいます）。
       各候補の<b>「専門ポスト」</b>は、その人が専門とする大臣ポストです。主専門・副専門に加えて、<b>略歴に大臣・副大臣・大臣政務官としての就任歴が明記されている分野も専門に含みます</b>（たとえば略歴が「元外務副大臣」の人は、外務大臣ポストでも専門外にはなりません）。どれか1つでもポストと一致すれば「専門分野が一致」として扱われます。`)}
     </div>
@@ -6674,7 +6714,7 @@ function renderCabinet(first, keepScroll){
       ${coalitionPartnerIds().map(pid=>{ const sp = suggestCoalitionPost(pid); const term = S.coalitionTerms[pid]; return `${esc(partyById(pid).name)}からは閣僚ポストの配分が期待されている${term&&term.postDemand?`（参加時の約束：${term.postDemand}つ以上）`:""}。${sp?`同党の候補を起用すると関係が安定する（例：${esc(sp)}）。`:""}`; }).join("<br>")}
       連立相手の党から閣僚を入れない場合、その党との関係が少しずつ冷えていく。</div>`:""}
     <div id="cabinetPickArea">${cabinetPickAreaHtml()}</div>
-    <button class="btn big" onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
+    <button class="btn big" ${(!first && reshuffleBlocked())?"disabled":""} onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
     ${first || S.pendingDismissal ? "" : `<button class="btn ghost big mt" onclick="renderMain()">やめる</button>`}
   `, keepScroll ? {keepScroll:true} : undefined);
   setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice});
@@ -6982,6 +7022,8 @@ function cabinetGenEffect(){
 }
 function confirmCabinet(first){
   cabinetFirstFlag = first;
+  /* 月1回制限の最終ガード（復元した組閣画面など、cabinetStep を経由しない経路への保険） */
+  if(!first && reshuffleBlocked()){ alertInPage(RESHUFFLE_LIMIT_MSG); return; }
   if(S.pendingDismissal){
     const req = S.pendingDismissal;
     const chosen = cabinetDraft[req.postId];
@@ -7005,11 +7047,12 @@ function confirmCabinet(first){
   if(ineligible.length){ alertInPage(`与党以外の議員は閣僚に選べません：${ineligible.map(p=>p.name).join("、")}を選び直してください`); return; }
   if(!isEligibleChief(cabinetDraft.chief)){ alertInPage("選挙対策委員長は自党の議員から選んでください"); return; }
   pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: ""});
-  /* 不祥事歴のある議員を新たに起用した場合の反応（留任は対象外）。必ずではなく確率で起こる */
+  /* 不祥事歴のある議員を新たに起用した場合の反応（留任は対象外）。必ずではなく確率で起こる。
+     風化した記録（4年以上前）だけの議員は対象外：ほとぼりが冷めており、任命責任は問われない */
   const prevNames = {}; POSTS.forEach(p=>{ prevNames[p.id] = S.cabinet[p.id] ? S.cabinet[p.id].name : null; });
   const scandalPicks = POSTS.filter(p=>{
     const m = cabinetDraft[p.id];
-    return m && histOf(m.name).length && prevNames[p.id] !== m.name;
+    return m && activeHist(m.name).length && prevNames[p.id] !== m.name;
   }).map(p=>({post:p, m:cabinetDraft[p.id]}));
   let scandalNote = "";
   if(scandalPicks.length && Math.random() < 0.65){
@@ -7057,9 +7100,17 @@ function confirmCabinet(first){
   const dismissedInfo = S.pendingDismissal;
   S.pendingDismissal = null;
   if(!first){ ensureCabinetFields(); S.reshuffleCount++; }
+  S.lastReshuffleTurn = S.turn; /* 組閣・改造の確定を記録する（月1回制限）。初回組閣も「今月は実施済み」として数える */
+  /* 顔ぶれが実際に変わったかどうか（空席の補充も変更に数える）。
+     変わっていない改造では、人気・世代構成による支持率効果を発生させない */
+  const lineupChanged = POSTS.some(p=> (prevNames[p.id]||null) !== (S.cabinet[p.id] ? S.cabinet[p.id].name : null));
   /* 顔ぶれの年齢構成が世代別支持に小さく影響する */
   const genFx = cabinetGenEffect();
-  if(Object.keys(genFx.eff).length) applySeg(genFx.eff);
+  if(first || lineupChanged){
+    if(Object.keys(genFx.eff).length) applySeg(genFx.eff);
+  } else {
+    genFx.note = ""; /* 無変更の改造では、世代構成の反応文も出さない（効果自体が発生していないため） */
+  }
   if(first){
     S.started = true;
     setResume("main", {});
@@ -7074,9 +7125,10 @@ function confirmCabinet(first){
       btn: S.pmCareer ? "次へ：新首相プロフィール" : "次へ：発足直後の補正予算へ", fn: S.pmCareer ? "showPmProfileFirst()" : "maybeStartSuppBudget()"
     });
   } else {
-    /* 改造の小幅な支持率効果 */
+    /* 改造の小幅な支持率効果。顔ぶれを全く変えない改造では発生させない
+       （従来は無変更でも毎回この効果が出て、改造の連打で支持率を積み上げられた） */
     const popAvg = POSTS.reduce((s,p)=>s+S.cabinet[p.id].pop,0)/POSTS.length;
-    const d = clamp(Math.round((popAvg-58)/6), -2, 3);
+    const d = lineupChanged ? clamp(Math.round((popAvg-58)/6), -2, 3) : 0;
     applySegAll(d);
     if(d) recordApproval(d, d>0 ? "改造後の顔ぶれの人気が、支持に追い風となった" : "改造後の顔ぶれの人気が伸びず、支持には逆風となった");
     /* 刷新感：顔ぶれを大きく入れ替えた改造は、長期政権の「飽き」への対抗手段として実際に効く。
@@ -7120,7 +7172,7 @@ function confirmCabinet(first){
     } else {
       showPaper({
         kicker:"速報", title:"内閣改造を実施", sub:`${esc(cabinetName())}が発足 ― 支持率は${S.approval}%に`,
-        body:`${esc(S.pmName)}首相は内閣改造を行い、新体制「${esc(cabinetName())}」を発表した。${dismissedInfo?`${esc(dismissedInfo.postName)}の${esc(dismissedInfo.name)}氏を更迭し、後任に${esc(S.cabinet[dismissedInfo.postId].name)}氏を起用した。`:""}人事の刷新が支持率に${d>=0?"追い風":"逆風"}となった格好だ。${genFx.note?" "+genFx.note:""}${scandalNote?" "+scandalNote:""}${newcomerNote?" "+newcomerNote:""}${offSpecNote?" "+offSpecNote:""}`,
+        body:`${esc(S.pmName)}首相は内閣改造を行い、新体制「${esc(cabinetName())}」を発表した。${dismissedInfo?`${esc(dismissedInfo.postName)}の${esc(dismissedInfo.name)}氏を更迭し、後任に${esc(S.cabinet[dismissedInfo.postId].name)}氏を起用した。`:""}${lineupChanged?`人事の刷新が支持率に${d>=0?"追い風":"逆風"}となった格好だ。`:"顔ぶれに変更はなく、支持率に目立った影響はなかった。"}${genFx.note?" "+genFx.note:""}${scandalNote?" "+scandalNote:""}${newcomerNote?" "+newcomerNote:""}${offSpecNote?" "+offSpecNote:""}`,
         btn:"政権運営に戻る", fn:"renderMain()"
       });
     }
@@ -7950,11 +8002,12 @@ function renderMain(){
     ${S.stockPolicies.slice().sort((a,b)=>a.dueTurn-b.dueTurn).map(sp=>`<div class="kv"><span>${esc(sp.title)}<span class="mini"> ― 成熟時の見込み：${esc(stockEffSummary(sp.eff))}${sp.birth?`／出生率 +${Number(sp.birth).toFixed(2)} 見込み`:""}</span></span><b>あと${Math.max(1, sp.dueTurn - S.turn)}か月（${esc(ymOfTurn(sp.dueTurn).label)}頃）</b></div>`).join("")}
   </div>`:""}
   <div class="flex">
-    <button class="btn sub grow" onclick="cabinetStep(false)">内閣改造</button>
+    <button class="btn sub grow" ${reshuffleBlocked()?"disabled":""} onclick="cabinetStep(false)">内閣改造</button>
     <button class="btn sub grow" onclick="renderCoalitionReview()">連立の見直し</button>
     <button class="btn sub grow" onclick="showDiet()">国会勢力図</button>
     <button class="btn red grow" ${canDissolve?"":"disabled"} onclick="confirmDissolve()">衆議院を解散する</button>
   </div>
+  ${reshuffleBlocked()?`<p class="mini mt" style="color:var(--red);font-weight:700">${RESHUFFLE_LIMIT_MSG}</p>`:""}
   <button class="btn sub big mt" onclick="renderPool('main')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button>
   <p class="mini mt">大臣候補プールは、組閣・内閣改造で大臣に選べる与党議員の一覧。選挙で当選させた擁立候補や、新党のメンバーもここに加わる。</p>
   <p class="mini mt">連立の見直しでは、通常の月でも自分から新しい党を連立に誘ったり（最大4党＝五党連立まで）、現在のパートナーを外したりできる。各パートナーの不満の理由と改善策は、見直し画面の「関係の内訳」で確認できる。実行するとその月の行動を消費し、次に見直せるのは3か月後から。${coalitionReviewReady()?"":`（前回の見直しから間がなく、あと${coalitionReviewWaitMonths()}か月は実行できない）`}</p>
@@ -8032,7 +8085,7 @@ function renderPool(from){
       <div class="pick-list mb">${g.members.map(m=>poolMemberHtml(m, servingMap[m.name])).join("") || '<p class="mini">候補がいません</p>'}</div>
     `).join("")}
     <button class="btn big mt" onclick="backFromPool()">${poolBackTo==="cabinet"?"組閣・内閣改造に戻る":(poolBackTo==="diet"?"国会勢力図に戻る":"政権運営に戻る")}</button>
-    ${poolBackTo==="main"?`<button class="btn sub big mt" onclick="cabinetStep(false)">この顔ぶれで内閣改造する</button>`:""}
+    ${poolBackTo==="main"?`<button class="btn sub big mt" ${reshuffleBlocked()?"disabled":""} onclick="cabinetStep(false)">この顔ぶれで内閣改造する</button>${reshuffleBlocked()?`<p class="mini mt" style="color:var(--red);font-weight:700">${RESHUFFLE_LIMIT_MSG}</p>`:""}`:""}
   `);
 }
 function backFromPool(){
@@ -9650,6 +9703,7 @@ function endMonth(policyMsg, eventMsg){
   const _prevYear = S.year;
   S.month++; if(S.month>12){ S.month=1; S.year++; }
   if(S.year!==_prevYear) rosterTurnover("year"); /* 年が替わる節目でも顔ぶれは少しずつ入れ替わる */
+  processScandalFading(); /* 不祥事の風化：4年が経過した記録はここで一度だけ知らせる */
   if(S.month===4) S.budgetDone = false;
   S.hrTermLeft--; S.hcTermLeft--;
   /* 財政の前月比を確定させる：この1か月で健全さがどれだけ動いたかをメイン画面と詳細で見せる */
@@ -9662,6 +9716,27 @@ function endMonth(policyMsg, eventMsg){
   /* 時間差政策の成熟：今月が発現月のものを適用し、世論調査の後に新聞で報じる */
   processStockMaturity();
   showPoll(policyMsg, eventMsg);
+}
+/* 不祥事の風化チェック（月次処理）：発生から4年が経過した記録を、記録ごとに一度だけ
+   政権の記録（policyLog）に流す。fadedNotified フラグで二重通知を防ぐ */
+function processScandalFading(){
+  ensureRosterFields();
+  Object.keys(S.scandalHist).forEach(name=>{
+    (S.scandalHist[name]||[]).forEach(rec=>{
+      if(rec && !rec.fadedNotified && isScandalFaded(rec)){
+        rec.fadedNotified = true;
+        const yrs = Math.floor(scandalAgeMonths(rec)/12);
+        S.policyLog.push({title:"不祥事の風化", text:`${name}氏の${yrs}年前の不祥事（${rec.year}年${rec.month}月）は、ほとぼりが冷めたようだ。今後の起用では、リスク加算と任命責任の対象にならない。`});
+      }
+    });
+  });
+}
+/* 旧セーブ読み込み用：すでに4年以上経過している記録は、通知を流さず静かに風化済みとして扱う */
+function markFadedScandalsSilent(){
+  if(!S || !S.scandalHist || typeof S.scandalHist!=="object") return;
+  Object.keys(S.scandalHist).forEach(name=>{
+    (S.scandalHist[name]||[]).forEach(rec=>{ if(rec && isScandalFaded(rec)) rec.fadedNotified = true; });
+  });
 }
 function showPollResume(){ if(lastPollMsgs) showPoll(lastPollMsgs.policyMsg, lastPollMsgs.eventMsg); else showPoll("", null); }
 function showPoll(policyMsg, eventMsg){
@@ -10668,6 +10743,7 @@ function startElection(kind, dissolved){
       <h3 style="font-size:17px">${isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。"}</h3>
       <p class="mini">${S.electionChief?`選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。`:`選対委員長が不在で、選挙戦の司令塔を欠く。選挙戦は委員長なしで進めることになる。`}${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
       現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。</p>
+      <p class="mini">※ 政党支持率はポイント制で、各党の合計は100を超えます。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">候補者の擁立 ― ${houseElectionLabel(kind)}候補（全員架空の人物）</h3>
@@ -10854,8 +10930,14 @@ function electionShares(kind, opts){
     shares[e.id] = adj / supportTotal;
     diag[e.id] = { coreShare: e.core / supportTotal, floatNet: (adj - e.support) / supportTotal, capped: !!e._capped };
   });
-  /* (d) 既存補正：予測・調査と結果で従来どおり係数を変えて適用する */
-  const ideoFc = (S.ideoCore-55)*0.0006 + (S.ideoCenter-50)*0.0005 - Math.max(0, ideoDist(govIdeoVec(),{cons:0,hawk:0,gov:0,fisc:0})-2.6)*0.008;
+  /* (d) 既存補正：予測・調査・結果で同じ式を使う。
+     以前は予測・調査側だけ自党補正の係数が結果と違い（支持率の係数が /160 と小さく、
+     長期政権への飽き＝fatigue も効かない）、さらに予測専用の ideoFc が乗っていたため、
+     情勢調査が実際の結果より甘めに出て「勝ちそうに見えて負ける」齟齬が生じていた。
+     結果側の式（支持率の係数 /88 と fatigue）に一本化し、ideoFc は廃止した
+     （イデオロギーの選挙効果は結果では runElection の strat に入っており、情勢調査側も
+     surveyProjection が共通の campaignStratBase で同じ strat を使うよう揃えた）。
+     結果モードの計算式そのものは従来から変更していない */
   let fatigue = 1 - Math.min(0.45, Math.min(0.30, Math.max(0, S.turn-18) * 0.0035) * diffCfg().fatigueMul); /* 長期政権への飽き（難易度で強さが変わる。ふつうは従来どおり） */
   if(alloc==="base") fatigue = 1 - (1-fatigue)/2; /* 地盤の固め直しは疲れ補正を半減する */
   const aBonus = allocDef(alloc).bonus;
@@ -10865,11 +10947,10 @@ function electionShares(kind, opts){
     if(e.id===S.pmParty){
       /* 幹事長の地力：党の基礎票への小さな上乗せ（予測・調査・結果で同じように効く） */
       const _sgGround = secgenGroundBonus();
-      if(mode==="result") share *= (1 + (S.approval-45)/88 + strat + talentBonus + aBonus + _sgGround) * fatigue;
-      else share *= 1 + (S.approval-45)/160 + strat + talentBonus + ideoFc + aBonus + _sgGround;
+      share *= (1 + (S.approval-45)/88 + strat + talentBonus + aBonus + _sgGround) * fatigue;
     }
     if(e.id!==S.pmParty && govIds.includes(e.id)){
-      share *= (mode==="result") ? (1.02 + strat*0.4) : 1.02; /* 連立パートナー優遇 */
+      share *= (1.02 + strat*0.4); /* 連立パートナー優遇：予測・調査・結果で結果側の式に統一（以前は予測・調査側だけ strat が効かず、連立時にパートナー党のシェアが結果とずれていた） */
     }
     /* 反政権の受け皿補正（結果モードで立憲だけを別途押し上げる旧補正）は廃止：
        受け皿の伸びは上限つき浮動票モデルに一本化し、情勢調査の説明と計算を一致させる */
@@ -10969,7 +11050,7 @@ function rollSurveyOmen(kind){
   const es = electionShares(kind, {mode:"survey", strat:0, talentBonus:0, alloc:(electionCtx&&electionCtx.alloc)||"even", extraParties:[{id:tpl.id, support:hypo, ideo:tpl.ideo}]});
   const shT = Object.values(es.shares).reduce((s,v)=>s+v,0) || 1;
   const total = kind==="hr" ? HR_TOTAL : HC_TOTAL;
-  let center = (es.shares[tpl.id]||0)/shT * total * (kind==="hr" ? 1.12 : 0.5);
+  let center = (es.shares[tpl.id]||0)/shT * total * (kind==="hr" ? 1.06 : 0.52); /* 換算倍率は投開票・情勢調査と統一（衆院1.06／参院は改選半分×1.04） */
   center = Math.max(1, Math.round(center));
   const half = Math.max(2, Math.round(center/2));
   S.surveyOmen = { templateId: tpl.id, name: tpl.name, low: Math.max(0, center-half), high: center+half };
@@ -10982,7 +11063,9 @@ function forecastSeats(kind, stratBonus, talentBonus){
   const shTotal = Object.values(es.shares).reduce((s,v)=>s+v,0) || 1;
   let govShare = 0;
   govPartyIds().forEach(pid=>{ govShare += (es.shares[pid]||0)/shTotal; });
-  let govSeats = Math.round(govShare * total * (isHR? 1.12 : 1.0));
+  /* 議席への換算倍率は投開票（resolveElection）と同じにする：衆院1.06／参院の改選分1.04。
+     以前は予測側だけ衆院1.12と大きめで、予測が結果より甘く出る一因になっていた */
+  let govSeats = Math.round(govShare * total * (isHR? 1.06 : 1.04));
   if(!isHR){ /* 参院は半数改選：現有の半分は残る */
     const keep = Math.round(govPartyIds().reduce((s,pid)=>s+(cur[pid]||0),0)/2);
     govSeats = keep + Math.round(govSeats/2);
@@ -11097,7 +11180,11 @@ function surveyProjection(kind){
   const chosen = chosenTalentsNow();
   let tb = 0; chosen.forEach(t=>{ tb += t.pop/1600; });
   const se = slateEffects(chosen);
-  const strat = (se.youth*0.20 + se.elderly*0.26 + se.all) * 0.01 + tacticBonus(electionCtx).bonus;
+  /* strat は投開票（runElection）と共通の土台で組む：戦略の土台（campaignStratBase）＋
+     候補者構成＋戦術。以前は調査側に戦略の土台が入っておらず、中心値が結果とずれていた。
+     結果側だけにある当日のブレ・候補者の事故・閣僚スキャンダルの飛び火は、読み切れない
+     不確実性として、下の予想の幅（レンジ）で吸収する */
+  const strat = campaignStratBase(electionCtx) + (se.youth*0.20 + se.elderly*0.26 + se.all) * 0.01 + tacticBonus(electionCtx).bonus;
   /* 中心値は結果と同じ electionShares から出す（調査と結果の一貫性） */
   const alloc = (electionCtx && electionCtx.alloc) || "even";
   const es = electionShares(kind, {mode:"survey", strat, talentBonus: tb, alloc});
@@ -11108,8 +11195,9 @@ function surveyProjection(kind){
     if(isDormantParty(p.id)) return;
     const share = (es.shares[p.id]||0)/shTotal;
     let center;
-    if(isHR) center = share * total * 1.12;
-    else center = Math.round((cur[p.id]||0)/2) + share * total / 2; /* 参院は半数改選：非改選の半分は残る */
+    /* 議席への換算は投開票（resolveElection）と同じ倍率：衆院1.06／参院の改選分1.04 */
+    if(isHR) center = share * total * 1.06;
+    else center = Math.round((cur[p.id]||0)/2) + share * total / 2 * 1.04; /* 参院は半数改選：非改選の半分は残る */
     center = Math.max(0, Math.round(center * (1 + rnd(-0.05, 0.05)))); /* 調査のブレ */
     const half = Math.max(2, Math.round((Math.max(3, Math.round(center*0.16) + 2)) * widthMult));
     rows.push({ p, cur: cur[p.id]||0, center, lo: Math.max(0, center-half), hi: Math.min(total, center+half),
@@ -11279,7 +11367,7 @@ function renderElectionSurvey(){
         <div class="tv-factors"><h4>情勢を左右している要因</h4>
           ${surveyFactors(proj).map(x=>`<div class="tv-factor"><b>${esc(x.k)}：</b>${esc(x.t)}</div>`).join("")}
         </div>
-        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。</p>
+        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。なお政党支持率はポイント制（各党の合計は100を超えます）で得票率とは異なります。この予測は、支持率を得票シェアに換算し、投開票と同じ計算で出したものです。</p>
       </div>
     </div>
     <div class="tv-actions">
@@ -11299,15 +11387,15 @@ function toggleTalent(i){
   const fg = document.getElementById("forecastGov"); if(fg) fg.textContent = electionForecastNow();
   saveGame();
 }
-function runElection(){
-  const ctx = electionCtx;
-  /* 戦略の確定は情勢調査ステップ（captureElectionStrategy）で行う。
-     調査を経ずに呼ばれた場合だけ、準備画面の選択をここで読み取る */
-  if(!ctx._cap) captureElectionStrategy();
-  if(!ctx.ideoStrat) ctx.ideoStrat = "balance";
-  const isHR = ctx.kind==="hr";
+/* 選挙戦の戦略ボーナス（strat）の土台部分：選対委員長・応援演説・訴える層・看板政策と、
+   イデオロギー（岩盤の結束・中間層の好感・政権の色の真ん中からの距離・イデオロギー戦略）
+   から決まる分。情勢調査（surveyProjection）と投開票（runElection）で同じ値を使うための
+   共通計算で、予測と結果が同じ土台に乗るようにする。イデオロギー戦略に伴う政権の色・
+   結束の変化（副作用）は含まない（投開票時に runElection 側で適用する）。候補者構成
+   （slate）と戦術（tactic）のボーナスは、呼び出し側で従来どおり加える */
+function campaignStratBase(ctx){
+  if(!ctx) return 0;
   const chief = S.electionChief ? S.electionChief.skill : 60;
-  /* 戦略ボーナス */
   let strat = (chief-62)/160;
   if(ctx.tour==="swing") strat += (chief-60)/120;
   if(ctx.tour==="base") strat += 0.015;
@@ -11323,16 +11411,31 @@ function runElection(){
   if(ctx.issue==="econ" && S.econ>=55) strat += 0.02;
   /* イデオロギー：基礎票は軸の近さで決まる。岩盤の結束と中間層の好感、政権の色の真ん中からの距離が効く */
   ensureIdeo();
-  let ideoMsg = "";
   strat += (S.ideoCore-55)*0.00045 + (S.ideoCenter-50)*0.00035;
+  const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
+  if(_cd > 2.6) strat -= (_cd-2.6)*0.008;
+  if(ctx.ideoStrat==="base") strat += 0.008 + Math.max(0,(S.ideoCore-55))*0.0006;
+  else if(ctx.ideoStrat==="center") strat += 0.006 + Math.max(0,(S.ideoCenter-50))*0.0006;
+  return strat;
+}
+function runElection(){
+  const ctx = electionCtx;
+  /* 戦略の確定は情勢調査ステップ（captureElectionStrategy）で行う。
+     調査を経ずに呼ばれた場合だけ、準備画面の選択をここで読み取る */
+  if(!ctx._cap) captureElectionStrategy();
+  if(!ctx.ideoStrat) ctx.ideoStrat = "balance";
+  const isHR = ctx.kind==="hr";
+  /* 戦略ボーナス：土台は情勢調査と共通の campaignStratBase で計算する（予測と結果を同じ土台にそろえるため）。
+     イデオロギー戦略に伴う政権の色・結束の変化（副作用）は、従来どおり投開票時にここでだけ適用する */
+  let strat = campaignStratBase(ctx);
+  ensureIdeo();
+  let ideoMsg = "";
   const _eCd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
-  if(_eCd > 2.6) { strat -= (_eCd-2.6)*0.008; ideoMsg += "政権の色が真ん中から離れている分、無党派層の取り込みに苦戦した。"; }
+  if(_eCd > 2.6) { ideoMsg += "政権の色が真ん中から離れている分、無党派層の取り込みに苦戦した。"; }
   if(ctx.ideoStrat==="base"){
-    strat += 0.008 + Math.max(0,(S.ideoCore-55))*0.0006;
     S.ideoCore = clamp(S.ideoCore+3,5,97); S.ideoCenter = clamp(S.ideoCenter-2,5,97);
     ideoMsg += "岩盤固めの訴えで支持基盤の投票率が上がった一方、中間層への広がりは限られた。";
   } else if(ctx.ideoStrat==="center"){
-    strat += 0.006 + Math.max(0,(S.ideoCenter-50))*0.0006;
     /* 政権の色を少し真ん中へ寄せる */
     IDEO_AXES.forEach(ax=>{ S.ideoGov[ax.id] = clamp(S.ideoGov[ax.id]*0.88, -2, 2); });
     S.ideoCenter = clamp(S.ideoCenter+3,5,97); S.ideoCore = clamp(S.ideoCore-3,5,97);
@@ -12135,6 +12238,9 @@ function resumeGame(){
   ensureIdeo();
   /* 不祥事履歴・ロスター新陳代謝より前のセーブには、新フィールドをデフォルトで補ってそのまま続けられるようにする */
   ensureRosterFields();
+  /* 不祥事の風化より前のセーブ：記録の year/month から風化判定できるので、すでに4年以上経過した
+     記録は読み込み時に静かに風化済みとして扱う（通知はプレイ中に新たに風化した分だけ流す） */
+  if(typeof markFadedScandalsSilent==="function") markFadedScandalsSilent();
   /* 首相交代（後継指名）より前のセーブには、歴代首相の記録などをデフォルトで補ってそのまま続けられるようにする */
   if(typeof ensureSuccessionFields==="function") ensureSuccessionFields();
   /* 少数与党スタートの立て直しより前のセーブには、新フィールドをデフォルト（立て直し対象外）で補ってそのまま続けられるようにする */
