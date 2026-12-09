@@ -144,6 +144,12 @@ h1,h2,h3{font-family:"Shippori Mincho",serif;margin:0}
 .post-row.vacant .pr-go{color:var(--red);border-color:var(--red)}
 .post-progress{font-size:12.5px;color:var(--ink2);margin-bottom:10px}
 .post-progress b{color:var(--ink)}
+.party-breakdown{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:13px;line-height:1.7}
+.party-breakdown .pb-title{font-weight:900;font-size:12.5px;margin-right:8px}
+.party-breakdown .pb-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.party-breakdown .pb-item b{font-size:13.5px}
+.party-breakdown .pb-sep{color:var(--ink3);margin:0 5px}
+.party-breakdown .pb-total{display:block;font-size:11.5px;color:var(--ink2);margin-top:1px}
 .cab-detail-head{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
 .cab-detail-head .grow{min-width:200px}
 
@@ -297,6 +303,9 @@ button.stat-cell{text-align:left;font:inherit;color:inherit;width:100%}
 .party-bar>i{display:block;height:100%}
 .party-num{flex:0 0 74px;text-align:right;color:var(--ink2);font-size:11.5px}
 .gov-mark{font-size:10px;color:var(--red);font-weight:900}
+/* 選挙情勢メモ：政党支持率に「発足時比」まで併記するため、数値欄だけ広げる */
+#electionIntel .party-num{flex:0 0 158px}
+@media(max-width:560px){#electionIntel .party-num{flex:0 0 128px;font-size:11px}}
 
 /* ---------- 政策カード ---------- */
 .policy-card{border:1.5px solid var(--line2)}
@@ -1543,9 +1552,75 @@ function partyHistHtml(m){
   return `<div class="desc"><b>党歴：</b>${esc(base)}${extraHtml}</div>`;
 }
 
+/* ---------------- 経歴文と現在の所属の整合（ゲーム内移籍への追随） ----------------
+   名簿の経歴文（REAL_BIOS）はゲーム開始時点の所属で書かれているため、議員が
+   ゲーム内で移籍すると、カードの所属タグは新しい党になるのに経歴文だけが
+   移籍前の党を現所属のように述べたままになり、食い違って見える。
+   ここでは経歴・実績そのものは書き換えず、表示のたびに「現所属に言及している
+   部分」だけを現在の所属へ読み替える：
+   ・「○○の衆議院議員／参議院議員」「現在は○○」は現在の所属へ読み替える
+   ・移籍前の党の役職（代表・幹事長など）を現職のように述べる部分は
+     「元○○〜」と読み替え、過去の実績として読めるようにする
+   ・「〜を務める」は移籍した人物では「〜を務めた」に読み替える
+   判定の基準は START_PARTY（シナリオ適用時点＝経歴文が書かれた時点の所属。
+   applyScenario の末尾で名簿から取り直す）で、現在の所属と食い違う人物だけが
+   対象になる。移籍していない人物の表示は従来と完全に同じ */
+const START_PARTY = {};
+function bioPartyToken(pid){
+  if(!pid) return "";
+  if(pid === "other") return "無所属";
+  const p = partyById(pid);
+  return p ? p.name : "";
+}
+function adjustBioText(text, p){
+  if(!text || !p || !p.name || !p.party) return text;
+  const from = START_PARTY[p.name];
+  if(!from || from === p.party) return text;
+  const newName = bioPartyToken(p.party);
+  if(!newName) return text;
+  const oldNames = [];
+  if(from === "other") oldNames.push("無所属");
+  else {
+    const op = partyById(from);
+    if(op && op.name) oldNames.push(op.name);
+    if(from === "ldp") oldNames.push("自民党");
+    if(from === "inochi") oldNames.push("れいわ新選組"); /* 2024年シナリオの経歴文は旧党名で書かれている */
+  }
+  const ROLES = "代表代行|共同代表|代表|幹事長|党首|委員長|書記局長|副委員長|総務会長|政務調査会長|政調会長|国対委員長|参議院議員会長|代議士会長";
+  let out = text;
+  oldNames.forEach(oldName=>{
+    if(!oldName || oldName === newName) return;
+    /* 「現在は○○」という現所属の明示は、現在の所属へ読み替える */
+    out = out.split("現在は" + oldName).join("現在は" + newName);
+    /* 「○○の衆議院議員／参議院議員」という現所属の表記は現在の所属へ。
+       「元○○の…」は過去の所属という事実なので対象外（直前が「元」のものは触らない） */
+    out = out.replace(new RegExp("([^元])" + oldName + "の(衆議院議員|参議院議員|議員)", "g"), "$1" + newName + "の$2");
+    out = out.replace(new RegExp("^" + oldName + "の(衆議院議員|参議院議員|議員)"), newName + "の$1");
+    /* 移籍前の党の役職は「元〜」と読み替えて、過去の実績として読めるようにする */
+    out = out.replace(new RegExp("([^元])" + oldName + "(" + ROLES + ")", "g"), "$1元" + oldName + "$2");
+    out = out.replace(new RegExp("^" + oldName + "(" + ROLES + ")"), "元" + oldName + "$1");
+  });
+  /* 「党の〜を務める」のような移籍前の党での現職表記は過去形に読み替える */
+  out = out.replace(/を務める/g, "を務めた");
+  return out;
+}
+function adjustProfileForParty(pr, p){
+  if(!pr || !p) return pr;
+  const bg = adjustBioText(pr.bg, p);
+  const trait = adjustBioText(pr.trait, p);
+  if(bg === pr.bg && trait === pr.trait) return pr;
+  return {bg:bg, trait:trait, group:pr.group, elec:pr.elec};
+}
 /* プロフィールを取得する。実在の政治家は REAL_BIOS、架空の政治家は
-   専門分野・能力値・当選回数と矛盾しないよう組み合わせから自動生成する */
+   専門分野・能力値・当選回数と矛盾しないよう組み合わせから自動生成する。
+   実在者の経歴文は、ゲーム内移籍で現在の所属と食い違う場合だけ
+   adjustProfileForParty で現所属に合わせて読み替える（元の文章は書き換えない） */
 function profileOf(p){
+  const pr = rawProfileOf(p);
+  if(!p || p.fic || p.careerText || !REAL_BIOS[p.name]) return pr;
+  return adjustProfileForParty(pr, p);
+}
+function rawProfileOf(p){
   if(!p) return {bg:"", trait:"", group:"", elec:""};
   if(p._prof) return p._prof;
   let pr;
@@ -1724,6 +1799,12 @@ const ONLY_2024_PARTY_IDS = PARTIES_2024_ONLY.map(p=>p.id);
    party: 2024年11月時点の所属に戻す人。
    terms: 2024年選挙時点の当選回数に戻す人（2025年参院選で再選した分を差し引く）。
    career: 首相候補の略歴を2024年時点の役職・立場に直す人。
+   bios: 大臣プール等の経歴文（REAL_BIOS）を2024年時点の内容に差し替える人。
+     現行の経歴文には、2024年11月時点と所属が違うための食い違い（例：和田政宗は
+     当時自民党の参院議員）や、2025年参院選・2026年2月総選挙など未来の出来事への
+     言及が含まれるため、当時の所属・立場で矛盾しない文章に差し替える。
+     差し替えは applyScenario で addBios と同じ作法（元に戻す→2024のときだけ
+     差し替える）で行い、現行シナリオの表示は一切変えない。
    leaders: 2024年11月時点の党首（partyLeaderName は党の筆頭候補を党首として扱うため、
      筆頭に並べ替える）。
    addCandidates/addPool/addBios: 2024年11月時点では在籍していたが現行名簿にいない人
@@ -1858,6 +1939,47 @@ const ROSTER_2024 = {
     "小川 淳也":"元総務省の官僚出身で、政策通として知られる。立憲民主党の政務調査会長を務めた。",
     "山本 譲司":"れいわ新選組の衆議院議員。元民主党衆院議員で都議も務めた。2024年総選挙で国政に復帰した。",
     "前原 誠司":"日本維新の会の共同代表。元外務大臣・国土交通大臣。民主党代表も務めた外交・安全保障の論客。",
+  },
+  /* 経歴文（REAL_BIOS）の2024年時点への差し替え。対象は次のいずれかに当たる人物：
+     (1) 上の party で所属が2024年時点に戻るのに、現行の経歴文が現在の所属を
+         現所属のように述べている人（和田政宗・梅村みずほ・城井崇・大島敦・
+         泉健太・野田佳彦・小川淳也・重徳和彦・吉田晴美・新垣クニオ）
+     (2) 所属は同じでも、現行の経歴文が2025年参院選・2026年2月総選挙での落選など
+         未来の出来事に触れている人（篠原孝・山花郁夫・武見敬三・山下芳生・
+         井上哲士・本村伸子・青山繁晴＝2024年時点では参院議員）
+     (3) 党の代表など立場が2024年時点と入れ替わる人（岡本三成・斉藤鉄夫・
+         竹谷とし子・水岡俊一・枝野幸男・馬場伸幸・山本譲司・石破茂・高市早苗。
+         首相候補の略歴は上の career で直しているが、大臣プール側の経歴文も
+         そろえる）
+     文章は2024年11月時点の所属・立場に合わせ、経歴・実績の事実は現行の
+     経歴文から変えていない（当時まだ起きていない出来事と、現所属の言及だけを除く） */
+  bios: {
+    "和田 政宗":{bg:"自由民主党の参議院議員。参議院議員を2期務め、国土交通大臣政務官などを歴任", trait:"外交・安全保障と地方の課題に取り組んできた", group:"保守・草の根派", elec:"着実型"},
+    "梅村 みずほ":{bg:"日本維新の会の参議院議員", trait:"教育や少子化対策の発信で知られる", group:"保守・草の根派", elec:"人気者型"},
+    "城井 崇":{bg:"立憲民主党の衆議院議員（福岡10区）。松下政経塾出身で、文部科学大臣政務官・立憲民主党福岡県連代表を歴任", trait:"教育政策に取り組む実務派", group:"リベラル派", elec:"着実型"},
+    "大島 敦":{bg:"立憲民主党の衆議院議員・元総務副大臣・元民進党幹事長", trait:"総務・地方行政に通じたベテラン", group:"実務派", elec:"地盤の固いベテラン型"},
+    "泉 健太":{bg:"立憲民主党の衆議院議員・元立憲民主党代表", trait:"野党の橋渡し役を担う元党代表", group:"中道・リベラル", elec:"着実型"},
+    "野田 佳彦":{bg:"立憲民主党代表・元内閣総理大臣・財務大臣", trait:"財政と社会保障に通じた論客", group:"財政再建派", elec:"ベテラン型"},
+    "小川 淳也":{bg:"立憲民主党幹事長・元総務省の官僚出身", trait:"政策通として知られる", group:"実務派", elec:"論客型"},
+    "重徳 和彦":{bg:"立憲民主党政務調査会長・元総務省の官僚出身", trait:"財政と地方行政に通じた政策派", group:"実務派", elec:"着実型"},
+    "吉田 晴美":{bg:"立憲民主党の衆議院議員（東京8区）", trait:"東京で大物議員を破って注目された実務派", group:"中道・リベラル", elec:"着実型"},
+    "新垣 クニオ":{bg:"社会民主党の衆議院議員・元北中城村長（4期）", trait:"沖縄の基地問題に取り組んできた", group:"社会民主主義", elec:"地盤の固いベテラン型"},
+    "篠原 孝":{bg:"衆議院議員（長野1区）。元農林水産省の官僚出身で、農林水産政策研究所長・農林水産副大臣を歴任", trait:"農政と食料安全保障に通じた論客", group:"リベラル派", elec:"地盤の固いベテラン型"},
+    "山花 郁夫":{bg:"元法務副大臣・元党政務調査会副会長。衆議院議員", trait:"憲法・法務と政策全般に通じた政策通", group:"リベラル派", elec:"着実型"},
+    "武見 敬三":{bg:"参議院議員・元厚生労働大臣", trait:"医療政策の専門家として知られる", group:"実務派（医療）", elec:"専門家型"},
+    "山下 芳生":{bg:"党副委員長・参議院議員", trait:"党務と国会論戦を担ってきたベテラン", group:"革新派", elec:"組織の堅い着実型"},
+    "井上 哲士":{bg:"参議院議員", trait:"外交・安全保障の質疑で知られるベテラン論客", group:"革新派", elec:"組織の堅い着実型"},
+    "本村 伸子":{bg:"衆議院議員", trait:"子どもの権利と福祉を訴えてきた", group:"革新派", elec:"着実型"},
+    "青山 繁晴":{bg:"参議院議員・ジャーナリスト出身", trait:"外交・安全保障の論客としてメディア露出が多い", group:"保守派", elec:"論客型"},
+    "岡本 三成":{bg:"元外務大臣政務官・財務副大臣・金融機関出身", trait:"国際金融と外交に通じる", group:"実務派", elec:"着実型"},
+    "斉藤 鉄夫":{bg:"公明党代表・国土交通大臣・元環境大臣", trait:"行政実務に通じた堅実派", group:"実務派", elec:"組織の堅い着実型"},
+    "竹谷 とし子":{bg:"参議院議員・公認会計士出身・元財務大臣政務官・復興副大臣", trait:"財政の専門家として知られる", group:"実務派", elec:"専門家型"},
+    "水岡 俊一":{bg:"参議院議員・立憲民主党参議院議員会長・教職員出身", trait:"参院を地盤に党を支える", group:"リベラル派", elec:"組織の堅い着実型"},
+    "枝野 幸男":{bg:"元官房長官・経済産業大臣・元立憲民主党代表", trait:"歯に衣着せぬ答弁で知られる論客", group:"リベラル派", elec:"論客型"},
+    "馬場 伸幸":{bg:"日本維新の会代表・元堺市議会議員", trait:"党を率いてきた改革派のリーダー", group:"改革派", elec:"着実型"},
+    "山本 譲司":{bg:"れいわ新選組の衆議院議員（元民主党衆院議員・都議）", trait:"2024年総選挙で国政に復帰した", group:"積極財政派", elec:"着実型"},
+    "石破 茂":{bg:"内閣総理大臣・自民党総裁・元防衛大臣・地方創生担当大臣", trait:"防衛と地方政策に通じた論客", group:"地方重視・政策派", elec:"着実型"},
+    "高市 早苗":{bg:"元総務大臣・経済安全保障担当大臣", trait:"保守派の論客として知られる", group:"保守派", elec:"支持基盤の固い型"},
   },
   leaders: { ldp:"石破 茂", cdp:"野田 佳彦", gomei:"斉藤 鉄夫", ishin:"馬場 伸幸",
              dpfp:"玉木 雄一郎", inochi:"山本 太郎", jcp:"田村 智子", sansei:"神谷 宗幣",
@@ -2059,6 +2181,19 @@ function applyScenario(id){
     if(oi >= 0) PARTIES.splice(oi, 0, ...defs); else defs.forEach(d=>PARTIES.push(d));
   }
   Object.keys(ROSTER_2024.addBios).forEach(nm=>{ delete REAL_BIOS[nm]; });
+  /* 経歴文の差し替え（ROSTER_2024.bios）も addBios と同じ作法で冪等にする：
+     まず全員分を現行の経歴文へ戻し、2024年シナリオのときだけ下で差し替える。
+     現行の経歴文は初回の適用時に控えておく */
+  if(!applyScenario._biosOrig){
+    applyScenario._biosOrig = {};
+    Object.keys(ROSTER_2024.bios || {}).forEach(nm=>{
+      applyScenario._biosOrig[nm] = REAL_BIOS[nm] ? JSON.parse(JSON.stringify(REAL_BIOS[nm])) : null;
+    });
+  }
+  Object.keys(ROSTER_2024.bios || {}).forEach(nm=>{
+    const orig = applyScenario._biosOrig[nm];
+    if(orig) REAL_BIOS[nm] = JSON.parse(JSON.stringify(orig)); else delete REAL_BIOS[nm];
+  });
   if(id === "2024"){
     /* 政党表（議席・支持率・当時の党名） */
     Object.keys(PARTY_TABLE_2024).forEach(pid=>{
@@ -2109,6 +2244,9 @@ function applyScenario(id){
       ELECTION_CHIEFS.push(cc);
     });
     Object.keys(ROSTER_2024.addBios).forEach(nm=>{ REAL_BIOS[nm] = ROSTER_2024.addBios[nm]; });
+    /* 経歴文も2024年時点の内容に差し替える（所属が当時のものに戻る人物・
+       2025年以降の出来事に触れている人物・党の代表が入れ替わる人物） */
+    Object.keys(ROSTER_2024.bios || {}).forEach(nm=>{ REAL_BIOS[nm] = JSON.parse(JSON.stringify(ROSTER_2024.bios[nm])); });
     /* 党首を各党の筆頭候補へ並べ替える（partyLeaderName・首班指名の対抗馬表示が当時の党首になる） */
     Object.keys(ROSTER_2024.leaders).forEach(pid=>{
       const li = PM_CANDIDATES.findIndex(c=>c.name===ROSTER_2024.leaders[pid]);
@@ -2135,6 +2273,14 @@ function applyScenario(id){
   /* 所属の初期値を取り直し、首相候補リストを作り直す */
   Object.keys(ORIG_PARTY).forEach(k=>{ delete ORIG_PARTY[k]; });
   MINISTER_POOL.forEach(m=>{ ORIG_PARTY[m.name] = m.party; });
+  /* 経歴文が書かれた時点の所属を取り直す（ゲーム内移籍後に経歴文の現所属表記を
+     現在の所属へ読み替えるための基準。セーブ復元時の所属上書き
+     （applyPartyOverrides）はこの後に呼ばれる前提で、ここではシナリオ適用直後の
+     素の所属を記録する） */
+  Object.keys(START_PARTY).forEach(k=>{ delete START_PARTY[k]; });
+  [PM_CANDIDATES, MINISTER_POOL, ELECTION_CHIEFS].forEach(list=>{
+    list.forEach(e=>{ if(e && e.name && e.party) START_PARTY[e.name] = e.party; });
+  });
   buildPmPickList();
 }
 
@@ -4522,6 +4668,7 @@ function newState(){
     hrDissolved:false,
     twisted:false,
     budget:null, budgetDone:false, budgetVer:2, budgetMetrics:null, /* budgetは分野ごとの実額（兆円）。旧%形式セーブは budgetVer で判別して自動変換する */
+    vatRate:10, /* 消費税率（%）。初期値10%。変更できるのは年1回の予算編成のときだけで、税収に1%あたり±2.5兆円で反映される。消費税より前のセーブには無いので、読み込み側は ensureVatFields で10を補う */
     suppPending:true, suppDone:false, suppBudget:null, /* 発足直後の補正予算（経済対策）：新規スタート時のみ suppPending=true。組閣直後に1回だけ編成でき、済めば suppDone=true。旧セーブでは resumeGame 側で suppPending=false に倒すので遡っては出ない */
     policiesDone:[], policyLog:[], activePolicy:null,
     elections:[], talentUsed:0,
@@ -4972,6 +5119,7 @@ function restoreUndo(e){
     if(S && typeof ensureRosterFields==="function") ensureRosterFields();
     if(S && typeof ensureCabinetFields==="function") ensureCabinetFields();
     if(S && typeof ensureBudgetState==="function") ensureBudgetState();
+    if(S && typeof ensureVatFields==="function") ensureVatFields();
     if(S && typeof normalizeTalentRoster==="function") normalizeTalentRoster();
     if(S && typeof normalizePolicyState==="function") normalizePolicyState();
     if(S && typeof ensureSuppFields==="function") ensureSuppFields();
@@ -5303,11 +5451,11 @@ function pmCardHtml(c){
      career のデータ自体は歴代首相の記録など他の表示でも使うので変更しない。
      手書き career の有力候補は従来どおり2行表示のまま */
   const pr = profileOf(c);
-  const careerDup = !!(c.fromPool && c.career && c.career === pr.bg + "。" + pr.trait + "。");
+  const careerDup = !!(c.fromPool && c.career && c.career === rawProfileOf(c).bg + "。" + rawProfileOf(c).trait + "。");
   return `<button class="pick" onclick="chooseRealPM(${PM_PICK_INDEX[c.name]})">
         <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
         <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span></h4>
-        ${careerDup ? "" : `<div class="desc">${esc(c.career)}</div>`}
+        ${careerDup ? "" : `<div class="desc">${esc(adjustBioText(c.career, c))}</div>`}
         <div class="desc">${esc(profileLine(c))}</div>
         <div class="desc">所属政党の立ち位置：<b>${esc(describeIdeo(p.ideo))}</b> ― この党の色に合う政策は岩盤が固まりやすく、離れた政策は中間層に届く代わりに身内の熱が冷めやすい</div>
         <div class="stat-chips">
@@ -6711,6 +6859,23 @@ function ensureDebtFields(){
   if(typeof S.debt!=="number" || !isFinite(S.debt)) S.debt = S.debtStart;
   S.debt = clamp(Math.round(S.debt*10)/10, 0, 5000);
 }
+/* ---------------- 消費税率 ----------------
+   予算編成のタイミング（年1回）だけ変更できる税制パラメータ。10%を基準に
+   1%あたり税収±2.5兆円で budgetMetrics の税収に乗り、国債発行額・基礎的財政収支・
+   国債残高へは既存の仕組みを通じて自然に反映される。税率を変えない年は増減ゼロで、
+   従来と完全に同一の挙動になる */
+const VAT_BASE_RATE = 10;   /* 基準税率（%）。この税率では税収の増減はゼロ */
+const VAT_PER_POINT = 2.5;  /* 税率1%あたりの税収の増減（兆円） */
+function vatRateNow(){
+  return (S && typeof S.vatRate==="number" && isFinite(S.vatRate)) ? clamp(Math.round(S.vatRate), 0, 30) : VAT_BASE_RATE;
+}
+function ensureVatFields(){
+  if(!S) return;
+  /* 消費税より前のセーブには税率が無いので、現行の10%として読み込む（セーブ互換） */
+  if(typeof S.vatRate!=="number" || !isFinite(S.vatRate)) S.vatRate = VAT_BASE_RATE;
+  S.vatRate = clamp(Math.round(S.vatRate), 0, 30);
+}
+function vatAdjFor(rate){ return Math.round(((rate - VAT_BASE_RATE) * VAT_PER_POINT)*10)/10; } /* その税率での税収の増減（兆円）。0%で−25兆円、30%で+50兆円 */
 function addDebt(delta){
   ensureDebtFields();
   S.debt = clamp(Math.round((S.debt + delta)*10)/10, 0, 5000);
@@ -7209,6 +7374,7 @@ function declineTransferOffer(){
    約束（S.recruitPromises）と所属の変更（S.partyOverrides）はセーブに保存される。
    旧セーブには両フィールドが無いので、ensureRecruitFields で「無いもの」として補う */
 let recruitSearch = "";
+let recruitPartyFilter = "all"; /* 引き抜き対象の政党フィルタ（表示だけの絞り込み。名前検索と併用でき、両方が効く。セーブには含めない） */
 let recruitTargetName = null;
 let recruitOfferKind = "none"; /* "none"=約束なし／"post"=大臣ポストの約束／"officer"=党役員の約束 */
 let recruitOfferPost = "kanbo";
@@ -7301,9 +7467,35 @@ function recruitMemberHtml(m){
     <button class="btn sub mt" ${used?"disabled":""} onclick="openRecruitDetail('${esc(m.name)}')">引き抜きを持ちかける</button>
     </div></div>`;
 }
+/* 政党タブのHTML。勧誘対象がいる政党だけをタブにし、人数も添える（首相候補・
+   後継指名画面の政党タブと同じ作法）。並びは対象リストのグループ順に合わせる */
+function recruitTabsHtml(){
+  const targets = recruitTargets();
+  const counts = {};
+  targets.forEach(m=>{ counts[m.party] = (counts[m.party]||0)+1; });
+  const order = [];
+  const seen = new Set();
+  const pushPid = pid => { if(pid && counts[pid] && !seen.has(pid)){ seen.add(pid); order.push(pid); } };
+  pushPid("other");
+  coalitionPartnerIds().forEach(pushPid);
+  PARTIES.slice().sort((a,b)=>((S.hrSeats[b.id]||0)+(S.hcSeats[b.id]||0))-((S.hrSeats[a.id]||0)+(S.hcSeats[a.id]||0))).forEach(p=>pushPid(p.id));
+  const tabs = [{id:"all", name:"全党"}].concat(order.map(pid=>{ const p = partyById(pid); return {id:pid, name:p?p.name:pid, n:counts[pid]}; }));
+  return `<div class="tabbar" role="tablist">${tabs.map(t=>`<button class="tabbtn ${recruitPartyFilter===t.id?"on":""}" role="tab" aria-selected="${recruitPartyFilter===t.id}" onclick="recruitSetTab('${t.id}')">${esc(t.name)}${t.n?` <small>${t.n}人</small>`:""}</button>`).join("")}</div>`;
+}
+/* 政党タブの切り替え：タブバーと対象リストと件数メモだけを書き換える（検索欄には触れない） */
+function recruitSetTab(pid){
+  recruitPartyFilter = pid;
+  const tb = document.getElementById("recruitTabs");
+  if(tb) tb.innerHTML = recruitTabsHtml();
+  const box = document.getElementById("recruitListArea");
+  if(box) box.innerHTML = recruitListHtml();
+  else renderRecruit(true);
+  const note = document.getElementById("recruitSearchNote");
+  if(note) note.innerHTML = recruitSearchNoteText();
+}
 function recruitListHtml(){
   const q = recruitSearch;
-  const all = recruitTargets().filter(m=>nameMatchesQuery(m.name, q));
+  const all = recruitTargets().filter(m=>nameMatchesQuery(m.name, q) && (recruitPartyFilter==="all" || m.party===recruitPartyFilter));
   /* 並び：無所属→連立パートナー→野党（両院の議席が多い順） */
   const order = [];
   const seen = new Set();
@@ -7312,7 +7504,13 @@ function recruitListHtml(){
   coalitionPartnerIds().forEach(pushPid);
   PARTIES.slice().sort((a,b)=>((S.hrSeats[b.id]||0)+(S.hcSeats[b.id]||0))-((S.hrSeats[a.id]||0)+(S.hcSeats[a.id]||0))).forEach(p=>pushPid(p.id));
   const groups = order.map(pid=>({pid, p:partyById(pid), members:all.filter(m=>m.party===pid)})).filter(g=>g.members.length);
-  if(!groups.length) return `<p class="mini">${q?`「${esc(q)}」に一致する対象議員はいません。`:"勧誘できる対象議員がいません。"}</p>`;
+  if(!groups.length){
+    const pf = recruitPartyFilter!=="all" ? partyById(recruitPartyFilter) : null;
+    if(q && pf) return `<p class="mini">「${esc(pf.name)}」の議員で「${esc(q)}」に一致する対象議員はいません。</p>`;
+    if(q) return `<p class="mini">「${esc(q)}」に一致する対象議員はいません。</p>`;
+    if(pf) return `<p class="mini">「${esc(pf.name)}」の対象議員はいません。</p>`;
+    return `<p class="mini">勧誘できる対象議員がいません。</p>`;
+  }
   return groups.map(g=>`
     <h2 class="section-title"><span class="party-dot" style="background:${g.p?g.p.color:"#666"};display:inline-block;vertical-align:middle"></span> ${esc(g.p?g.p.name:g.pid)} <small>${esc(recruitCategoryLabel(recruitCategory(g.pid)))}／${g.members.length}人</small></h2>
     <div class="pick-list mb">${g.members.map(recruitMemberHtml).join("")}</div>
@@ -7320,7 +7518,12 @@ function recruitListHtml(){
 }
 function recruitSearchNoteText(){
   const n = recruitTargets().length;
-  return nameQueryNorm(recruitSearch) ? `「${esc(recruitSearch)}」で絞り込み中 ― 自党以外の議員 全${n}人が対象です。` : `自党以外の議員 全${n}人が対象です。名前の一部で絞り込めます。`;
+  const searching = !!nameQueryNorm(recruitSearch);
+  const pf = recruitPartyFilter!=="all" ? partyById(recruitPartyFilter) : null;
+  if(searching && pf) return `「${esc(pf.name)}」の議員の中で「${esc(recruitSearch)}」で絞り込み中 ― 自党以外の議員 全${n}人が対象です。`;
+  if(searching) return `「${esc(recruitSearch)}」で絞り込み中 ― 自党以外の議員 全${n}人が対象です。`;
+  if(pf) return `「${esc(pf.name)}」の議員だけを表示中です。名前の一部でも絞り込めます（自党以外の議員 全${n}人が対象）。`;
+  return `自党以外の議員 全${n}人が対象です。名前の一部や政党タブで絞り込めます。`;
 }
 /* 名前検索の反映：対象リスト部分だけを書き換え、検索欄は差し替えない（組閣画面と同じ作法） */
 function recruitSearchInput(v){
@@ -7334,6 +7537,8 @@ function recruitSearchInput(v){
 }
 function renderRecruit(keepScroll){
   ensureRecruitFields();
+  /* 選択中の政党に対象議員がもういない場合（勧誘成立で全員いなくなった等）は「全党」に戻す */
+  if(recruitPartyFilter!=="all" && !recruitTargets().some(m=>m.party===recruitPartyFilter)) recruitPartyFilter = "all";
   const used = recruitUsedThisMonth();
   show(`
     <h2 class="section-title">議員の引き抜き <small>入党勧誘 ― 月1回まで</small></h2>
@@ -7344,6 +7549,7 @@ function renderRecruit(keepScroll){
       ${S.recruitPromises.length?`<p class="mini mt"><b>履行待ちの約束：</b>${S.recruitPromises.map(pr=>`${esc(pr.name)}氏 ― ${pr.kind==="post"?`大臣ポスト「${esc(pr.postName||"")}」`:"党役員"}の約束（次の組閣で判定）`).join("／")}</p>`:""}
     </div>
     ${nameSearchBoxHtml("recruitNameSearch", recruitSearch, "recruitSearchInput", recruitSearchNoteText(), "recruitSearchNote")}
+    <div id="recruitTabs">${recruitTabsHtml()}</div>
     <div id="recruitListArea">${recruitListHtml()}</div>
     <button class="btn big mt" onclick="renderMain()">政権運営に戻る</button>
   `, keepScroll ? {keepScroll:true} : undefined);
@@ -8488,6 +8694,49 @@ function cabinetOfficerRowHtml(role){
     <span class="pr-go">${cur?"変更する ›":"候補を見る ›"}</span>
   </button>`;
 }
+/* ---------------- 政党別人数の内訳（表示のみ） ----------------
+   組閣・内閣改造の下書き（cabinetDraft）から、決まっている顔ぶれを政党ごとに
+   数えて見せるだけの表示。候補の並び・適格ルール・確定条件には一切触れない。
+   首相本人は閣僚ではないため数に含めない（下書きに万一入っていても除外する）。
+   民間人閣僚は政党所属ではないため「民間人」として別に数える。
+   このHTMLは cabinetPickAreaHtml の中でのみ描く：ポスト選択・タブ切替・検索は
+   この領域だけを書き換えるため、ここに入れておけばポストを埋めたり変えたりする
+   たびに内訳もその場で更新される */
+function draftPartyCounts(persons){
+  const map = new Map();
+  persons.filter(Boolean).forEach(m=>{
+    let key, label, color, order;
+    if(m.civilian || m.party==="civilian"){ key="__civilian"; label="民間人"; color="#6b6250"; order=999; }
+    else{
+      const p = partyById(m.party);
+      key = m.party || "__unknown";
+      label = p ? p.name : (m.party || "所属不明");
+      color = p ? p.color : "#888888";
+      order = PARTIES.findIndex(x=>x.id===key);
+      if(order<0) order = 500;
+    }
+    if(!map.has(key)) map.set(key, {key, label, color, order, count:0});
+    map.get(key).count++;
+  });
+  return [...map.values()].sort((a,b)=> (b.count-a.count) || (a.order-b.order));
+}
+function partyBreakdownPartsHtml(counts){
+  if(!counts.length) return `<span class="mini">まだ誰も決まっていません</span>`;
+  return counts.map(c=>`<span class="pb-item"><span class="party-dot" style="background:${c.color}"></span>${esc(c.label)} <b>${c.count}人</b></span>`).join(`<span class="pb-sep">／</span>`);
+}
+/* 閣僚（大臣16ポスト）の政党別内訳。全タブ共通の全体像を見せる */
+function cabinetBreakdownHtml(){
+  const persons = POSTS.map(p=>cabinetDraft[p.id]).filter(m=>m && !(S && m.name===S.pmName));
+  const decided = persons.length;
+  return `<div class="party-breakdown"><span class="pb-title">閣僚の政党別内訳</span>${partyBreakdownPartsHtml(draftPartyCounts(persons))}<span class="pb-total">決定済み ${decided}／${POSTS.length}人 ・ 未定 ${POSTS.length-decided}人（首相は含みません）</span></div>`;
+}
+/* 党役員（5枠）の政党別内訳。候補は自党の議員だけなので通常は1党だけになるが、
+   閣僚と同じ集計方法でそのまま見せる */
+function officerBreakdownHtml(){
+  const persons = OFFICER_ROLES.map(r=>cabinetDraft[r.id]);
+  const decided = persons.filter(Boolean).length;
+  return `<div class="party-breakdown"><span class="pb-title">党役員の政党別内訳</span>${partyBreakdownPartsHtml(draftPartyCounts(persons))}<span class="pb-total">決定済み ${decided}／${OFFICER_ROLES.length}枠 ・ 空席・未定 ${OFFICER_ROLES.length-decided}枠（党役員は自党の議員のみが対象です）</span></div>`;
+}
 /* 各ポストの候補リストと党役員の部分HTML。名前検索の部分更新でも使い回す。
    通常時は「ポスト一覧→タップで候補一覧」のポスト起点フロー。検索中だけ従来どおり
    一致候補を全ポスト分まとめて出す（探している人を素早く見つけるため） */
@@ -8498,6 +8747,8 @@ function cabinetPickAreaHtml(){
   if(searching){
     return `
     ${cabinetTabBarHtml(searching)}
+    ${cabinetBreakdownHtml()}
+    ${officerBreakdownHtml()}
     ${POSTS.map(post=>cabinetPostDetailHtml(post, usedNames, searching)).join("")}
     ${OFFICER_ROLES.map(role=>officerSectionHtml(role, usedNames, searching)).join("")}
   `;
@@ -8505,21 +8756,24 @@ function cabinetPickAreaHtml(){
   if(tab.id==="officers"){
     if(cabinetFocusOfficer){
       const role = OFFICER_ROLES.find(r=>r.id===cabinetFocusOfficer);
-      if(role) return `${cabinetTabBarHtml(false)}<button class="btn ghost mb" style="padding:7px 14px;font-size:13px" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>${officerSectionHtml(role, usedNames, false)}<button class="btn ghost big" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>`;
+      if(role) return `${cabinetTabBarHtml(false)}${officerBreakdownHtml()}${cabinetBreakdownHtml()}<button class="btn ghost mb" style="padding:7px 14px;font-size:13px" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>${officerSectionHtml(role, usedNames, false)}<button class="btn ghost big" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>`;
     }
     const decided = OFFICER_ROLES.filter(r=>cabinetDraft[r.id]).length;
     return `${cabinetTabBarHtml(false)}
+    ${officerBreakdownHtml()}
+    ${cabinetBreakdownHtml()}
     <p class="post-progress">党役員：<b>${decided}／${OFFICER_ROLES.length}枠</b>が決定済み（選挙対策委員長だけは必須）。決めたい役職をタップすると候補が開きます。</p>
     <div class="post-list">${OFFICER_ROLES.map(role=>cabinetOfficerRowHtml(role)).join("")}</div>`;
   }
   const tabPosts = POSTS.filter(p=>tab.posts.includes(p.id));
   if(cabinetFocusPost && tab.posts.includes(cabinetFocusPost)){
     const post = POSTS.find(p=>p.id===cabinetFocusPost);
-    if(post) return `${cabinetTabBarHtml(false)}${cabinetPostDetailHtml(post, usedNames, false)}`;
+    if(post) return `${cabinetTabBarHtml(false)}${cabinetBreakdownHtml()}${cabinetPostDetailHtml(post, usedNames, false)}`;
   }
   const decidedN = tabPosts.filter(p=>cabinetDraft[p.id]).length;
   const allDecided = POSTS.filter(p=>cabinetDraft[p.id]).length;
   return `${cabinetTabBarHtml(false)}
+    ${cabinetBreakdownHtml()}
     <p class="post-progress">このタブ：<b>${decidedN}／${tabPosts.length}ポスト</b>が決定済み（全体では ${allDecided}／${POSTS.length}ポスト）。決めたいポストをタップすると、そのポストの候補だけが開きます。</p>
     <div class="post-list">${tabPosts.map(post=>cabinetPostRowHtml(post)).join("")}</div>`;
 }
@@ -9488,27 +9742,55 @@ function buildVoices(p, opt, segPer, excludePid, idx){
     const second = sorted.find(s=>!usedSeg.has(s.id) && Math.abs(s.d) >= 0.5 && s.id !== (top?top.id:null));
     if(second) pushCitizen(second);
   }
-  /* 各党の声：連立パートナー（いなければ与党内）の受け止め＋野党1党の反応 */
+  /* 各党の声：与党内の受け止め（常に1つ）＋連立パートナー各党の受け止め＋野党2〜3党の反応。
+     野党は「考えの違う党同士」が並ぶよう、4軸の位置が互いに離れた組み合わせを優先して選ぶ */
   const v = getOptIdeo(p, opt, idx||0);
   const partners = coalitionPartnerIds();
-  if(partners.length){
-    const pid = partners[0];
+  /* 与党内（自党）の受け止め：今回の判断と自党の立ち位置の近さで受け止め方が変わる */
+  const dOwn = ideoDist(v, partyIdeo(S.pmParty));
+  if(dOwn <= 1.3) voices.push({ who:"与党内の受け止め", tone:"pos", text:"自党の主張に沿った判断として、党内では歓迎する声が大勢を占めている" });
+  else if(dOwn >= 2.6) voices.push({ who:"与党内の受け止め", tone:"neu", text:"党内には慎重な見方もあるが、首相の判断として受け止められている" });
+  else voices.push({ who:"与党内の受け止め", tone:"neu", text:"首相の方針に沿った判断として、おおむね好意的に受け止められている" });
+  /* 連立パートナー：組んでいる場合はパートナー各党ごとに個別の受け止めを出す */
+  partners.forEach(pid=>{
     const pp = partyById(pid);
+    if(!pp) return;
     const d = ideoDist(v, partyIdeo(pid));
-    if(pp) voices.push({ who:`${pp.name}（連立パートナー）の受け止め`, tone: d<=1.4 ? "pos" : (d>=2.7 ? "neg" : "neu"),
+    voices.push({ who:`${pp.name}（連立パートナー）の受け止め`, tone: d<=1.4 ? "pos" : (d>=2.7 ? "neg" : "neu"),
       text: d<=1.4 ? "連立内で重視してきた方向に沿う判断として、評価する声が上がっている" : (d>=2.7 ? "党内には慎重論もあり、連立内の調整の跡がうかがえる" : "政権としての判断を尊重する姿勢を示している") });
-  } else {
-    voices.push({ who:"与党内の受け止め", tone:"neu", text:"首相の方針に沿った判断として、おおむね好意的に受け止められている" });
-  }
+  });
   const opps = PARTIES.filter(x=>x.id!==S.pmParty && x.id!=="other" && x.id!==excludePid && !partners.includes(x.id) && !govPartyIds().includes(x.id) && !isDormantParty(x.id) && ((S.hrSeats[x.id]||0)+(S.hcSeats[x.id]||0))>0);
   if(opps.length){
-    const scored = opps.map(x=>({p:x, d:ideoDist(v, partyIdeo(x.id)), rel:(opt.eff&&opt.eff.rel&&opt.eff.rel[x.id])||0})).sort((a,b)=>(b.d + (b.rel<0?0.5:0)) - (a.d + (a.rel<0?0.5:0)));
-    const o = scored[0];
-    if(o){
+    const scored = opps.map(x=>({p:x, d:ideoDist(v, partyIdeo(x.id)), rel:(opt.eff&&opt.eff.rel&&opt.eff.rel[x.id])||0}));
+    /* 選定：候補が3党以上なら全組み合わせを当たり、「互いの距離の最小値」が最大になる3党を選ぶ
+       （＝どの2党を取っても考えが離れている顔ぶれにする）。同点のときはペア距離の合計、
+       それも同点なら今回の判断から遠い党（＝反応が強く出る党）の組を優先する。
+       候補が2党だけならその2党、1党だけならその1党 */
+    const picked = [];
+    if(scored.length <= 2){
+      scored.forEach(s=>picked.push(s));
+    } else {
+      const pairD = (a,b)=>ideoDist(partyIdeo(a.p.id), partyIdeo(b.p.id));
+      let bestSet = null, bestKey = null;
+      for(let i=0;i<scored.length;i++) for(let j=i+1;j<scored.length;j++) for(let k=j+1;k<scored.length;k++){
+        const trio = [scored[i], scored[j], scored[k]];
+        const ds = [pairD(trio[0],trio[1]), pairD(trio[0],trio[2]), pairD(trio[1],trio[2])];
+        const key = [Math.min(ds[0],ds[1],ds[2]), ds[0]+ds[1]+ds[2], trio[0].d + trio[1].d + trio[2].d];
+        if(!bestKey || key[0] > bestKey[0] + 1e-9 ||
+           (Math.abs(key[0]-bestKey[0]) <= 1e-9 && (key[1] > bestKey[1] + 1e-9 ||
+            (Math.abs(key[1]-bestKey[1]) <= 1e-9 && key[2] > bestKey[2])))){
+          bestKey = key; bestSet = trio;
+        }
+      }
+      if(bestSet) bestSet.forEach(s=>picked.push(s));
+    }
+    /* 表示順は両院の議席数が多い順にそろえる */
+    picked.sort((a,b)=>(((S.hrSeats[b.p.id]||0)+(S.hcSeats[b.p.id]||0)) - ((S.hrSeats[a.p.id]||0)+(S.hcSeats[a.p.id]||0))));
+    picked.forEach(o=>{
       if(o.rel >= 2 || o.d <= 1.0) voices.push({ who:`${o.p.name}の反応`, tone:"pos", text:`「${field}では方向性が近い」として、珍しく評価する声が出ている` });
       else if(o.d >= 2.2 || o.rel <= -2) voices.push({ who:`${o.p.name}の反応`, tone:"neg", text:`「${field}への政権の姿勢は不十分だ」として、批判を強めている` });
       else voices.push({ who:`${o.p.name}の反応`, tone:"neu", text:"「内容を精査して対応を決める」として、静観の構えを見せている" });
-    }
+    });
   }
   return voices;
 }
@@ -9871,6 +10153,7 @@ function showFiscalDetail(){
       <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支がこの数字の土台になる。</p>`}
       ${S.suppBudget && !S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>「${esc(S.suppBudget.modeName||"")}」／追加歳出${fmtT(S.suppBudget.total||0)}・新規国債${fmtT(S.suppBudget.bond||0)}（財政への影響 ${S.suppBudget.fiscDelta>=0?"+":""}${S.suppBudget.fiscDelta}）</b></div>`:S.suppBudget&&S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>組まなかった（見送り）</b></div>`:""}
       <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
+      <div class="kv"><span>消費税率</span><b>${vatRateNow()}%（変更は毎年4月の予算編成で）</b></div>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">この数字は何？</h3>
@@ -10031,6 +10314,7 @@ function renderMain(){
     <div class="kv"><span>財政の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneOf(S.fisc)==="danger"?"危険ゾーン":fiscZoneOf(S.fisc)==="caution"?"注意ゾーン":"安全圏"}）</b></div>
     <div class="kv"><span>前月比・直近の動き</span><b style="text-align:right;max-width:62%">${fiscCardSubHtml()}</b></div>
     <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
+    <div class="kv"><span>消費税率</span><b>${vatRateNow()}%（変更は毎年4月の予算編成で）</b></div>
     ${S.budgetMetrics?`<div class="kv"><span>直近の予算の国債依存度</span><b>${S.budgetMetrics.dep.toFixed(1)}%</b></div>
     <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>
     <div class="kv"><span>直近の予算の歳出総額</span><b>${fmtT(S.budgetMetrics.total)}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支が決まる。</p>`}
@@ -10195,6 +10479,16 @@ function backFromPool(){
   renderMain();
 }
 
+/* 支持率バーの幅（%）：最小幅2%は支持率が0より大きい党にだけ効かせ、
+   支持率0%の党にはバーを出さない（本体計算で支持率0固定の未結党の党など） */
+function supportBarWidth(v){ v = v || 0; return v > 0 ? clamp(v*1.34, 2, 100) : 0; }
+/* 無党派（支持政党なし）：100から全党の支持率の合計を引いた残り。
+   合計が約60%台の調査でも、残りが無党派として見えるようにするための表示用の値 */
+function independentSupport(){
+  const total = PARTIES.reduce((s,p)=>s+(S.partySupport[p.id]||0),0);
+  return Math.max(0, Math.round((100 - total)*10)/10);
+}
+
 /* ---------------- 国会勢力図 ---------------- */
 function showDiet(){
   ensureDynamicParties();
@@ -10204,10 +10498,17 @@ function showDiet(){
     return `<div class="party-row">
       <span class="party-dot" style="background:${p.color}"></span>
       <span class="party-name">${esc(p.short)} ${isGov?'<span class="gov-mark">与党</span>':""}</span>
-      <span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span>
+      <span class="party-bar"><i style="width:${supportBarWidth(S.partySupport[p.id])}%;background:${p.color}"></i></span>
       <span class="party-num">支持${S.partySupport[p.id].toFixed(1)}% ／ 衆${S.hrSeats[p.id]}・参${S.hcSeats[p.id]}</span>
     </div>`;
   }).join("");
+  const indep = independentSupport();
+  const indepRow = `<div class="party-row">
+      <span class="party-dot" style="background:#a8a29a"></span>
+      <span class="party-name" style="flex:0 1 auto">無党派 <span class="mini" style="font-weight:400">（支持政党なし）</span></span>
+      <span class="party-bar"><i style="width:${supportBarWidth(indep)}%;background:#a8a29a"></i></span>
+      <span class="party-num">支持${indep.toFixed(1)}%</span>
+    </div>`;
   const coal = S.coalition ? coalitionPartnerIds().map(pid=>`<div class="kv"><span>連立相手：${esc(partyById(pid).name)}</span><b>関係度 ${Math.round(coalitionRelOf(pid))} ／ 条件：${esc(coalitionCondition(pid).label)}</b></div>`).join("") : `<div class="kv"><span>連立</span><b>なし（${totalGovHR()>=233?"単独政権":"少数与党"}）</b></div>`;
   show(`
     <h2 class="section-title">国会勢力図 <small>党支持率と両院の議席</small></h2>
@@ -10215,7 +10516,7 @@ function showDiet(){
     ${S.newPartyLog && S.newPartyLog.length?`<p class="mini mt"><b>新党の動き：</b>${esc(S.newPartyLog[S.newPartyLog.length-1])}</p>`:""}
     ${S.dormantParties && S.dormantParties.length?`<p class="mini">休眠中の新党：${S.dormantParties.map(id=>esc(partyById(id)?partyById(id).name:id)).join("、")}（両院で議席を失ったため、勢力図と連立候補からは外れている）</p>`:""}
     </div>
-    <div class="card">${rows}
+    <div class="card">${rows}${indepRow}
       <div class="mt">${coal}
       <div class="kv"><span>党内基盤（自党の首相支持）</span><b>${Math.round(S.partyRel)}</b></div>
       <div class="kv"><span>衆院 与党合計</span><b>${totalGovHR()} / ${HR_TOTAL}</b></div>
@@ -10306,17 +10607,21 @@ function ensureBudgetState(){
 }
 /* 予算の全体像を試算する。税収は景気（S.econ）と名目GDPの開始時からの変化率（gdpScale）で、
    国債費（借金の利払い・返済）は財政の健全さ（S.fisc）が低いほど重くなる前提 */
-function budgetMetrics(draft){
+function budgetMetrics(draft, vatOverride){
   const disc = BUDGET_FIELDS.reduce((s,f)=>s+(Number(draft[f.id])||0),0);
   const fiscNow = S ? S.fisc : 46, econNow = S ? S.econ : 52;
   const debtService = Math.round((25.5 + Math.max(0, 45 - fiscNow)*0.05)*10)/10;
   const total = Math.round((disc + debtService + BUDGET_OTHER_FIXED)*10)/10;
-  const tax = Math.round((67 + econNow*0.23) * gdpScale() * 10)/10; /* 税収は景気に敏感に連動させる（景気改善が財政の立て直しに届くように）。あわせて名目GDPの拡大・縮小にも連動させる（開始時は係数1.0で従来と同一） */
+  /* 消費税率による増減：10%を基準に1%あたり±2.5兆円。試算中（予算画面）は編成中の税率、
+     それ以外は現在の税率で計算する。税率10%では増減ゼロとなり、従来の税収と完全に同一になる */
+  const vatRate = (typeof vatOverride==="number" && isFinite(vatOverride)) ? clamp(Math.round(vatOverride), 0, 30) : vatRateNow();
+  const vatAdj = vatAdjFor(vatRate);
+  const tax = Math.round(((67 + econNow*0.23) * gdpScale() + vatAdj) * 10)/10; /* 税収は景気に敏感に連動させる（景気改善が財政の立て直しに届くように）。あわせて名目GDPの拡大・縮小にも連動させる（開始時は係数1.0で従来と同一） */
   const revenue = Math.round((tax + BUDGET_OTHER_REV)*10)/10; /* 国債を除く歳入 */
   const bond = Math.round((total - revenue)*10)/10;           /* 不足分＝新規国債の発行額（マイナスなら剰余） */
   const dep = total>0 ? Math.max(0, bond)/total*100 : 0;      /* 国債依存度（%） */
   const pb = Math.round((revenue - (total - debtService))*10)/10; /* 基礎的財政収支：借金と利払いを除いた収支 */
-  return {disc:Math.round(disc*10)/10, debtService, otherFixed:BUDGET_OTHER_FIXED, total, tax, otherRev:BUDGET_OTHER_REV, revenue, bond, dep:Math.round(dep*10)/10, pb, gdpScale:Math.round(gdpScale()*1000)/1000};
+  return {disc:Math.round(disc*10)/10, debtService, otherFixed:BUDGET_OTHER_FIXED, total, tax, otherRev:BUDGET_OTHER_REV, revenue, bond, dep:Math.round(dep*10)/10, pb, vatRate, vatAdj, gdpScale:Math.round(gdpScale()*1000)/1000};
 }
 function budgetZones(m){
   const depZone = m.dep<=30 ? "safe" : (m.dep<=40 ? "caution" : "danger");
@@ -10371,8 +10676,8 @@ function budgetReactionHtml(f, draft){
   }
   return `<b>みんなの反応（見込み）</b> ${esc(pub)}。<br><b>党内</b> ${esc(intra)}。<br><b>野党</b> ${esc(oppTxt)}。<br><b>連立</b> ${esc(coalTxt)}。<br>${segLine} <span class="tiny">（${esc(f.name)}を${Math.abs(d).toFixed(1)}兆円${dir}前提）</span>`;
 }
-function budgetSummaryHtml(draft){
-  const m = budgetMetrics(draft);
+function budgetSummaryHtml(draft, vatOverride){
+  const m = budgetMetrics(draft, vatOverride);
   const z = budgetZones(m);
   const prevM = budgetMetrics(budgetBaseline());
   const dTotal = Math.round((m.total - prevM.total)*10)/10;
@@ -10386,7 +10691,7 @@ function budgetSummaryHtml(draft){
   return `
     <div class="bsum-grid">
       <div class="bsum-cell"><div class="k">歳出総額（1年間に使うお金の合計）</div><div class="v">${fmtT(m.total)}</div><div class="tiny">前年度の編成と比べて ${dTotal>=0?"+":""}${dTotal.toFixed(1)}兆円</div></div>
-      <div class="bsum-cell"><div class="k">税収の見込み（景気で変わる）</div><div class="v">${fmtT(m.tax)}</div><div class="tiny">＋その他の歳入 ${fmtT(m.otherRev)} ＝ 国債を除く歳入 ${fmtT(m.revenue)}${m.gdpScale && Math.abs(m.gdpScale-1)>=0.005 ? `<br>名目GDPが政権開始時から${m.gdpScale>=1?"拡大":"縮小"}した分（×${m.gdpScale.toFixed(2)}）も税収に反映` : ""}</div></div>
+      <div class="bsum-cell"><div class="k">税収の見込み（景気で変わる）</div><div class="v">${fmtT(m.tax)}</div><div class="tiny">うち消費税率 ${m.vatRate}%による増減 ${m.vatAdj===0?"なし（基準の10%）":(m.vatAdj>0?"+":"−")+fmtT(Math.abs(m.vatAdj))}<br>＋その他の歳入 ${fmtT(m.otherRev)} ＝ 国債を除く歳入 ${fmtT(m.revenue)}${m.gdpScale && Math.abs(m.gdpScale-1)>=0.005 ? `<br>名目GDPが政権開始時から${m.gdpScale>=1?"拡大":"縮小"}した分（×${m.gdpScale.toFixed(2)}）も税収に反映` : ""}</div></div>
       <div class="bsum-cell"><div class="k">国債の発行額（足りない分を借金でまかなう額）</div><div class="v" style="color:${m.bond>40?"var(--red)":"var(--navy)"}">${m.bond>0?fmtT(m.bond):"発行なし（剰余 "+fmtT(-m.bond)+"）"}</div><div class="tiny">前年度の編成と比べて ${dBond>=0?"+":""}${dBond.toFixed(1)}兆円</div></div>
       <div class="bsum-cell"><div class="k">国債費（過去の借金の利払い・返済で固定）</div><div class="v">${fmtT(m.debtService)}</div><div class="tiny">財政が悪化するほど利払いが重くなり、この額は膨らむ</div></div>
       <div class="bsum-cell"><div class="k">国債依存度（歳出のうち借金でまかなう割合）${zoneBadge(z.depZone)}</div><div class="v">${m.dep.toFixed(1)}<small> %</small></div><div class="tiny">30%以下が安全圏 ／ 40%を超えると危険</div></div>
@@ -10396,10 +10701,89 @@ function budgetSummaryHtml(draft){
     <div class="dep-scale"><span>国債依存度 0%</span><span>30%（安全圏の上限）</span><span>40%（危険ライン）</span><span>50%</span></div>
     <div class="bverdict ${z.overall}">${verdict}</div>`;
 }
+/* 消費税率の変更に対する反応予測。confirmBudget の実際の効果計算（applyVatChangeEffects）と同じ
+   材料（層別の効き方・政党の財政軸）から作るので、予測と結果が大きく食い違わない */
+function vatPartyLine(pid, d){
+  const p = partyById(pid);
+  if(!p) return "";
+  const score = -partyIdeo(pid).fisc * d; /* 増税（d>0）は財政健全化寄り（fisc<0）の党にプラス、減税は積極財政寄り（fisc>0）の党にプラス */
+  if(score >= 1.5) return `${p.name}は、自党の財政姿勢（${partyIdeo(pid).fisc<0?"財政健全化寄り":"積極財政寄り"}）に沿う変更として評価する見込み`;
+  if(score <= -1.5) return `${p.name}は、自党の財政姿勢（${partyIdeo(pid).fisc<0?"財政健全化寄り":"積極財政寄り"}）とずれる変更として、慎重論や反発が出る見込み`;
+  return `${p.name}の反応は限定的な見込み`;
+}
+function vatReactionHtml(rate){
+  const cur = vatRateNow();
+  const d = rate - cur;
+  const adj = vatAdjFor(rate);
+  if(d===0) return `<b>みんなの反応（見込み）</b> 税率は現行の${cur}%のまま据え置きで、税収・世論・各党とも大きな反応は見込まれない。`;
+  const hike = d > 0;
+  const opp = PARTIES.filter(p=>!govPartyIds().includes(p.id) && p.id!=="other").sort((a,b)=>(S.hrSeats[b.id]||0)-(S.hrSeats[a.id]||0))[0];
+  let coalTxt;
+  if(!S.coalition || !coalitionPartnerIds().length) coalTxt = "連立相手はいないため、調整は不要";
+  else coalTxt = coalitionPartnerIds().map(pid=>vatPartyLine(pid, d)).join("／");
+  return `<b>みんなの反応（見込み）</b> 消費税率を${cur}%から${rate}%へ${hike?"引き上げ":"引き下げ"}（税収は${adj>=0?"+":"−"}${fmtT(Math.abs(adj))}）。<br>` +
+    `<b>世論</b> ${hike?"家計の負担増への反発が強く、特に中間層・低所得層（子育て世代・都市部・若年層）の満足度が下がり、内閣支持率も下がりやすい":"家計の負担が軽くなることを歓迎する声が広がり、特に中間層・低所得層（子育て世代・都市部・若年層）の満足度が上がり、内閣支持率も上がりやすい"}。<br>` +
+    `<b>景気</b> ${hike?"消費の冷え込みで、わずかに悪化する":"消費の後押しで、わずかに改善する"}見込み。<br>` +
+    `<b>党内</b> ${esc(vatPartyLine(S.pmParty, d))}。<br>` +
+    `<b>連立</b> ${esc(coalTxt)}。<br>` +
+    (opp ? `<b>野党</b> ${esc(vatPartyLine(opp.id, d))}。<br>` : "") +
+    `<span class="br-delta ${hike?"down":"up"}">影響の大きさは変更幅に比例するが、極端な変更でも満足度は最大で数pt程度、景気は最大で±5程度に収まる見込み</span>`;
+}
+/* 消費税率の変更に伴う政治的な効果。予算確定時に、前年の税率から変更があった場合だけ適用する。
+   効果は変更幅に比例させ、極端な変更（10%→30%や10%→0%）でも支持率・景気が破綻しないよう上限を設ける。
+   財政の健全さ（S.fisc）はここでは直接触らない：税収の増減が国債依存度・基礎的財政収支を動かし、
+   confirmBudget の財政計算（前年編成との差分）を通じて自然に反映される */
+function applyVatChangeEffects(oldRate, newRate){
+  const d = newRate - oldRate;
+  if(!d) return null;
+  const hike = d > 0;
+  const mag = Math.min(Math.abs(d), 20); /* 効果の算定に使う変更幅の上限 */
+  const sgn = hike ? -1 : 1; /* 満足度・支持への向き：増税はマイナス、減税はプラス */
+  /* 層別満足度：家計に直結する中間層・低所得層（子育て世代・都市部・若者）に厚く効かせる */
+  const segCoef = {parents:0.35, urban:0.30, youth:0.30, rural:0.25, elderly:0.20, business:0.15};
+  const segDeltas = {};
+  Object.keys(segCoef).forEach(k=>{
+    const delta = Math.round(sgn * mag * segCoef[k] * 10)/10;
+    segDeltas[k] = delta;
+    if(S.seg && typeof S.seg[k]==="number") S.seg[k] = clamp(S.seg[k] + delta, 3, 97);
+  });
+  /* 中間層・無党派の好感も同じ向きに動かす（上限±6） */
+  if(typeof ensureIdeo==="function") ensureIdeo();
+  S.ideoCenter = clamp((S.ideoCenter||50) + Math.round(sgn * Math.min(mag*0.3, 6) * 10)/10, 5, 97);
+  /* 景気はわずかに動く（上限±5） */
+  const econDelta = Math.round(sgn * Math.min(mag*0.25, 5) * 10)/10;
+  S.econ = clamp(S.econ + econDelta, 5, 97);
+  /* 政党の財政軸との整合：増税は財政健全化寄り（fisc<0）の党に、減税は積極財政寄り（fisc>0）の党に評価される */
+  const align = pid => -partyIdeo(pid).fisc * d; /* プラス＝その党の財政姿勢に沿う変更 */
+  const partyDelta = clamp(Math.round(align(S.pmParty) * 0.6 * 10)/10, -6, 6);
+  if(partyDelta) S.partyRel = clamp(S.partyRel + partyDelta, 0, 100);
+  const coalDeltas = {};
+  coalitionPartnerIds().forEach(pid=>{
+    const cd = clamp(Math.round(align(pid) * 0.5 * 10)/10, -5, 5);
+    if(cd){ coalDeltas[pid] = cd; addCoalitionRel(pid, cd); }
+  });
+  const oppDeltas = {};
+  PARTIES.forEach(p=>{
+    if(govPartyIds().includes(p.id) || p.id==="other") return;
+    const od = clamp(Math.round(align(p.id) * 0.3 * 10)/10, -4, 4);
+    if(od){ oppDeltas[p.id] = od; addOppRel(p.id, od); }
+  });
+  /* 支持率への寄与の目安：層別満足度の加重平均 */
+  let wsum = 0, wtot = 0;
+  SEGMENTS.forEach(g=>{ if(segDeltas[g.id]){ wsum += segDeltas[g.id]*g.w; wtot += g.w; } });
+  const avg = wtot ? Math.round((wsum/wtot)*10)/10 : 0;
+  return {d, hike, segDeltas, econDelta, partyDelta, coalDeltas, oppDeltas, avg,
+    note: hike
+      ? `消費税率を${oldRate}%から${newRate}%へ引き上げた。家計の負担増への反発が強く、特に中間層・低所得層の満足度が下がった（景気もわずかに悪化）。一方で税収は増え、国債の発行が抑えられた`
+      : `消費税率を${oldRate}%から${newRate}%へ引き下げた。家計の負担軽減が歓迎され、特に中間層・低所得層の満足度が上がった（景気もわずかに改善）。一方で税収は減り、国債の発行が増えた`};
+}
 let budgetDraft = null;
+let budgetVatDraft = null; /* 予算編成中の消費税率（確定するまで S.vatRate には反映しない） */
 function showBudget(){
   ensureBudgetState();
+  ensureVatFields();
   budgetDraft = budgetBaseline();
+  budgetVatDraft = vatRateNow();
   renderBudget();
   const _cu = pushUndo("budget", "予算配分", {draft: deepCopy(budgetDraft)});
   markUndoHere(_cu);
@@ -10407,6 +10791,7 @@ function showBudget(){
 function budgetTotalNow(){ return budgetMetrics(budgetDraft).total; }
 function renderBudget(){
   const base = budgetBaseline();
+  if(typeof budgetVatDraft!=="number" || !isFinite(budgetVatDraft)) budgetVatDraft = vatRateNow(); /* 巻き戻し復元など showBudget を経ない経路でも税率ドラフトが欠けないようにする */
   show(`
     <h2 class="section-title">${S.year}年度 予算編成 <small>実額（兆円）で配分する</small></h2>
     <div class="card mb budget-guide">
@@ -10421,7 +10806,17 @@ function renderBudget(){
     </div>
     <div class="card mb">
       <h3 style="font-size:17px">この選択だと、予算はこうなります（試算）</h3>
-      <div id="budgetSummary">${budgetSummaryHtml(budgetDraft)}</div>
+      <div id="budgetSummary">${budgetSummaryHtml(budgetDraft, budgetVatDraft)}</div>
+    </div>
+    <div class="card mb">
+      <h3 style="font-size:17px">税制（消費税率）</h3>
+      <p class="mini">消費税率は、この予算編成のときだけ変更できます。10%を基準に、1%の上げ下げで税収が約2.5兆円増減し、国債の発行額や財政収支にそのまま反映されます。決めた税率は翌年以降も続き、次の予算編成で見直せます。</p>
+      <div class="budget-row">
+        <div class="br-top"><span class="br-name">消費税率</span><span class="br-val" id="vatVal">${budgetVatDraft}%（税収 ${vatAdjFor(budgetVatDraft)===0?"±0":(vatAdjFor(budgetVatDraft)>0?"+":"−")+fmtT(Math.abs(vatAdjFor(budgetVatDraft)))}）</span></div>
+        <input type="range" min="0" max="30" step="1" value="${budgetVatDraft}" oninput="setVatRate(this.value)">
+        <div class="br-note">現在の税率は ${vatRateNow()}% ／ 0〜30%の範囲で1%刻みで設定できます</div>
+        <div class="br-react" id="vatReact">${vatReactionHtml(budgetVatDraft)}</div>
+      </div>
     </div>
     <div class="card">
       ${BUDGET_FIELDS.map(f=>{
@@ -10442,7 +10837,7 @@ function renderBudget(){
 }
 function refreshBudgetPreview(changedId){
   const sum = document.getElementById("budgetSummary");
-  if(sum) sum.innerHTML = budgetSummaryHtml(budgetDraft);
+  if(sum) sum.innerHTML = budgetSummaryHtml(budgetDraft, budgetVatDraft);
   const t = document.getElementById("budgetTotal");
   if(t) t.textContent = fmtT(budgetTotalNow());
   const base = budgetBaseline();
@@ -10462,6 +10857,15 @@ function setBudget(id, v){
   budgetDraft[id] = parseFloat(v);
   refreshBudgetPreview(id);
 }
+function setVatRate(v){
+  const n = parseFloat(v);
+  budgetVatDraft = isFinite(n) ? clamp(Math.round(n), 0, 30) : vatRateNow();
+  const vv = document.getElementById("vatVal");
+  if(vv){ const adj = vatAdjFor(budgetVatDraft); vv.textContent = `${budgetVatDraft}%（税収 ${adj===0?"±0":(adj>0?"+":"−")+fmtT(Math.abs(adj))}）`; }
+  const vr = document.getElementById("vatReact");
+  if(vr) vr.innerHTML = vatReactionHtml(budgetVatDraft);
+  refreshBudgetPreview();
+}
 function confirmBudget(){
   ensureBudgetState();
   ensureApprovalFields();
@@ -10469,7 +10873,13 @@ function confirmBudget(){
   const prev = budgetBaseline();
   const prevM = budgetMetrics(prev);
   pushUndo("budget", "予算配分", {draft: deepCopy(budgetDraft)});
-  const m = budgetMetrics(budgetDraft);
+  /* 消費税率：編成中の税率をこの予算から適用する。前年（現行税率）の試算 prevM との差分が、
+     国債依存度・基礎的財政収支の変化として財政計算に自然に乗る */
+  ensureVatFields();
+  const oldVat = vatRateNow();
+  const newVat = (typeof budgetVatDraft==="number" && isFinite(budgetVatDraft)) ? clamp(Math.round(budgetVatDraft), 0, 30) : oldVat;
+  const m = budgetMetrics(budgetDraft, newVat);
+  S.vatRate = newVat;
   const z = budgetZones(m);
   S.budget = Object.assign({}, budgetDraft);
   S.budgetVer = 2;
@@ -10502,6 +10912,15 @@ function confirmBudget(){
   });
   if(partyDelta) S.partyRel = clamp(S.partyRel + clamp(partyDelta, -6, 6), 0, 100);
   Object.keys(coalDeltas).forEach(pid=>{ if(coalDeltas[pid]) addCoalitionRel(pid, clamp(coalDeltas[pid], -7, 7)); });
+  /* 消費税率を変更した年だけ、政治的な効果（世論・景気・各党の財政軸との整合）を適用する。
+     変更が無い年はここを通らず、従来と完全に同一の挙動になる */
+  const vatFx = applyVatChangeEffects(oldVat, newVat);
+  if(vatFx){
+    notes.push(vatFx.note);
+    if(Math.abs(vatFx.avg) >= 0.3) recordApproval(vatFx.avg, vatFx.hike
+      ? `消費税率の引き上げ（${oldVat}%→${newVat}%）に、家計の負担増への反発が出た`
+      : `消費税率の引き下げ（${oldVat}%→${newVat}%）で、家計の負担が軽くなったと歓迎された`);
+  }
   /* 財政への影響：国債依存度と基礎的財政収支が前年度の編成からどう動いたかで決める。危険ゾーンは追加のペナルティ */
   let fiscDelta = clamp((prevM.dep - m.dep)*0.22 + (m.pb - prevM.pb)*0.15, -6, 5); /* 下げ側の係数・下限は緩和済み（危機的に落ちるまでの猶予を広げる）。上げ側は据え置き */
   if(z.overall==="danger"){
@@ -11942,7 +12361,8 @@ function showPoll(policyMsg, eventMsg){
     <div class="seg-row"><span class="sn">${esc(g.name.split("（")[0])}</span>
     <span class="sb"><i style="width:${Math.round(S.seg[g.id])}%"></i></span>
     <span class="sv">${Math.round(S.seg[g.id])}%</span></div>`).join("");
-  const topParty = PARTIES.slice().sort((a,b)=>S.partySupport[b.id]-S.partySupport[a.id]).slice(0,4);
+  const topParty = PARTIES.filter(p=>!isDormantParty(p.id)).sort((a,b)=>S.partySupport[b.id]-S.partySupport[a.id]).slice(0,4);
+  const indepSup = independentSupport();
   show(`
     <div class="newsflash mb" style="background:var(--navy)"><div class="nf-k">月例 世論調査</div>
     <div class="nf-t">内閣支持率 ${S.approval}%（${delta>0?"▲ +":(delta<0?"▼ ":"± ")}${Math.abs(delta)}pt）／ 不支持率 ${S.disapproval}%</div></div>
@@ -11963,7 +12383,8 @@ function showPoll(policyMsg, eventMsg){
       <div class="kv"><span>わからない・その他</span><b>${Math.max(0, 100 - S.approval - S.disapproval)}%</b></div>
       <p class="mini mt">支持率が下がった分がすべて不支持に回るわけではなく、「わからない・その他」へ流れる分もある。不支持は野党支持の厚みや不祥事への不満がたまるほど上がりやすい。</p>
       <h3 style="font-size:16px" class="mt">政党支持率（上位）</h3>
-      ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
+      ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${supportBarWidth(S.partySupport[p.id])}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
+      <div class="party-row"><span class="party-dot" style="background:#a8a29a"></span><span class="party-name" style="flex:0 1 auto">無党派 <span class="mini" style="font-weight:400">（支持政党なし）</span></span><span class="party-bar"><i style="width:${supportBarWidth(indepSup)}%;background:#a8a29a"></i></span><span class="party-num">${indepSup.toFixed(1)}%</span></div>
       <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円`:""}${debtPollSuffix()}</div>
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
@@ -12460,7 +12881,7 @@ function succCardHtml(c, idx){
   return `<button class="pick" onclick="chooseSuccessor(${idx})">
     <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
     <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span>${c.party===S.pmParty?"":' <span class="tag navy">連立パートナー</span>'}</h4>
-    <div class="desc">${esc(c.career||"")}</div>
+    <div class="desc">${esc(adjustBioText(c.career||"", c))}</div>
     <div class="stat-chips">
       <span class="chip">実務 <b>${c.skill}</b></span><span class="chip">人気 <b>${c.pop}</b></span>
       <span class="chip">答弁 <b>${c.debate}</b></span><span class="chip ${c.risk>=35?"warn":""}">リスク <b>${c.risk}</b></span>${bioChips(c)}
@@ -12891,6 +13312,84 @@ function electionForecastNow(){
   const strat = (e.youth*0.20 + e.elderly*0.26 + e.all) * 0.01;
   return forecastSeats(electionCtx.kind, strat, tb).gov;
 }
+/* ---------------- 選挙情勢メモ（戦略を選ぶ前の判断材料） ----------------
+   あっちゃん大王さんの要望への対応：選挙戦略の選択画面で、有権者の動向をその場で
+   確認できるようにする情報パネル。表示するのは、すでにゲーム内で計算・保持して
+   いる値だけ（層別支持 S.seg／政党支持率 S.partySupport と政権発足時の初期値との差／
+   物価・景気・財政・出生率の現在の指標／政権の色と岩盤・中間層の数値）で、
+   新しい隠しパラメータは作らない。選挙戦略の効果・選挙計算には一切触れない、
+   読み取り専用の表示関数 */
+function electionIntelHtml(){
+  if(!S) return "";
+  ensureIdeo();
+  const deltaTxt = (d, unit) => {
+    const r = Math.round(d*10)/10;
+    if(Math.abs(r) < 0.05) return "±0.0" + unit;
+    return (r > 0 ? "▲ +" : "▼ ") + Math.abs(r).toFixed(1) + unit;
+  };
+  /* --- 層別支持率（世論調査画面と同じ S.seg の現在値） --- */
+  const segRows = SEGMENTS.map(g=>`
+    <div class="seg-row"><span class="sn">${esc(g.name.split("（")[0])}</span>
+    <span class="sb"><i style="width:${Math.round(S.seg[g.id]||0)}%"></i></span>
+    <span class="sv">${Math.round(S.seg[g.id]||0)}%</span></div>`).join("");
+  const segSorted = SEGMENTS.map(g=>({g, v: S.seg[g.id]||0})).sort((a,b)=>a.v-b.v);
+  const lowSeg = segSorted[0], highSeg = segSorted[segSorted.length-1];
+  /* --- 今の争点：現在の指標（物価・景気・財政・出生率）と層の状態から、
+         いま関心が高そうなテーマを既存の材料だけで並べる --- */
+  const concerns = [];
+  if(typeof S.infl === "number" && S.infl < 50) concerns.push({score: 50 - S.infl, issue:"econ",
+    text:`物価への不満が関心の中心にある。物価の落ち着きは ${Math.round(S.infl)} と低く、生活費の負担軽減や賃上げを求める声が強い。`});
+  if(typeof S.econ === "number" && S.econ < 50) concerns.push({score: 50 - S.econ, issue:"econ",
+    text:`景気の停滞感（経済の調子 ${Math.round(S.econ)}）から、景気対策と賃上げへの期待が高まっている。`});
+  if(typeof S.fisc === "number" && S.fisc < 45) concerns.push({score: 45 - S.fisc, issue:"reform",
+    text:`財政の健全さは ${Math.round(S.fisc)} まで下がっており、財政の立て直しや負担への説明を求める声が無視できなくなっている。`});
+  if(typeof S.birthRate === "number" && S.birthRate <= 1.10) concerns.push({score: Math.round((1.12 - S.birthRate)*60), issue:"welfare",
+    text:`出生率は ${S.birthRate.toFixed(2)} と低水準で、子育て支援・少子化対策への関心が根強い。`});
+  if((S.seg.elderly||0) < 45) concerns.push({score: 45 - (S.seg.elderly||0), issue:"welfare",
+    text:`高齢者層の支持が ${Math.round(S.seg.elderly||0)}% と低く、年金・医療など社会保障の安心を求める声が強まっている。`});
+  concerns.sort((a,b)=>b.score-a.score);
+  const topConcerns = concerns.filter(c=>c.score > 0).slice(0,3);
+  const issueLabels = {econ:"経済・賃上げ", welfare:"社会保障の安心", defense:"安全保障", reform:"改革・財政再建"};
+  const lowTendency = (SEG_IDEO[lowSeg.g.id] && SEG_IDEO[lowSeg.g.id].label) || "";
+  const issueHtml = `
+    <p class="mini" style="margin-top:8px">支持が最も低いのは <b>${esc(lowSeg.g.name.split("（")[0])}（${Math.round(lowSeg.v)}%）</b>${lowTendency?`で、この層は「${esc(lowTendency)}」とされる。逆に最も高いのは ${esc(highSeg.g.name.split("（")[0])}（${Math.round(highSeg.v)}%）。`: "。"}</p>
+    ${topConcerns.length
+      ? topConcerns.map(c=>`<p class="mini">・${esc(c.text)}</p>`).join("")
+        + `<p class="mini">いま関心が最も高いテーマは看板政策の <b>「${esc(issueLabels[topConcerns[0].issue]||"")}」</b> に近い。政権の色は「${esc(describeIdeo(govIdeoVec()))}」で、岩盤の結束 ${Math.round(S.ideoCore||55)}・中間層の好感 ${Math.round(S.ideoCenter||50)}。</p>`
+      : `<p class="mini">突出して不満の強い争点は見当たらず、政権運営全体への評価が問われる選挙になりそうだ。政権の色は「${esc(describeIdeo(govIdeoVec()))}」で、岩盤の結束 ${Math.round(S.ideoCore||55)}・中間層の好感 ${Math.round(S.ideoCenter||50)}。</p>`}`;
+  /* --- 各党の勢い：現在の政党支持率と、政権発足時（各党の初期値）との差 --- */
+  const govIds = govPartyIds();
+  const partyList = PARTIES.filter(p=>!isDormantParty(p.id))
+    .map(p=>({p, sup: S.partySupport[p.id]||0, d: (S.partySupport[p.id]||0) - (p.support||0)}))
+    .sort((a,b)=>b.sup-a.sup);
+  let topParties = partyList.slice(0,6);
+  const ownRow = partyList.find(x=>x.p.id===S.pmParty);
+  if(ownRow && !topParties.includes(ownRow)) topParties.push(ownRow);
+  const partyRows = topParties.map(x=>`
+    <div class="party-row"><span class="party-dot" style="background:${x.p.color}"></span>
+    <span class="party-name">${esc(x.p.id==="other" ? "その他・無所属" : x.p.short)} ${govIds.includes(x.p.id)?'<span class="gov-mark">与党</span>':""}</span>
+    <span class="party-bar"><i style="width:${supportBarWidth(x.sup)}%;background:${x.p.color}"></i></span>
+    <span class="party-num">${x.sup.toFixed(1)}%（発足時比 ${deltaTxt(x.d, "")}）</span></div>`).join("");
+  const indep = independentSupport();
+  const indepBase = Math.max(0, Math.round((100 - PARTIES.reduce((s,p)=>s+(p.support||0),0))*10)/10);
+  const gainers = partyList.filter(x=>x.p.id!=="other").slice().sort((a,b)=>b.d-a.d);
+  const topGainer = gainers[0], topLoser = gainers[gainers.length-1];
+  const momLine = (topGainer && topGainer.d >= 0.5)
+    ? `発足時から最も伸ばしたのは ${esc(topGainer.p.name)}（${deltaTxt(topGainer.d, "pt")}）${topLoser && topLoser.d <= -0.5 ? `、最も落としたのは ${esc(topLoser.p.name)}（${deltaTxt(topLoser.d, "pt")}）` : ""}。`
+    : "各党の支持率は発足時から大きくは動いておらず、勢いに突出した変化はない。";
+  return `<div class="card mb" id="electionIntel">
+    <h3 style="font-size:16px">選挙情勢メモ ― 有権者の動向（戦略を決める前に）</h3>
+    <p class="mini">月例の世論調査・国会勢力図と同じ、現在の数値です。内閣支持率 <b>${S.approval}%</b>（前月比 ${deltaTxt(S.approval - (S.prevApproval!=null?S.prevApproval:S.approval), "pt")}）／ 不支持率 <b>${S.disapproval}%</b>。</p>
+    <h4 style="font-size:14px;margin:12px 0 2px">層別支持率</h4>
+    ${segRows}
+    <h4 style="font-size:14px;margin:12px 0 2px">今の争点 ― 有権者が求めていること</h4>
+    ${issueHtml}
+    <h4 style="font-size:14px;margin:12px 0 2px">各党の勢い（政党支持率）</h4>
+    ${partyRows}
+    <div class="party-row"><span class="party-dot" style="background:#a8a29a"></span><span class="party-name" style="flex:0 1 auto">無党派 <span class="mini" style="font-weight:400">（支持政党なし）</span></span><span class="party-bar"><i style="width:${supportBarWidth(indep)}%;background:#a8a29a"></i></span><span class="party-num">${indep.toFixed(1)}%（発足時比 ${deltaTxt(indep - indepBase, "")}）</span></div>
+    <p class="mini" style="margin-top:6px">${esc(momLine)}</p>
+  </div>`;
+}
 function startElection(kind, dissolved){
   const isHR = kind==="hr";
   /* 復元時は保存済みの選挙コンテキスト（候補者など）をそのまま使い、新規開始時のみ生成する */
@@ -12911,7 +13410,7 @@ function startElection(kind, dissolved){
       <h3 style="font-size:17px">${isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。"}</h3>
       <p class="mini">${S.electionChief?`選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。`:`選対委員長が不在で、選挙戦の司令塔を欠く。選挙戦は委員長なしで進めることになる。`}${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
       現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。</p>
-      <p class="mini">※ 政党支持率はポイント制で、各党の合計は100を超えます。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
+      <p class="mini">※ 政党支持率は、各党の合計の残りが無党派（支持政党なし）になる形で数えています。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">候補者の擁立 ― ${houseElectionLabel(kind)}候補（全員架空の人物）</h3>
@@ -12930,6 +13429,7 @@ function startElection(kind, dissolved){
       <h3 style="font-size:16px">候補者構成と世代別の見込み</h3>
       <div id="slatePanel">${slatePanelHtml()}</div>
     </div>
+    ${electionIntelHtml()}
     <div class="card mb">
       <h3 style="font-size:16px">選挙戦略</h3>
       <label class="fl">訴える層・地域</label>
@@ -13600,7 +14100,7 @@ function renderElectionSurvey(){
         <div class="tv-factors"><h4>情勢を左右している要因</h4>
           ${surveyFactors(proj).map(x=>`<div class="tv-factor"><b>${esc(x.k)}：</b>${esc(x.t)}</div>`).join("")}
         </div>
-        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。なお政党支持率はポイント制（各党の合計は100を超えます）で得票率とは異なります。この予測は、支持率を得票シェアに換算し、投開票と同じ計算で出したものです。</p>
+        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。なお政党支持率は、各党の合計の残りが無党派（支持政党なし）になる形で数えており、得票率とは異なります。この予測は、支持率を得票シェアに換算し、投開票と同じ計算で出したものです。</p>
       </div>
     </div>
     <div class="tv-actions">
@@ -14748,6 +15248,8 @@ function resumeGame(){
   if(typeof ensureMarketFields==="function") ensureMarketFields();
   /* 国債残高より前のセーブには、残高と開始時残高をシナリオ別の初期値で補ってそのまま続けられるようにする（開始時比は±0から始まる） */
   if(typeof ensureDebtFields==="function") ensureDebtFields();
+  /* 消費税より前のセーブには、税率を現行の10%として補ってそのまま続けられるようにする */
+  if(typeof ensureVatFields==="function") ensureVatFields();
   /* 補正予算より前のセーブ（すでに進行中の政権）では、さかのぼって補正予算を出さない。
      suppPending が無い旧セーブは「対象外」として倒し、補正予算つきセーブはそのまま値を保持する */
   if(S.suppPending===undefined && S.suppDone===undefined){ S.suppPending = false; S.suppDone = true; S.suppBudget = null; }
