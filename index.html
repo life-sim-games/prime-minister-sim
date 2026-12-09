@@ -125,6 +125,35 @@ h1,h2,h3{font-family:"Shippori Mincho",serif;margin:0}
 }
 .tabbtn.on .tab-badge{background:#fff;color:var(--red)}
 
+/* ---------- ポスト起点の選択（組閣：ポスト一覧→候補一覧） ---------- */
+.post-list{display:flex;flex-direction:column;gap:9px}
+.post-row{
+  display:flex;gap:12px;align-items:center;text-align:left;width:100%;
+  background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);
+  padding:13px 14px;box-shadow:var(--shadow);color:var(--ink);
+}
+.post-row:hover{border-color:var(--navy)}
+.post-row.vacant{border-color:var(--red)}
+.post-row .pr-main{flex:1;min-width:0}
+.post-row .pr-name{font-weight:900;font-size:16px;line-height:1.35}
+.post-row .pr-desc{font-size:12px;color:var(--ink2);margin-top:1px}
+.post-row .pr-holder{font-size:13px;margin-top:5px}
+.post-row .pr-holder b{font-size:14px}
+.post-row .pr-holder .mini{margin-left:4px}
+.post-row .pr-go{flex:0 0 auto;font-weight:900;color:var(--navy);font-size:13px;white-space:nowrap;border:1.5px solid var(--line2);border-radius:8px;padding:8px 10px;background:var(--card2)}
+.post-row.vacant .pr-go{color:var(--red);border-color:var(--red)}
+.post-progress{font-size:12.5px;color:var(--ink2);margin-bottom:10px}
+.post-progress b{color:var(--ink)}
+.cab-detail-head{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.cab-detail-head .grow{min-width:200px}
+
+/* ---------- 政権運営メイン画面のタブ ---------- */
+.main-tabbar{position:sticky;top:0;z-index:40;background:var(--bg);padding:8px 0 2px}
+.main-tabbar .tabbtn{flex:1 1 0;min-width:0;padding:10px 4px;font-size:13px}
+@media(max-width:560px){.main-tabbar .tabbtn{font-size:12px;padding:9px 2px}}
+.pending-strip{background:var(--red);color:#fff;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:700;margin:0 0 10px;text-align:left;width:100%;border:none;font-family:inherit}
+.pending-strip:active{opacity:.85}
+
 /* ---------- HUD ---------- */
 .hud{padding-top:10px}
 /* スクロール追従の細いステータスバー：大きなHUD全体を追従させるのはやめ、
@@ -7329,6 +7358,32 @@ const CABINET_TABS = [
   {id:"officers", name:"党役員（任命）", posts:[]},
 ];
 let cabinetTab = "core";
+/* ポスト起点フロー：まずポスト一覧（概要）を見せ、ポストを選んで初めて
+   そのポストの候補一覧を開く。null=ポスト一覧を表示中／文字列=そのポスト（大臣は
+   ポストid、党役員は役職id）の候補一覧を表示中。検索中は従来どおり全件展開する */
+let cabinetFocusPost = null;
+let cabinetFocusOfficer = null;
+function cabinetFocusPostSet(postId){
+  cabinetFocusPost = postId; cabinetFocusOfficer = null;
+  cabinetExpanded = {};
+  const box = document.getElementById("cabinetPickArea");
+  if(box){ box.innerHTML = cabinetPickAreaHtml(); window.scrollTo(0, Math.max(0, box.getBoundingClientRect().top + (window.scrollY||0) - 12)); }
+  else renderCabinetKeep();
+}
+function cabinetFocusOfficerSet(roleId){
+  cabinetFocusOfficer = roleId; cabinetFocusPost = null;
+  cabinetExpanded = {};
+  const box = document.getElementById("cabinetPickArea");
+  if(box){ box.innerHTML = cabinetPickAreaHtml(); window.scrollTo(0, Math.max(0, box.getBoundingClientRect().top + (window.scrollY||0) - 12)); }
+  else renderCabinetKeep();
+}
+function cabinetFocusBack(){
+  cabinetFocusPost = null; cabinetFocusOfficer = null;
+  cabinetExpanded = {};
+  const box = document.getElementById("cabinetPickArea");
+  if(box){ box.innerHTML = cabinetPickAreaHtml(); window.scrollTo(0, Math.max(0, box.getBoundingClientRect().top + (window.scrollY||0) - 12)); }
+  else renderCabinetKeep();
+}
 function cabinetTabOfPost(postId){
   const t = CABINET_TABS.find(t=>t.posts.includes(postId));
   return t ? t.id : "core";
@@ -7343,12 +7398,13 @@ function cabinetTabBarHtml(searching){
     const missing = t.id==="officers" ? (cabinetDraft.chief ? 0 : 1) : t.posts.filter(pid=>!cabinetDraft[pid]).length;
     return `<button class="tabbtn ${cabinetTab===t.id?"on":""}" role="tab" aria-selected="${cabinetTab===t.id}" onclick="setCabinetTab('${t.id}')">${esc(t.name)}${missing?`<span class="tab-badge">未定${missing}</span>`:""}</button>`;
   }).join("")}</div>
-  <p class="mini mb">ポストは分野ごとのタブに分かれています。タブを切り替えても、選んだ内容はそのまま残ります（確定は全タブ分をまとめて行われます）。</p>`;
+  <p class="mini mb">まずポストの一覧から決めたいポストをタップすると、そのポストの候補だけが開きます。タブやポストを切り替えても、選んだ内容はそのまま残ります（確定は全タブ分をまとめて行われます）。</p>`;
 }
 /* タブ切り替え：候補エリアだけを書き換える（検索欄・おまかせ編成カードには触れない） */
 function setCabinetTab(id){
   if(!CABINET_TABS.some(t=>t.id===id)) return;
   cabinetTab = id;
+  cabinetFocusPost = null; cabinetFocusOfficer = null; cabinetExpanded = {};
   const box = document.getElementById("cabinetPickArea");
   if(box) box.innerHTML = cabinetPickAreaHtml();
   else renderCabinetKeep();
@@ -7476,6 +7532,7 @@ function autoFillCabinet(){
     cabinetDraft[roleId] = pickedOfficer;
     used.add(pickedOfficer.name);
   });
+  cabinetFocusPost = null; cabinetFocusOfficer = null;
   cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました。気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
   renderCabinetKeep();
 }
@@ -7501,8 +7558,11 @@ function cabinetStep(first){
   cabinetExpanded = {};
   cabinetNameQuery = "";
   cabinetFicFilter = "all";
-  /* タブの初期位置：更迭で交代必須のポストがあるときはそのポストのタブ、それ以外は先頭のタブ */
+  /* タブの初期位置：更迭で交代必須のポストがあるときはそのポストのタブ、それ以外は先頭のタブ。
+     更迭時はそのポストの候補一覧を直接開き、それ以外はポスト一覧から始める */
   cabinetTab = S.pendingDismissal ? cabinetTabOfPost(S.pendingDismissal.postId) : "core";
+  cabinetFocusPost = S.pendingDismissal ? S.pendingDismissal.postId : null;
+  cabinetFocusOfficer = null;
   cabinetNotice = "";
   cabinetAutoNote = "";
   const dropped = [];
@@ -7597,78 +7657,119 @@ function officerSectionHtml(role, usedNames, searching){
         : `<button class="btn sub big mt" onclick="toggleCabinetList('${key}')">候補を全員見る（全${list.length}人中 あと${list.length-5}人）</button>`) : ""}
     </div>`;
 }
+/* ポスト1件分の候補詳細HTML（ポスト起点フローで、選んだポストについてだけ描く）。
+   候補の母集団・セクション分け・表示枠・並び順は従来の cabinetPickAreaHtml と同一 */
+function cabinetPostDetailHtml(post, usedNames, searching){
+  const cur = cabinetDraft[post.id];
+  const isReq = !!(S.pendingDismissal && S.pendingDismissal.postId===post.id);
+  const prm = (S.recruitPromises||[]).find(x=>x.kind==="post" && x.postId===post.id);
+  const elig = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)) && (ficFilterMatch(m) || (cur&&cur.name===m.name)));
+  const ownAll = elig.filter(m=>m.party===S.pmParty);
+  const sections = [];
+  if(!searching || ownAll.length) sections.push({label:`自党（${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}）の候補`, total:ownAll.length, init:searching?ownAll.length:5, list:searching?ownAll:pickDisplayFrame(ownAll, 10), render:m=>ministerPickHtml(post,m,cur), empty:'<p class="mini">自党の候補が不足しています</p>'});
+  coalitionPartnerIds().forEach(pid=>{
+    const all = elig.filter(m=>m.party===pid);
+    if(!all.length) return;
+    sections.push({label:`連立枠 ― ${esc(partyById(pid)?partyById(pid).name:pid)}の候補`, total:all.length, init:searching?all.length:3, list:searching?all:pickDisplayFrame(all, 6), render:m=>ministerPickHtml(post,m,cur)});
+  });
+  const civs = civilianCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)) && (ficFilterMatch(m) || (cur&&cur.name===m.name)));
+  if(civs.length) sections.push({label:"民間人閣僚（別枠）― 議員ではない専門家", total:civs.length, init:searching?civs.length:2, list:civs, render:m=>
+    `<button class="pick ${cur&&cur.name===m.name?"sel":""}" onclick="setPost('${post.id}','${esc(m.name)}')">
+      <div class="avatar" style="background:#6b6250">${esc(m.name[0])}</div>
+      <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag navy">民間人</span><span class="tag">架空</span></h4>
+      <div class="desc">${fitLabel(post,m)}${m.note?"／"+esc(m.note):""}</div>
+      <div class="desc">${esc(specPostsLabel(m))}</div>
+      <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
+      ${scandalHtml(m)}
+      <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span><span class="chip ${effRisk(m)>=30?"warn":""}">リスク <b>${effRisk(m)}</b></span>${scandalChip(m)}${bioChips(m)}${profileChips(m)}</div>
+      </div></button>`});
+  const totalShown = sections.reduce((s,x)=>s+x.list.length,0);
+  const initialShown = sections.reduce((s,x)=>s+Math.min(x.list.length, x.init||0),0);
+  const expanded = !!cabinetExpanded[post.id];
+  const sectionsHtml = sections.map(sec=>{
+    const shown = (expanded || searching) ? sec.list : sec.list.slice(0, sec.init||0);
+    return `<div class="mini mt" style="font-weight:700">${sec.label}（全${sec.total}人中${shown.length}人を表示）</div>
+    <div class="pick-list mt">${shown.map(sec.render).join("") || (sec.empty||"")}</div>`;
+  }).join("");
+  const moreBtn = (!searching && totalShown>initialShown) ? (expanded
+    ? `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を絞る（おすすめ表示に戻す）</button>`
+    : `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を全員見る（あと${totalShown-initialShown}人）</button>`) : "";
+  const noMatch = (totalShown===0 && (searching || cabinetFicFilter!=="all")) ? `<p class="mini mt">${searching?`「${esc(cabinetNameQuery)}」に一致する候補はいません。`:""}${cabinetFicFilter!=="all"?"表示フィルタ（実在／架空）の条件に合う候補がいません。フィルタを「全員」に戻すと表示されます。":""}</p>` : "";
+  return `<div class="card mb" ${isReq?'style="border-color:var(--red);border-width:1.5px"':""}>
+    ${searching?"":`<button class="btn ghost" style="padding:7px 14px;font-size:13px" onclick="cabinetFocusBack()">← ポスト一覧に戻る</button>`}
+    <div class="cab-detail-head mt">
+      <div class="grow"><h3 style="font-size:19px">${esc(post.name)} ${isReq?'<span class="tag red">更迭対象（交代必須）</span>':""}${prm?`<span class="tag" style="background:var(--gold);color:#fff;border-color:var(--gold)">約束ポスト：${esc(prm.name)}氏</span>`:""}</h3>
+      <div class="mini">${esc(post.desc)} ／ 専門：${esc(POST_SPEC[post.id]||"")}</div></div>
+    </div>
+    <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "外す") : `<span class="tag red">未定 ― 下の候補から選んでください</span>`}</div>
+    ${sectionsHtml + noMatch + moreBtn}
+    <button class="btn sub big mt" onclick="openPoolPicker('${post.id}')">プール全体から選ぶ ― 与党議員全員が対象（新人の大抜擢も可）</button>
+    ${searching?"":`<button class="btn ghost big mt" onclick="cabinetFocusBack()">← ポスト一覧に戻る</button>`}
+    </div>`;
+}
+/* ポスト一覧（概要）1行分：ポスト名・現在の担当者・状態だけを見せ、候補は出さない */
+function cabinetPostRowHtml(post){
+  const cur = cabinetDraft[post.id];
+  const isReq = !!(S.pendingDismissal && S.pendingDismissal.postId===post.id);
+  const prm = (S.recruitPromises||[]).find(x=>x.kind==="post" && x.postId===post.id);
+  const fit = cur ? fitLabel(post, cur) : "";
+  return `<button class="post-row ${cur?"":"vacant"}" onclick="cabinetFocusPostSet('${post.id}')">
+    <span class="pr-main">
+      <span class="pr-name">${esc(post.name)}${isReq?' <span class="tag red">更迭対象（交代必須）</span>':""}${prm?` <span class="tag" style="background:var(--gold);color:#fff;border-color:var(--gold)">約束ポスト：${esc(prm.name)}氏</span>`:""}</span>
+      <span class="pr-desc" style="display:block">${esc(post.desc)}</span>
+      <span class="pr-holder" style="display:block">${cur?`<b>${esc(cur.name)}</b><span class="mini">${esc(partyById(cur.party)?partyById(cur.party).short:(cur.civilian?"民間人":""))} ／ ${esc(fit)} ／ 実務${effSkill(cur)}・人気${cur.pop}・答弁${cur.debate}</span>`:`<span class="tag red">未定</span><span class="mini">タップして候補から選ぶ</span>`}</span>
+    </span>
+    <span class="pr-go">${cur?"変更する ›":"候補を見る ›"}</span>
+  </button>`;
+}
+/* 党役員一覧（概要）1行分 */
+function cabinetOfficerRowHtml(role){
+  const cur = cabinetDraft[role.id] || null;
+  const required = role.id==="chief";
+  return `<button class="post-row ${cur?"":"vacant"}" onclick="cabinetFocusOfficerSet('${role.id}')">
+    <span class="pr-main">
+      <span class="pr-name">${esc(role.name)}${required?"":' <span class="tag">任意</span>'}</span>
+      <span class="pr-desc" style="display:block">${esc(role.desc)}</span>
+      <span class="pr-holder" style="display:block">${cur?`<b>${esc(cur.name)}</b><span class="mini">${esc(role.abLabel)}${officerAbility(cur, role.id)} ／ ${ageOf(cur)}歳／${termsLabel(cur)}</span>`:`<span class="tag ${required?"red":""}">${required?"未定":"空席（効果は付きません）"}</span><span class="mini">タップして候補から選ぶ</span>`}</span>
+    </span>
+    <span class="pr-go">${cur?"変更する ›":"候補を見る ›"}</span>
+  </button>`;
+}
 /* 各ポストの候補リストと党役員の部分HTML。名前検索の部分更新でも使い回す。
-   usedNames・searching はここで求める（候補の母集団・並び順・適格ルールは従来どおり） */
+   通常時は「ポスト一覧→タップで候補一覧」のポスト起点フロー。検索中だけ従来どおり
+   一致候補を全ポスト分まとめて出す（探している人を素早く見つけるため） */
 function cabinetPickAreaHtml(){
   const usedNames = Object.values(cabinetDraft).filter(Boolean).map(m=>m.name);
   const searching = !!nameQueryNorm(cabinetNameQuery);
-  /* タブ表示：検索していないときは、アクティブなタブの区分のポストだけを出す。
-     党役員は「党役員」タブのときだけ出す（検索中は従来どおり全部出す） */
   const tab = cabinetTabDef();
-  const visiblePosts = searching ? POSTS : POSTS.filter(p=>tab.posts.includes(p.id));
-  return `
+  if(searching){
+    return `
     ${cabinetTabBarHtml(searching)}
-    ${visiblePosts.map(post=>{
-      const cur = cabinetDraft[post.id];
-      const isReq = !!(S.pendingDismissal && S.pendingDismissal.postId===post.id);
-      const prm = (S.recruitPromises||[]).find(x=>x.kind==="post" && x.postId===post.id);
-      return `<div class="card mb" ${isReq?'style="border-color:var(--red);border-width:1.5px"':""}>
-        <div class="flex" style="justify-content:space-between;align-items:baseline">
-          <h3 style="font-size:17px">${esc(post.name)} ${isReq?'<span class="tag red">更迭対象（交代必須）</span>':""}${prm?`<span class="tag" style="background:var(--gold);color:#fff;border-color:var(--gold)">約束ポスト：${esc(prm.name)}氏</span>`:""}</h3>
-          <span class="mini">${esc(post.desc)}</span>
-        </div>
-        <div class="mt">${cur? personCard(cur, `clearPost('${post.id}')`, "変更する") : `<span class="tag red">未定</span>`}</div>
-        ${(()=>{
-          const elig = ministerCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)) && (ficFilterMatch(m) || (cur&&cur.name===m.name)));
-          const ownAll = elig.filter(m=>m.party===S.pmParty);
-          /* 候補はセクション制（自党→連立パートナーごと→民間人）で並べる。
-             初期表示はセクションごとに枠を持たせる（自党5人・連立は党ごと3人・
-             民間人2人）。全体で一つの枠を共有すると自党が枠を使い切り、連立枠が
-             最初は一切見えず「連立からも選べる」と初見では気づけないため。
-             「候補を全員見る」で表示枠（自党最大10人・連立は党ごと最大6人・
-             民間人全員）まで広げる。候補の母数や並び順は従来と変えていない。 */
-          const sections = [];
-          /* 名前検索中はおすすめ表示の枠（人数上限）を外し、一致した候補を全員出す */
-          if(!searching || ownAll.length) sections.push({label:`自党（${esc(partyById(S.pmParty)?partyById(S.pmParty).name:"自党")}）の候補`, total:ownAll.length, init:searching?ownAll.length:5, list:searching?ownAll:pickDisplayFrame(ownAll, 10), render:m=>ministerPickHtml(post,m,cur), empty:'<p class="mini">自党の候補が不足しています</p>'});
-          /* 連立枠はパートナーごとに分けて出す。ひとまとめだと実在議員のいる党に枠を
-             埋められ、実在議員ゼロの新党メンバーが一切出てこないため */
-          coalitionPartnerIds().forEach(pid=>{
-            const all = elig.filter(m=>m.party===pid);
-            if(!all.length) return;
-            sections.push({label:`連立枠 ― ${esc(partyById(pid)?partyById(pid).name:pid)}の候補`, total:all.length, init:searching?all.length:3, list:searching?all:pickDisplayFrame(all, 6), render:m=>ministerPickHtml(post,m,cur)});
-          });
-          const civs = civilianCandidates(post).filter(m=>!(S.pendingDismissal && m.name===S.pendingDismissal.name) && (!usedNames.includes(m.name) || (cur&&cur.name===m.name)) && (!searching || nameMatchesQuery(m.name, cabinetNameQuery)) && (ficFilterMatch(m) || (cur&&cur.name===m.name)));
-          if(civs.length) sections.push({label:"民間人閣僚（別枠）― 議員ではない専門家", total:civs.length, init:searching?civs.length:2, list:civs, render:m=>
-            `<button class="pick ${cur&&cur.name===m.name?"sel":""}" onclick="setPost('${post.id}','${esc(m.name)}')">
-              <div class="avatar" style="background:#6b6250">${esc(m.name[0])}</div>
-              <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag navy">民間人</span><span class="tag">架空</span></h4>
-              <div class="desc">${fitLabel(post,m)}${m.note?"／"+esc(m.note):""}</div>
-              <div class="desc">${esc(specPostsLabel(m))}</div>
-              <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
-              ${scandalHtml(m)}
-              <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span><span class="chip ${effRisk(m)>=30?"warn":""}">リスク <b>${effRisk(m)}</b></span>${scandalChip(m)}${bioChips(m)}${profileChips(m)}</div>
-              </div></button>`});
-          const totalShown = sections.reduce((s,x)=>s+x.list.length,0);
-          const initialShown = sections.reduce((s,x)=>s+Math.min(x.list.length, x.init||0),0);
-          const expanded = !!cabinetExpanded[post.id];
-          const sectionsHtml = sections.map(sec=>{
-            const shown = (expanded || searching) ? sec.list : sec.list.slice(0, sec.init||0);
-            return `<div class="mini mt" style="font-weight:700">${sec.label}（全${sec.total}人中${shown.length}人を表示）</div>
-            <div class="pick-list mt">${shown.map(sec.render).join("") || (sec.empty||"")}</div>`;
-          }).join("");
-          const moreBtn = (!searching && totalShown>initialShown) ? (expanded
-            ? `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を絞る（おすすめ表示に戻す）</button>`
-            : `<button class="btn sub big mt" onclick="toggleCabinetList('${post.id}')">候補を全員見る（あと${totalShown-initialShown}人）</button>`) : "";
-          const noMatch = (totalShown===0 && (searching || cabinetFicFilter!=="all")) ? `<p class="mini mt">${searching?`「${esc(cabinetNameQuery)}」に一致する候補はいません。`:""}${cabinetFicFilter!=="all"?"表示フィルタ（実在／架空）の条件に合う候補がいません。フィルタを「全員」に戻すと表示されます。":""}</p>` : "";
-          return sectionsHtml + noMatch + moreBtn;
-        })()}
-        <button class="btn sub big mt" onclick="openPoolPicker('${post.id}')">プール全体から選ぶ ― 与党議員全員が対象（新人の大抜擢も可）</button>
-        </div>`;
-    }).join("")}
-    ${(searching || tab.id==="officers") ? OFFICER_ROLES.map(role=>officerSectionHtml(role, usedNames, searching)).join("") : ""}
+    ${POSTS.map(post=>cabinetPostDetailHtml(post, usedNames, searching)).join("")}
+    ${OFFICER_ROLES.map(role=>officerSectionHtml(role, usedNames, searching)).join("")}
   `;
+  }
+  if(tab.id==="officers"){
+    if(cabinetFocusOfficer){
+      const role = OFFICER_ROLES.find(r=>r.id===cabinetFocusOfficer);
+      if(role) return `${cabinetTabBarHtml(false)}<button class="btn ghost mb" style="padding:7px 14px;font-size:13px" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>${officerSectionHtml(role, usedNames, false)}<button class="btn ghost big" onclick="cabinetFocusBack()">← 党役員の一覧に戻る</button>`;
+    }
+    const decided = OFFICER_ROLES.filter(r=>cabinetDraft[r.id]).length;
+    return `${cabinetTabBarHtml(false)}
+    <p class="post-progress">党役員：<b>${decided}／${OFFICER_ROLES.length}枠</b>が決定済み（選挙対策委員長だけは必須）。決めたい役職をタップすると候補が開きます。</p>
+    <div class="post-list">${OFFICER_ROLES.map(role=>cabinetOfficerRowHtml(role)).join("")}</div>`;
+  }
+  const tabPosts = POSTS.filter(p=>tab.posts.includes(p.id));
+  if(cabinetFocusPost && tab.posts.includes(cabinetFocusPost)){
+    const post = POSTS.find(p=>p.id===cabinetFocusPost);
+    if(post) return `${cabinetTabBarHtml(false)}${cabinetPostDetailHtml(post, usedNames, false)}`;
+  }
+  const decidedN = tabPosts.filter(p=>cabinetDraft[p.id]).length;
+  const allDecided = POSTS.filter(p=>cabinetDraft[p.id]).length;
+  return `${cabinetTabBarHtml(false)}
+    <p class="post-progress">このタブ：<b>${decidedN}／${tabPosts.length}ポスト</b>が決定済み（全体では ${allDecided}／${POSTS.length}ポスト）。決めたいポストをタップすると、そのポストの候補だけが開きます。</p>
+    <div class="post-list">${tabPosts.map(post=>cabinetPostRowHtml(post)).join("")}</div>`;
 }
-
 function renderCabinet(first, keepScroll){
   ensureRecruitFields();
   const coalitionPosts = S.coalition ? suggestCoalitionPost(S.coalition.partyId) : null;
@@ -7679,7 +7780,7 @@ function renderCabinet(first, keepScroll){
     ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", cabinetSearchNoteText(), "cabinetSearchNote")}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:16px">党役員の任命は「党役員（任命）」タブから</h3>
-      <p class="mini" style="margin-top:4px">幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長の任命は、この画面の下のほうにある<b>「党役員（任命）」タブ</b>を開いて行います。大臣と同じく、自党の議員全員から選べます。</p>
+      <p class="mini" style="margin-top:4px">幹事長・総務会長・政務調査会長・国会対策委員長・選挙対策委員長の任命は、<b>「党役員（任命）」タブ</b>を開き、役職をタップして候補から選びます。大臣と同じく、自党の議員全員から選べます。</p>
     </div>
     <div class="card mb">${ficFilterBarHtml()}</div>
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
@@ -7697,7 +7798,7 @@ function renderCabinet(first, keepScroll){
       <b style="color:var(--red)">更迭に伴う後任人事：</b>${esc(S.pendingDismissal.postName)}の<b>${esc(S.pendingDismissal.name)}氏</b>は${esc(S.pendingDismissal.reason)}のため更迭されました。
       <b>${esc(S.pendingDismissal.postName)}の後任を選んでください（このポストは交代必須です）。</b>他のポストは任意で変更できます。</div>`:""}
     <div class="card mb"><b>閣僚候補は与党の議員だけです：</b>
-      現在の与党は <b>${esc(govNames)}</b>。各ポストでは専門が一致する順・実績がある順に候補が並び、初期表示は自党のおすすめ上位5人・連立は党ごと上位3人・民間人2人までで、「候補を全員見る」で広げられます。候補の全員は大臣候補プールでいつでも確認できます。
+      現在の与党は <b>${esc(govNames)}</b>。まず下のポスト一覧からポストを選ぶと、そのポストの候補だけが開きます。候補は専門が一致する順・実績がある順に並び、初期表示は自党のおすすめ上位5人・連立は党ごと上位3人・民間人2人までで、「候補を全員見る」で広げられます。候補の全員は大臣候補プールでいつでも確認できます。
       <div class="mt"><button class="btn sub" onclick="renderPool('cabinet')">大臣候補プールを見る（与党議員 全${ministerPoolAll().filter(m=>isGovParty(m.party) && m.name!==S.pmName).length}人）</button></div>
       ${specMemoHtml("cabinetGuide", `
       大臣候補には与党の議員だけが並び、連立を組んでいない野党の議員は候補に出ません。
@@ -7855,6 +7956,7 @@ function pickFromPool(name){
   if(usedElsewhere.includes(name)){ alertInPage(`${name}氏はすでに他のポストで起用されています（兼任はできません）`); return; }
   cabinetDraft[post.id] = m;
   cabinetAutoNote = "";
+  cabinetFocusPost = null; cabinetTab = cabinetTabOfPost(post.id);
   renderCabinetKeep();
 }
 /* ポスト適性の表示文。官房長官だけは省庁の専門分野では測れないので、
@@ -8000,9 +8102,12 @@ function setPost(postId, name){
   if(S.pendingDismissal && name===S.pendingDismissal.name){ alertInPage(`更迭された${S.pendingDismissal.name}氏は、今回の人事では選べません`); return; }
   cabinetDraft[postId] = m;
   cabinetAutoNote = "";
+  /* 候補を選んだらポスト一覧に戻り、決まったことが一覧で確認できるようにする
+     （名前検索中は一覧に戻さず、検索結果の中で続けて確認できるようにする） */
+  if(!nameQueryNorm(cabinetNameQuery)){ cabinetFocusPost = null; cabinetTab = cabinetTabOfPost(postId); }
   renderCabinetKeep();
 }
-function clearPost(postId){ cabinetDraft[postId]=null; cabinetAutoNote = ""; renderCabinetKeep(); }
+function clearPost(postId){ cabinetDraft[postId]=null; cabinetAutoNote = ""; cabinetFocusPost = postId; cabinetFocusOfficer = null; cabinetTab = cabinetTabOfPost(postId); renderCabinetKeep(); }
 /* 党役員の選択（5枠共通）。候補プールの位置（chiefPoolAll のインデックス）で受け取る。
    大臣・他の党役員との兼任は不可：下書きの他の枠で起用済みの人物は選べない */
 function setOfficer(roleId, i){
@@ -8012,9 +8117,10 @@ function setOfficer(roleId, i){
   if(usedElsewhere.includes(c.name)){ alertInPage(`${c.name}氏はすでに他のポスト・役職で起用されています（兼任はできません）`); return; }
   cabinetDraft[roleId] = c;
   cabinetAutoNote = "";
+  if(!nameQueryNorm(cabinetNameQuery)){ cabinetFocusOfficer = null; cabinetTab = "officers"; }
   renderCabinetKeep();
 }
-function clearOfficer(roleId){ cabinetDraft[roleId] = null; cabinetAutoNote = ""; renderCabinetKeep(); }
+function clearOfficer(roleId){ cabinetDraft[roleId] = null; cabinetAutoNote = ""; cabinetFocusOfficer = roleId; cabinetFocusPost = null; cabinetTab = "officers"; renderCabinetKeep(); }
 function setChief(i){ setOfficer("chief", i); }
 function clearChief(){ clearOfficer("chief"); }
 let cabinetFirstFlag = true;
@@ -8045,8 +8151,8 @@ function confirmCabinet(first){
     if(!chosen || chosen.name===req.name){ alertInPage(`更迭した${req.postName}（${req.name}氏）の後任を選んでください。このポストは交代必須です`); return; }
   }
   const missing = POSTS.filter(p=>!cabinetDraft[p.id]);
-  if(missing.length){ cabinetTab = cabinetTabOfPost(missing[0].id); renderCabinetKeep(); alertInPage(`未定のポストがあります：${missing.map(p=>p.name).join("、")}（最初の未定ポストがある「${esc(cabinetTabDef().name)}」タブに切り替えました）`); return; }
-  if(!cabinetDraft.chief){ cabinetTab = "officers"; renderCabinetKeep(); alertInPage("選挙対策委員長を選んでください（「党役員」タブに切り替えました）"); return; }
+  if(missing.length){ cabinetTab = cabinetTabOfPost(missing[0].id); cabinetFocusPost = missing[0].id; cabinetFocusOfficer = null; renderCabinetKeep(); alertInPage(`未定のポストがあります：${missing.map(p=>p.name).join("、")}（最初の未定ポスト「${esc(missing[0].name)}」の候補を開きました）`); return; }
+  if(!cabinetDraft.chief){ cabinetTab = "officers"; cabinetFocusOfficer = "chief"; cabinetFocusPost = null; renderCabinetKeep(); alertInPage("選挙対策委員長を選んでください（「党役員」タブで候補を開きました）"); return; }
   /* 党役員の最終チェック（復元した下書きなどへの保険）：適格でない人物や、大臣・
      選対委員長・他の役職と重なった人物は、その役職を空席に戻して確定を止めない
      （四役は任意枠のため、空席でも政権は発足できる） */
@@ -9034,6 +9140,50 @@ function backFromFiscal(){
   const b = fiscBackToPoll; fiscBackToPoll = null;
   if(b) showPoll(b.policyMsg, b.eventMsg); else renderMain();
 }
+/* ---------------- 政権運営メイン画面のタブ ----------------
+   メイン画面が縦に長くなりすぎたため、内容を「運営／経済・財政／内閣・国会／
+   ニュース・記録」の4タブに分ける。支持率などのHUDは常時表示のまま残し、
+   タブの中身だけを切り替える（ページ全体の再描画はしないのでスクロールも保てる）。
+   パネルHTMLは renderMain が毎回組み立てて mainPanels に保持し、タブ切り替えは
+   そのキャッシュを差し替えるだけにする（状態が変わる操作は別画面へ遷移するため、
+   キャッシュが古くなる場面はない） */
+const MAIN_TABS = [
+  {id:"ops", name:"運営"},
+  {id:"econ", name:"経済・財政"},
+  {id:"gov", name:"内閣・国会"},
+  {id:"news", name:"ニュース・記録"},
+];
+let mainTab = "ops";
+let mainPanels = null;
+function mainPendingItems(){
+  if(!S) return [];
+  const items = [];
+  if(S.suppPending && !S.suppDone) items.push("補正予算が未編成");
+  if(S.started && POSTS.some(p=>!S.cabinet[p.id])) items.push("空席の大臣ポスト");
+  if(S.month===4 && !S.budgetDone) items.push("新年度の予算編成");
+  return items;
+}
+function mainTabBarHtml(){
+  const pending = mainPendingItems().length;
+  return `<div class="tabbar main-tabbar" role="tablist">${MAIN_TABS.map(t=>{
+    const badge = t.id==="ops" && pending ? `<span class="tab-badge">${pending}件</span>` : (t.id==="econ" && fiscZoneOf(S.fisc)==="danger" ? `<span class="tab-badge">危険</span>` : "");
+    return `<button class="tabbtn maintab-btn ${mainTab===t.id?"on":""}" data-mtab="${t.id}" role="tab" aria-selected="${mainTab===t.id}" onclick="setMainTab('${t.id}')">${esc(t.name)}${badge}</button>`;
+  }).join("")}</div>`;
+}
+function setMainTab(id){
+  if(!MAIN_TABS.some(t=>t.id===id)) return;
+  mainTab = id;
+  const area = document.getElementById("mainTabArea");
+  const bar = document.getElementById("mainTabBar");
+  if(area && mainPanels && mainPanels[id]!=null){
+    area.innerHTML = mainPanels[id];
+    if(bar) bar.innerHTML = mainTabBarHtml();
+    const y = area.getBoundingClientRect().top + (window.scrollY||0) - 64;
+    if((window.scrollY||0) > y) window.scrollTo(0, Math.max(0, y));
+  } else {
+    renderMain();
+  }
+}
 function renderMain(){
   currentUndoUid = null;
   cabinetFirstFlag = false;
@@ -9052,52 +9202,20 @@ function renderMain(){
   const undecided = Math.max(0, 100 - S.approval - S.disapproval);
   const isApril = S.month === 4;
   const canDissolve = S.hrTermLeft <= 44;
-  let html = `
-  <div class="hud">
-    <div class="hud-top">
-      <div class="hud-date">${S.year}年 ${S.month}月 <span class="mini">在任${S.turn+1}か月目</span></div>
-      <div class="hud-pm">${esc(S.pmName)} 首相${(S.pmHistory&&S.pmHistory.length)?`（第${S.pmHistory.length+1}代）`:""}（${esc(pmP.short)}・${S.pmAge + (S.year-ageBaseYear())}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
-    </div>
-    <div class="approval-box">
-      <div><div class="approval-num ${low?"low":""}">${S.approval}<span style="font-size:20px">%</span></div>
-      <div class="approval-lab">内閣支持率</div></div>
-      <div class="grow">
-        <div class="gauge"><i class="${low?"low":""}" style="width:${S.approval}%"></i></div>
-        <div class="mini mt" style="margin-top:5px">前月比 <span class="delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲ +":(delta<0?"▼ ":"± ")}${delta!==0?Math.abs(delta):0}pt</span>
-        ${S.lowStreak>=diffCfg().lowStreakLimit-1?` ／ <span style="color:var(--red);font-weight:700">低支持率が続いている（退陣圧力が高まっている）</span>`:""}</div>
-        <div class="mini" style="margin-top:3px">わからない・その他 ${undecided}%</div>
-      </div>
-      <div class="dis-block">
-        <div class="dis-num">${S.disapproval}<span style="font-size:15px">%</span></div>
-        <div class="approval-lab">不支持率</div>
-        <div class="mini" style="margin-top:4px">前月比 <span class="delta ${disDelta>0?"down":(disDelta<0?"up":"")}">${disDelta>0?"▲ +":(disDelta<0?"▼ ":"± ")}${disDelta!==0?Math.abs(disDelta):0}pt</span></div>
-      </div>
-    </div>
-    <div class="stat-grid">
-      <div class="stat-cell"><div class="k">与党 衆院</div><div class="v">${govHR}<small> / ${HR_TOTAL} ${hrMajority?"（過半数）":"（過半数割れ）"}</small></div></div>
-      <div class="stat-cell"><div class="k">与党 参院</div><div class="v">${govHC}<small> / ${HC_TOTAL}</small></div></div>
-      <div class="stat-cell"><div class="k">経済の調子</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div></div>
-      <button class="stat-cell fisc-cell ${fiscZoneOf(S.fisc)}" onclick="showFiscalDetail()"><div class="k">財政の健全さ<span class="tap-hint">詳細 ›</span></div><div class="v" ${fiscZoneOf(S.fisc)==="danger"?'style="color:var(--red)"':""}>${Math.round(S.fisc)}${zoneBadge(fiscZoneOf(S.fisc))}</div><div class="fisc-sub">${fiscCardSubHtml()}</div></button>
-      <div class="stat-cell birth-cell"><div class="k">出生率（合計特殊出生率）</div><div class="v">${S.birthRate.toFixed(2)}<small> 開始時比 ${(()=>{ const d = Math.round((S.birthRate - S.birthStart)*100)/100; return (d>0?"+":(d<0?"":"±")) + (d!==0?Math.abs(d).toFixed(2):"0.00"); })()}</small></div></div>
-    </div>
-    ${fiscZoneOf(S.fisc)==="danger"?`<button class="fisc-warn" onclick="showFiscalDetail()">財政が危険ゾーンに入っている（健全さ ${Math.round(S.fisc)}）。理由と立て直し方を確認する ›</button>`:""}
-    ${(()=>{ const mk = S.market; const nkD = Math.round(mk.nikkei - mk.nikkeiPrev); const fxD = Math.round((mk.fx - mk.fxPrev)*10)/10; return `
-    <div class="mini" style="font-weight:700;margin:10px 0 4px">経済指標（市場の動向）</div>
-    <div class="stat-grid">
+  const mk = S.market;
+  const nkD = Math.round(mk.nikkei - mk.nikkeiPrev);
+  const fxD = Math.round((mk.fx - mk.fxPrev)*10)/10;
+  const marketHtml = `
+    <div class="mini" style="font-weight:700;margin:2px 0 4px">経済指標（市場の動向）</div>
+    <div class="stat-grid" style="margin-top:0">
       <div class="stat-cell"><div class="k">日経平均株価</div><div class="v">${Math.round(mk.nikkei).toLocaleString()}<small> 円</small></div><div class="mini">${nkD>0?`<span class="delta up">▲ +${nkD.toLocaleString()}円</span>`:nkD<0?`<span class="delta down">▼ ${nkD.toLocaleString()}円</span>`:`<span class="delta">± 0円</span>`}（前月比）</div></div>
       <div class="stat-cell"><div class="k">ドル円（為替）</div><div class="v">${mk.fx.toFixed(1)}<small> 円／ドル</small></div><div class="mini">${fxD>0?`<span class="delta down">円安 +${fxD.toFixed(1)}円</span>`:fxD<0?`<span class="delta up">円高 ${fxD.toFixed(1)}円</span>`:`<span class="delta">± 0.0円</span>`}（前月比）</div></div>
       <div class="stat-cell"><div class="k">GDP成長率（年率換算）</div><div class="v">${mk.gdp>0?"+":""}${mk.gdp.toFixed(1)}<small> %</small></div><div class="mini">${mk.gdp>=1?"景気は拡大基調":mk.gdp>=0?"緩やかな成長":mk.gdp>=-1?"成長は足踏み":"景気後退の色合い"}</div></div>
-    </div>`; })()}
-    <div class="countdown">
-      <div class="cd ${S.hrTermLeft<=6?"urgent":""}"><span>衆院選（任期満了）まで</span><b>${S.hrTermLeft}か月</b></div>
-      <div class="cd ${S.hcTermLeft<=3?"urgent":""}"><span>参院選まで</span><b>${S.hcTermLeft}か月</b></div>
-    </div>
-    ${S.twisted?`<div class="twist-banner">ねじれ国会：参院は野党が多数。法案の成立率が下がり、野党との妥協が必要になっている</div>`:""}
-    ${coalitionPartnerIds().filter(pid=>coalitionRelOf(pid) < 35).map(pid=>{ const rel = Math.round(coalitionRelOf(pid)); const graced = S.coalitionGrace && typeof S.coalitionGrace[pid]==="number"; return `<div class="twist-banner">${graced || rel<=8 ? `⚠ 連立パートナーの${esc(partyById(pid).name)}に離脱の予兆（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。改善策：${esc(coalitionHintText(pid))} ― 連立の見直し画面の「関係の内訳」で詳細を確認できる` : `連立パートナーの${esc(partyById(pid).name)}との関係が悪化している（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。離脱されれば政権が揺らぐ ― 見直し画面の「関係の内訳」で理由と改善策を確認できる`}</div>`; }).join("")}
-  </div>
-
-  ${ideoGovCardHtml()}
-  <h2 class="section-title">今月の政権運営 <small>${S.year}年${S.month}月</small></h2>
+      <div class="stat-cell"><div class="k">経済の調子（総合）</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div><div class="mini">政策と市場の動きで毎月変動する</div></div>
+    </div>`;
+  const pendingItems = mainPendingItems();
+  const opsPanel = `
+  <h2 class="section-title" style="margin-top:10px">今月の政権運営 <small>${S.year}年${S.month}月</small></h2>
   ${S.suppPending && !S.suppDone ? `<div class="card mb" style="border-color:var(--red)">
     <h3 style="font-size:17px">発足直後の補正予算（経済対策）がまだです</h3>
     <p class="mini">内閣発足直後は、年度予算（毎年4月）を待たなくても、1回だけ補正予算で経済対策を打てます。年度予算より小ぶりな追加歳出のパッケージで、最初の財政の方向性――景気対策に振るのか、健全化に寄せるのか――をここで決めます。</p>
@@ -9135,13 +9253,105 @@ function renderMain(){
   <p class="mini mt">連立の見直しでは、通常の月でも自分から新しい党を連立に誘ったり（最大4党＝五党連立まで）、現在のパートナーを外したりできる。各パートナーの不満の理由と改善策は、見直し画面の「関係の内訳」で確認できる。実行するとその月の行動を消費し、次に見直せるのは3か月後から。${coalitionReviewReady()?"":`（前回の見直しから間がなく、あと${coalitionReviewWaitMonths()}か月は実行できない）`}</p>
   ${!canDissolve?`<p class="tiny mt">※ 解散は就任直後の一定期間は行えない設定です</p>`:""}
   <p class="mini mt">解散すれば支持率の高いうちに勝負できるが、負ければ退陣。参院選は解散できず、必ずやってくる。</p>
-  <p class="mini mt">退任は、この画面下部の「退任を表明する」からいつでも行える。ランクは在任期間と実績で決まるため、早く辞めたからといって高くはならない。</p>
-
-  <h2 class="section-title">政権の記録 <small>直近の出来事</small></h2>
-  <div class="card">
-    ${S.policyLog.length? S.policyLog.slice(-6).reverse().map(l=>`<div class="log-item"><div class="lt">${esc(l.title)}</div><div class="ld">${esc(l.text)}</div></div>`).join("") : `<p class="mini">まだ記録はない。就任直後のフレッシュな政権だ。</p>`}
+  <p class="mini mt">退任は、この画面下部の「退任を表明する」からいつでも行える。ランクは在任期間と実績で決まるため、早く辞めたからといって高くはならない。</p>`;
+  const econPanel = `
+  <h2 class="section-title" style="margin-top:10px">経済・財政 <small>市場の動向と国の財布</small></h2>
+  ${marketHtml}
+  <div class="card mt mb">
+    <h3 style="font-size:17px">財政の健全さ ${zoneBadge(fiscZoneOf(S.fisc))}</h3>
+    <div class="kv"><span>財政の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneOf(S.fisc)==="danger"?"危険ゾーン":fiscZoneOf(S.fisc)==="caution"?"注意ゾーン":"安全圏"}）</b></div>
+    <div class="kv"><span>前月比・直近の動き</span><b style="text-align:right;max-width:62%">${fiscCardSubHtml()}</b></div>
+    ${S.budgetMetrics?`<div class="kv"><span>直近の予算の国債依存度</span><b>${S.budgetMetrics.dep.toFixed(1)}%</b></div>
+    <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>
+    <div class="kv"><span>直近の予算の歳出総額</span><b>${fmtT(S.budgetMetrics.total)}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支が決まる。</p>`}
+    ${S.suppBudget && !S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>「${esc(S.suppBudget.modeName||"")}」／追加歳出${fmtT(S.suppBudget.total||0)}</b></div>`:S.suppBudget&&S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>組まなかった（見送り）</b></div>`:""}
+    <button class="btn sub big mt" onclick="showFiscalDetail()">財政の詳細と立て直し方を見る</button>
+    ${isApril && !S.budgetDone?`<button class="btn big mt" onclick="showBudget()">予算を編成する</button>`:`<p class="mini mt">予算編成は毎年4月。編成した予算の国債依存度が、財政の健全さの土台になる。</p>`}
+  </div>
+  <div class="card mb">
+    <h3 style="font-size:17px">出生率（合計特殊出生率）</h3>
+    <div class="kv"><span>現在の出生率</span><b>${S.birthRate.toFixed(2)}</b></div>
+    <div class="kv"><span>政権開始時</span><b>${S.birthStart.toFixed(2)}</b></div>
+    <div class="kv"><span>開始時からの変化</span><b>${(()=>{ const d = Math.round((S.birthRate - S.birthStart)*100)/100; return (d>0?"+":(d<0?"":"±")) + (d!==0?Math.abs(d).toFixed(2):"0.00"); })()}</b></div>
+    <p class="mini mt">子育て・教育分野の政策や予算が効いてくる。効果はゆっくり表れ、育てている政策（ストック型）の成熟でも押し上げられる。</p>
+  </div>`;
+  const govPanel = `
+  <h2 class="section-title" style="margin-top:10px">内閣・国会 <small>顔ぶれと勢力</small></h2>
+  ${ideoGovCardHtml()}
+  <div class="card mb">
+    <h3 style="font-size:17px">閣僚名簿</h3>
+    <div class="mt">
+    ${POSTS.map(p=>{ const m=S.cabinet[p.id]; return m?`<div class="kv"><span>${esc(p.name)}</span><b>${esc(m.name)}（実務${m.skill}／人気${m.pop}／答弁${m.debate}／${ageOf(m)}歳／${m.civilian?"民間人":termsLabel(m)}）</b></div>`:`<div class="kv"><span>${esc(p.name)}</span><b>空席</b></div>`; }).join("")}
+      <div class="kv"><span>幹事長</span><b>${esc(officerRosterText("secgen"))}</b></div>
+      <div class="kv"><span>総務会長</span><b>${esc(officerRosterText("somu"))}</b></div>
+      <div class="kv"><span>政務調査会長</span><b>${esc(officerRosterText("seicho"))}</b></div>
+      <div class="kv"><span>国会対策委員長</span><b>${esc(officerRosterText("kokutai"))}</b></div>
+      <div class="kv"><span>選挙対策委員長</span><b>${esc(officerRosterText("chief"))}</b></div>
+    </div>
+  </div>
+  <div class="card mb">
+    <h3 style="font-size:17px">国会の勢力</h3>
+    <div class="kv"><span>衆院 与党合計</span><b>${govHR} / ${HR_TOTAL}${hrMajority?"（過半数）":"（過半数割れ）"}</b></div>
+    <div class="kv"><span>参院 与党合計</span><b>${govHC} / ${HC_TOTAL}${S.twisted?"（ねじれ）":""}</b></div>
+    <div class="kv"><span>党内基盤（自党の首相支持）</span><b>${Math.round(S.partyRel)}</b></div>
+    ${coalitionPartnerIds().length? coalitionPartnerIds().map(pid=>`<div class="kv"><span>連立相手：${esc(partyById(pid).name)}</span><b>関係度 ${Math.round(coalitionRelOf(pid))} ／ 条件：${esc(coalitionCondition(pid).label)}</b></div>`).join("") : `<div class="kv"><span>連立</span><b>なし（${govHR>=233?"単独政権":"少数与党"}）</b></div>`}
+    <div class="flex mt">
+      <button class="btn sub grow" onclick="showDiet()">国会勢力図を詳しく見る</button>
+      <button class="btn sub grow" onclick="renderCoalitionReview()">連立の見直し</button>
+    </div>
+  </div>`;
+  const newsPanel = `
+  <h2 class="section-title" style="margin-top:10px">ニュース・記録 <small>直近の出来事</small></h2>
+  <div class="card mb">
+    <h3 style="font-size:17px">政権の記録</h3>
+    ${S.policyLog.length? S.policyLog.slice(-8).reverse().map(l=>`<div class="log-item"><div class="lt">${esc(l.title)}</div><div class="ld">${esc(l.text)}</div></div>`).join("") : `<p class="mini">まだ記録はない。就任直後のフレッシュな政権だ。</p>`}
   </div>
   ${lineageHtml()}
+  ${S.rosterLog && S.rosterLog.length?`<div class="card mb"><h3 style="font-size:16px">顔ぶれの入れ替わり</h3><p class="mini mt">${esc(S.rosterLog[S.rosterLog.length-1])}</p></div>`:""}
+  ${S.newPartyLog && S.newPartyLog.length?`<div class="card mb"><h3 style="font-size:16px">新党の動き</h3><p class="mini mt">${esc(S.newPartyLog[S.newPartyLog.length-1])}</p></div>`:""}
+  ${S.fiscLog && S.fiscLog.length?`<div class="card mb"><h3 style="font-size:16px">財政の直近の動き</h3>${S.fiscLog.slice(-5).reverse().map(l=>`<div class="fisc-log-item ${l.delta>0?"up":"down"}"><span class="tiny">${esc(l.when)}</span> <span class="fd ${l.delta>0?"up":"down"}">${fiscDeltaText(l.delta)}</span><div class="fr">${esc(l.reason)}</div></div>`).join("")}</div>`:""}`;
+  mainPanels = {ops:opsPanel, econ:econPanel, gov:govPanel, news:newsPanel};
+  if(!MAIN_TABS.some(t=>t.id===mainTab)) mainTab = "ops";
+  let html = `
+  <div class="hud">
+    <div class="hud-top">
+      <div class="hud-date">${S.year}年 ${S.month}月 <span class="mini">在任${S.turn+1}か月目</span></div>
+      <div class="hud-pm">${esc(S.pmName)} 首相${(S.pmHistory&&S.pmHistory.length)?`（第${S.pmHistory.length+1}代）`:""}（${esc(pmP.short)}・${S.pmAge + (S.year-ageBaseYear())}歳・${termsLabel({name:S.pmName, terms:S.pmTerms})}） ／ ${esc(cabinetName())}${S.pmCareer?` ／ ${esc(S.pmCareer.originName)}・得意分野：${esc(S.pmCareer.specName)}`:""}${S.coalition?` ＋ ${coalitionPartnerIds().map(id=>esc(partyById(id).short)).join("・")} ${coalitionPartnerIds().length>=2?esc(coalitionSizeLabel(coalitionPartnerIds().length)):"連立"}`:""}</div>
+    </div>
+    <div class="approval-box">
+      <div><div class="approval-num ${low?"low":""}">${S.approval}<span style="font-size:20px">%</span></div>
+      <div class="approval-lab">内閣支持率</div></div>
+      <div class="grow">
+        <div class="gauge"><i class="${low?"low":""}" style="width:${S.approval}%"></i></div>
+        <div class="mini mt" style="margin-top:5px">前月比 <span class="delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲ +":(delta<0?"▼ ":"± ")}${delta!==0?Math.abs(delta):0}pt</span>
+        ${S.lowStreak>=diffCfg().lowStreakLimit-1?` ／ <span style="color:var(--red);font-weight:700">低支持率が続いている（退陣圧力が高まっている）</span>`:""}</div>
+        <div class="mini" style="margin-top:3px">わからない・その他 ${undecided}%</div>
+      </div>
+      <div class="dis-block">
+        <div class="dis-num">${S.disapproval}<span style="font-size:15px">%</span></div>
+        <div class="approval-lab">不支持率</div>
+        <div class="mini" style="margin-top:4px">前月比 <span class="delta ${disDelta>0?"down":(disDelta<0?"up":"")}">${disDelta>0?"▲ +":(disDelta<0?"▼ ":"± ")}${disDelta!==0?Math.abs(disDelta):0}pt</span></div>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-cell"><div class="k">与党 衆院</div><div class="v">${govHR}<small> / ${HR_TOTAL} ${hrMajority?"（過半数）":"（過半数割れ）"}</small></div></div>
+      <div class="stat-cell"><div class="k">与党 参院</div><div class="v">${govHC}<small> / ${HC_TOTAL}</small></div></div>
+      <div class="stat-cell"><div class="k">経済の調子</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div></div>
+      <button class="stat-cell fisc-cell ${fiscZoneOf(S.fisc)}" onclick="showFiscalDetail()"><div class="k">財政の健全さ<span class="tap-hint">詳細 ›</span></div><div class="v" ${fiscZoneOf(S.fisc)==="danger"?'style="color:var(--red)"':""}>${Math.round(S.fisc)}${zoneBadge(fiscZoneOf(S.fisc))}</div><div class="fisc-sub">${fiscCardSubHtml()}</div></button>
+      <div class="stat-cell birth-cell"><div class="k">出生率（合計特殊出生率）</div><div class="v">${S.birthRate.toFixed(2)}<small> 開始時比 ${(()=>{ const d = Math.round((S.birthRate - S.birthStart)*100)/100; return (d>0?"+":(d<0?"":"±")) + (d!==0?Math.abs(d).toFixed(2):"0.00"); })()}</small></div></div>
+    </div>
+    ${fiscZoneOf(S.fisc)==="danger"?`<button class="fisc-warn" onclick="showFiscalDetail()">財政が危険ゾーンに入っている（健全さ ${Math.round(S.fisc)}）。理由と立て直し方を確認する ›</button>`:""}
+    <div class="countdown">
+      <div class="cd ${S.hrTermLeft<=6?"urgent":""}"><span>衆院選（任期満了）まで</span><b>${S.hrTermLeft}か月</b></div>
+      <div class="cd ${S.hcTermLeft<=3?"urgent":""}"><span>参院選まで</span><b>${S.hcTermLeft}か月</b></div>
+    </div>
+    ${S.twisted?`<div class="twist-banner">ねじれ国会：参院は野党が多数。法案の成立率が下がり、野党との妥協が必要になっている</div>`:""}
+    ${coalitionPartnerIds().filter(pid=>coalitionRelOf(pid) < 35).map(pid=>{ const rel = Math.round(coalitionRelOf(pid)); const graced = S.coalitionGrace && typeof S.coalitionGrace[pid]==="number"; return `<div class="twist-banner">${graced || rel<=8 ? `⚠ 連立パートナーの${esc(partyById(pid).name)}に離脱の予兆（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。改善策：${esc(coalitionHintText(pid))} ― 連立の見直し画面の「関係の内訳」で詳細を確認できる` : `連立パートナーの${esc(partyById(pid).name)}との関係が悪化している（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。離脱されれば政権が揺らぐ ― 見直し画面の「関係の内訳」で理由と改善策を確認できる`}</div>`; }).join("")}
+  </div>
+
+  ${pendingItems.length && mainTab!=="ops" ? `<button class="pending-strip" onclick="setMainTab('ops')">⚠ 対応が必要：${pendingItems.map(esc).join("／")} ― タップで「運営」タブへ</button>` : ""}
+  <div id="mainTabBar">${mainTabBarHtml()}</div>
+  <div id="mainTabArea">${mainPanels[mainTab]}</div>
 
   <div class="resign-zone mt">
     <div class="rz-text">
@@ -9155,7 +9365,6 @@ function renderMain(){
   show(html);
   setResume("main", {});
 }
-
 /* ---------------- 大臣候補プール ----------------
    組閣・改造の候補母集団（与党議員の全員）をいつでも眺められる専用画面。
    以前はプールを一覧する場所がなく、組閣画面の表示枠から漏れた候補
