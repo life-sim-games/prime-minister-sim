@@ -4478,7 +4478,7 @@ function newState(){
     disapproval:30, prevDisapproval:30, disapprovalHist:[], /* 不支持率（世論調査の3分割：支持／不支持／わからない・その他 のうち「支持しない」）。支持率の計算には一切使わない表示・記録専用の指標で、毎月 updateDisapproval が更新する。不支持率より前のセーブには無いので、読み込み側は ensureDisapprovalFields で現在値から補い、履歴は途中から記録する */
     maxApproval:0, minApproval:100, lowStreak:0,
     econ:52, fisc:46, infl:50, /* 0-100指標: 高いほど良い（inflは高いほど物価安定） */
-    market:{nikkei:48500, fx:152.0, gdp:0.8, nikkeiPrev:48500, fxPrev:152.0}, /* 市場の指標（日経平均株価・ドル円・GDP成長率年率）。月ごとに S.econ の動きとゆるく連動して変動する。2024年シナリオでは beginSetup で当時の水準に差し替える。経済指標より前のセーブには無いので、読み込み側は ensureMarketFields でシナリオ別の初期値を補う */
+    market:{nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640, gdpNomStart:640, gdpNomPrev:640, nikkeiPrev:48500, fxPrev:152.0}, /* 市場の指標（日経平均株価・ドル円・GDP成長率年率・名目GDP）。月ごとに S.econ の動きとゆるく連動して変動する。名目GDP（gdpNom、兆円）は現行シナリオで約640兆円から始まり、GDP成長率に応じて毎月増減する。開始時の水準（gdpNomStart）からの変化率が、予算の土台（配分枠・税収）に連動する（gdpScale）。2024年シナリオでは beginSetup で当時の水準に差し替える。経済指標より前のセーブには無いので、読み込み側は ensureMarketFields でシナリオ別の初期値を補う */
     fiscLog:[], /* 財政の健全さの変動記録 [{turn, when, delta, reason}]。なぜ増減したかを後から追えるようにする */
     fiscMonthStart:46, /* 今月の初め時点の財政の健全さ（前月比の計算用） */
     fiscPrevDelta:0, /* 直近に確定した1か月分の財政の健全さの増減（前月比表示用） */
@@ -5724,7 +5724,7 @@ function beginSetup(pm){
     S.year = 2024; S.month = 11;
     S.birthRate = 1.15; S.birthStart = 1.15; S.birthNewsMark = 1.15;
     /* 市場の指標も2024年秋の水準から始める（日経平均は3万8千円前後、ドル円は150円前後） */
-    S.market = {nikkei:38200, fx:150.3, gdp:0.5, nikkeiPrev:38200, fxPrev:150.3};
+    S.market = {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609, gdpNomStart:609, gdpNomPrev:609, nikkeiPrev:38200, fxPrev:150.3}; /* 名目GDPは2024年の実績水準（約609兆円）から始める */
   }
   /* 架空モードで政党を作った場合は、その党を通常の政党として登録してから議席を配る。
      定義は S.customPartyDef に保持され、セーブ・読み込みでも復元される */
@@ -6637,19 +6637,36 @@ function ensureBirthFields(){
    何度呼んでも安全（冪等）で、値の範囲も現実的な範囲に丸める */
 function marketDefaults(){
   return (S && S.scenario==="2024")
-    ? {nikkei:38200, fx:150.3, gdp:0.5}
-    : {nikkei:48500, fx:152.0, gdp:0.8};
+    ? {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609}
+    : {nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640};
 }
 function ensureMarketFields(){
   if(!S) return;
   const d = marketDefaults();
-  if(!S.market || typeof S.market!=="object") S.market = {nikkei:d.nikkei, fx:d.fx, gdp:d.gdp, nikkeiPrev:d.nikkei, fxPrev:d.fx};
+  if(!S.market || typeof S.market!=="object") S.market = {nikkei:d.nikkei, fx:d.fx, gdp:d.gdp, gdpNom:d.gdpNom, gdpNomStart:d.gdpNom, gdpNomPrev:d.gdpNom, nikkeiPrev:d.nikkei, fxPrev:d.fx};
   ["nikkei","fx","gdp"].forEach(k=>{ if(typeof S.market[k]!=="number" || !isFinite(S.market[k])) S.market[k] = d[k]; });
   if(typeof S.market.nikkeiPrev!=="number" || !isFinite(S.market.nikkeiPrev)) S.market.nikkeiPrev = S.market.nikkei;
   if(typeof S.market.fxPrev!=="number" || !isFinite(S.market.fxPrev)) S.market.fxPrev = S.market.fx;
+  /* 名目GDP：名目GDPより前のセーブには無いので、シナリオ別の初期値で補う。
+     開始時の水準（gdpNomStart）も同じ初期値で補うため、旧セーブでは連動係数が1.0のままになり、
+     読み込んだ直後の予算が従来と変わらない（セーブ互換） */
+  if(typeof S.market.gdpNom!=="number" || !isFinite(S.market.gdpNom)) S.market.gdpNom = d.gdpNom;
+  if(typeof S.market.gdpNomStart!=="number" || !isFinite(S.market.gdpNomStart) || S.market.gdpNomStart<=0) S.market.gdpNomStart = d.gdpNom;
+  if(typeof S.market.gdpNomPrev!=="number" || !isFinite(S.market.gdpNomPrev)) S.market.gdpNomPrev = S.market.gdpNom;
   S.market.nikkei = clamp(Math.round(S.market.nikkei), 10000, 120000);
   S.market.fx = clamp(Math.round(S.market.fx*10)/10, 100, 220);
   S.market.gdp = clamp(Math.round(S.market.gdp*10)/10, -6, 7);
+  S.market.gdpNom = clamp(Math.round(S.market.gdpNom*10)/10, 100, 3000);
+  S.market.gdpNomPrev = clamp(Math.round(S.market.gdpNomPrev*10)/10, 100, 3000);
+}
+/* 名目GDPの予算連動係数：政権開始時の名目GDPの水準を1.0として、現在の名目GDPが
+   どれだけ増減したかを返す。予算の土台（配分枠の範囲・既定配分・税収）はこの係数に
+   連動して増減する。政権発足直後は必ず1.0になるので、最初の予算は従来と同一になる */
+function gdpScale(){
+  if(!S || !S.market) return 1;
+  const st = S.market.gdpNomStart, cur = S.market.gdpNom;
+  if(typeof st!=="number" || !(st>0) || typeof cur!=="number" || !isFinite(cur)) return 1;
+  return cur/st;
 }
 /* 市場の指標の月次変動。政権の「経済の調子（S.econ）」のその月の動き（政策・イベント・
    予算・景気ショックを含む月通算の変化量 econDrift）とゆるく連動させる：
@@ -6667,6 +6684,11 @@ function updateMarketMonthly(econDrift){
   mk.fx = clamp(Math.round((mk.fx + fxChg)*10)/10, 120, 185);
   const gdpTgt = clamp((S.econ-50)/11 + econDrift*0.12 + rnd(-0.4, 0.4), -4.5, 5.5);
   mk.gdp = clamp(Math.round((mk.gdp*0.45 + gdpTgt*0.55)*10)/10, -5, 6);
+  /* 名目GDPの水準（兆円）：年率換算の成長率を月次に直して積み上げる。
+     成長率が年+2%で続けば、名目GDPも1年で約+2%増える。予算の土台はこの水準の
+     開始時からの変化率（gdpScale）に連動する */
+  mk.gdpNomPrev = (typeof mk.gdpNom==="number" && isFinite(mk.gdpNom)) ? mk.gdpNom : mk.gdpNomStart;
+  mk.gdpNom = clamp(Math.round(mk.gdpNomPrev * (1 + mk.gdp/100/12) * 10)/10, 100, 3000);
   /* 大きく動いた月は政権の記録に残し、メイン画面の記録欄で市場の動きとして読めるようにする */
   if(Math.abs(nkPct) >= 3.2){
     S.policyLog.push({title:"株式市場の大きな動き", text:`日経平均株価は前月比${nkPct>0?"+":""}${nkPct.toFixed(1)}%と大きく${nkPct>0?"上昇":"下落"}し、${mk.nikkei.toLocaleString()}円で月を終えた。${nkPct>0?"市場には政権の経済運営への期待感が広がっている。":"市場には先行きへの警戒感が広がっている。"}ドル円は1ドル＝${mk.fx.toFixed(1)}円、GDP成長率（年率）は${mk.gdp>0?"+":""}${mk.gdp.toFixed(1)}%。`});
@@ -8465,9 +8487,12 @@ function personCard(m, onclickFn, label){
   const stats = (m.pop!=null)
     ? `実務${effSkill(m)}／人気${m.pop}／答弁${m.debate||m.skill}／リスク${effRisk(m)}／${bioTxt}`
     : `選挙のうまさ${m.skill}／${bioTxt}`;
+  const btnHtml = (onclickFn && label)
+    ? `<button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="${onclickFn}">${label}</button>`
+    : "";
   return `<div><div class="flex" style="align-items:center;justify-content:space-between">
     <div><b>${esc(m.name)}</b> <span class="mini">${stats}</span></div>
-    <button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="${onclickFn}">${label}</button></div>
+    ${btnHtml}</div>
     <div class="mini" style="margin-top:3px">${specPostsLabel(m)?esc(specPostsLabel(m))+"／":""}${esc(profileLine(m))}／${esc(profileOf(m).group)}／選挙：${esc(profileOf(m).elec)}</div>${partyHistHtml(m)}${scandalHtml(m)}</div>`;
 }
 function ministerCandidates(post){
@@ -8976,7 +9001,10 @@ function gaugeLabel(v, good, bad){ return v>=55?good:(v<=40?bad:"ふつう"); }
    政策判断のマイナスは7割に圧縮、予算編成は下げ側の係数と上限を緩和（危険ゾーンの追加ペナルティ-2、
    1回の編成での下限-7）、危険予算の月次ペナルティは-0.2、補正予算は国債1兆円あたり-0.35・下限-5、
    イベント支出は4分の3に圧縮。あわせて財政を改善する判断では、痛みを伴う層の反発を8割に和らげた。
-   回復側・初期値46・ゾーン境界（55／41）は据え置き */
+   回復側・初期値46・ゾーン境界（55／41）は据え置き
+   下限の解禁（2026-12-09、プレイヤー要望）：従来は全経路が clamp(…, 3, 97) で下限3に張り付き、
+   どれだけ財政を悪化させても3未満に落ちなかった。全経路の下限を0に下げ、財政悪化が
+   底なしに進みうるようにした（上限97・ゾーン境界・各経路の変動幅は据え置き） */
 function fiscZoneOf(v){ return v>=55 ? "safe" : (v>=41 ? "caution" : "danger"); }
 function fiscZoneName(z){ return z==="safe" ? "安全圏" : z==="caution" ? "注意" : "危険"; }
 function ensureFiscFields(){
@@ -9562,7 +9590,7 @@ function showFiscalDetail(){
     : `<button class="btn big mt" onclick="renderMain()">政権運営に戻る</button>`;
   show(`
     <h2 class="section-title">財政の健全さ <small>国の財布の余裕を0〜100で表したもの</small></h2>
-    ${z==="danger"?`<div class="bverdict danger mb"><b>いま危険ゾーンです。</b> 健全さが40以下になると、国債の利払いが重くなって景気の足を引っ張りやすくなり、市場の警戒や支持への悪影響も出やすくなります。次の予算を待たずに、下の「上げるには」を確認してください。</div>`:""}
+    ${z==="danger"?`<div class="bverdict danger mb"><b>いま危険ゾーンです。</b> 健全さが40以下になると、国債の利払いが重くなって景気の足を引っ張りやすくなり、市場の警戒や支持への悪影響も出やすくなります。${v<=10?"健全さは危機的な水準まで落ち込んでいます。このまま借金への依存を続ければ、立て直し自体が難しくなります。":""}次の予算を待たずに、下の「上げるには」を確認してください。</div>`:""}
     <div class="card mb">
       <div class="approval-box" style="margin-top:0">
         <div><div class="approval-num ${z==="danger"?"low":""}">${v}</div>
@@ -9670,12 +9698,15 @@ function renderMain(){
   const mk = S.market;
   const nkD = Math.round(mk.nikkei - mk.nikkeiPrev);
   const fxD = Math.round((mk.fx - mk.fxPrev)*10)/10;
+  const gdpNomD = Math.round((mk.gdpNom||0) - (typeof mk.gdpNomPrev==="number" ? mk.gdpNomPrev : (mk.gdpNom||0)));
+  const gdpPct = (mk.gdpNomStart>0 && typeof mk.gdpNom==="number") ? (mk.gdpNom/mk.gdpNomStart - 1)*100 : 0;
   const marketHtml = `
     <div class="mini" style="font-weight:700;margin:2px 0 4px">経済指標（市場の動向）</div>
     <div class="stat-grid" style="margin-top:0">
       <div class="stat-cell"><div class="k">日経平均株価</div><div class="v">${Math.round(mk.nikkei).toLocaleString()}<small> 円</small></div><div class="mini">${nkD>0?`<span class="delta up">▲ +${nkD.toLocaleString()}円</span>`:nkD<0?`<span class="delta down">▼ ${nkD.toLocaleString()}円</span>`:`<span class="delta">± 0円</span>`}（前月比）</div></div>
       <div class="stat-cell"><div class="k">ドル円（為替）</div><div class="v">${mk.fx.toFixed(1)}<small> 円／ドル</small></div><div class="mini">${fxD>0?`<span class="delta down">円安 +${fxD.toFixed(1)}円</span>`:fxD<0?`<span class="delta up">円高 ${fxD.toFixed(1)}円</span>`:`<span class="delta">± 0.0円</span>`}（前月比）</div></div>
       <div class="stat-cell"><div class="k">GDP成長率（年率換算）</div><div class="v">${mk.gdp>0?"+":""}${mk.gdp.toFixed(1)}<small> %</small></div><div class="mini">${mk.gdp>=1?"景気は拡大基調":mk.gdp>=0?"緩やかな成長":mk.gdp>=-1?"成長は足踏み":"景気後退の色合い"}</div></div>
+      <div class="stat-cell"><div class="k">名目GDP</div><div class="v">${Math.round(mk.gdpNom||0).toLocaleString()}<small> 兆円</small></div><div class="mini">${gdpNomD>0?`<span class="delta up">▲ +${gdpNomD.toLocaleString()}兆円</span>`:gdpNomD<0?`<span class="delta down">▼ ${gdpNomD.toLocaleString()}兆円</span>`:`<span class="delta">± 0兆円</span>`}（前月比）／ 政権開始時比 ${gdpPct>=0?"+":""}${gdpPct.toFixed(1)}%</div></div>
       <div class="stat-cell"><div class="k">経済の調子（総合）</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div><div class="mini">政策と市場の動きで毎月変動する</div></div>
     </div>`;
   const pendingItems = mainPendingItems();
@@ -9975,36 +10006,43 @@ const BUDGET_DEFAULTS = {welfare:36, public:6, defense:7.5, child:8.5, econ:5, s
 const BUDGET_OTHER_FIXED = 4.5; /* 国会運営・外交・予備費など、毎年ほぼ固定の経費（兆円） */
 const BUDGET_OTHER_REV = 8.0;   /* 税金以外の歳入（手数料・国有財産収入など、兆円） */
 function budgetField(id){ return BUDGET_FIELDS.find(f=>f.id===id); }
+/* 予算の配分枠（各分野の下限・上限・既定配分）は、名目GDPの開始時からの変化率（gdpScale）に
+   連動して増減する。経済が成長して名目GDPが膨らめば配分枠も大きくなり、縮めば枠も縮む。
+   政権発足直後は係数1.0で、値はいずれも従来と完全に同一になる。0.5兆円刻みに丸める */
+function bfMin(f){ return Math.round(f.min * gdpScale() * 2)/2; }
+function bfMax(f){ return Math.round(f.max * gdpScale() * 2)/2; }
+function bfDef(f){ return Math.round((BUDGET_DEFAULTS[f.id]||0) * gdpScale() * 2)/2; }
 function fmtT(v){ const r = Math.round(v*10)/10; return (r%1===0 ? r.toFixed(0) : r.toFixed(1)) + "兆円"; }
 function normalizeBudgetObject(raw, ver){
   const out = {};
-  if(!raw || typeof raw!=="object"){ BUDGET_FIELDS.forEach(f=>{ out[f.id]=BUDGET_DEFAULTS[f.id]; }); return out; }
+  if(!raw || typeof raw!=="object"){ BUDGET_FIELDS.forEach(f=>{ out[f.id]=bfDef(f); }); return out; }
   if(ver===2){
-    BUDGET_FIELDS.forEach(f=>{ const v = Number(raw[f.id]); out[f.id] = isFinite(v) ? clamp(Math.round(v*2)/2, f.min, f.max) : BUDGET_DEFAULTS[f.id]; });
+    BUDGET_FIELDS.forEach(f=>{ const v = Number(raw[f.id]); out[f.id] = isFinite(v) ? clamp(Math.round(v*2)/2, bfMin(f), bfMax(f)) : bfDef(f); });
     return out;
   }
-  /* 旧形式（%配分）：各分野の比率を保ったまま、配分対象の総額85.5兆円に換算する */
+  /* 旧形式（%配分）：各分野の比率を保ったまま、配分対象の総額85.5兆円（名目GDP連動の係数を掛けた額）に換算する */
   let tot = 0; BUDGET_FIELDS.forEach(f=>{ const v = Number(raw[f.id]); if(isFinite(v) && v>0) tot += v; });
-  if(tot<=0){ BUDGET_FIELDS.forEach(f=>{ out[f.id]=BUDGET_DEFAULTS[f.id]; }); return out; }
-  BUDGET_FIELDS.forEach(f=>{ const v = Number(raw[f.id]); const amt = isFinite(v)&&v>0 ? v/tot*85.5 : BUDGET_DEFAULTS[f.id]; out[f.id] = clamp(Math.round(amt*2)/2, f.min, f.max); });
+  if(tot<=0){ BUDGET_FIELDS.forEach(f=>{ out[f.id]=bfDef(f); }); return out; }
+  BUDGET_FIELDS.forEach(f=>{ const v = Number(raw[f.id]); const amt = isFinite(v)&&v>0 ? v/tot*85.5*gdpScale() : bfDef(f); out[f.id] = clamp(Math.round(amt*2)/2, bfMin(f), bfMax(f)); });
   return out;
 }
 function ensureBudgetState(){
   if(!S) return;
   if(S.budget){ S.budget = normalizeBudgetObject(S.budget, S.budgetVer); S.budgetVer = 2; if(!S.budgetMetrics) S.budgetMetrics = budgetMetrics(S.budget); }
 }
-/* 予算の全体像を試算する。税収は景気（S.econ）で、国債費（借金の利払い・返済）は財政の健全さ（S.fisc）が低いほど重くなる前提 */
+/* 予算の全体像を試算する。税収は景気（S.econ）と名目GDPの開始時からの変化率（gdpScale）で、
+   国債費（借金の利払い・返済）は財政の健全さ（S.fisc）が低いほど重くなる前提 */
 function budgetMetrics(draft){
   const disc = BUDGET_FIELDS.reduce((s,f)=>s+(Number(draft[f.id])||0),0);
   const fiscNow = S ? S.fisc : 46, econNow = S ? S.econ : 52;
   const debtService = Math.round((25.5 + Math.max(0, 45 - fiscNow)*0.05)*10)/10;
   const total = Math.round((disc + debtService + BUDGET_OTHER_FIXED)*10)/10;
-  const tax = Math.round((67 + econNow*0.23)*10)/10; /* 税収は景気に敏感に連動させる（景気改善が財政の立て直しに届くように） */
+  const tax = Math.round((67 + econNow*0.23) * gdpScale() * 10)/10; /* 税収は景気に敏感に連動させる（景気改善が財政の立て直しに届くように）。あわせて名目GDPの拡大・縮小にも連動させる（開始時は係数1.0で従来と同一） */
   const revenue = Math.round((tax + BUDGET_OTHER_REV)*10)/10; /* 国債を除く歳入 */
   const bond = Math.round((total - revenue)*10)/10;           /* 不足分＝新規国債の発行額（マイナスなら剰余） */
   const dep = total>0 ? Math.max(0, bond)/total*100 : 0;      /* 国債依存度（%） */
   const pb = Math.round((revenue - (total - debtService))*10)/10; /* 基礎的財政収支：借金と利払いを除いた収支 */
-  return {disc:Math.round(disc*10)/10, debtService, otherFixed:BUDGET_OTHER_FIXED, total, tax, otherRev:BUDGET_OTHER_REV, revenue, bond, dep:Math.round(dep*10)/10, pb};
+  return {disc:Math.round(disc*10)/10, debtService, otherFixed:BUDGET_OTHER_FIXED, total, tax, otherRev:BUDGET_OTHER_REV, revenue, bond, dep:Math.round(dep*10)/10, pb, gdpScale:Math.round(gdpScale()*1000)/1000};
 }
 function budgetZones(m){
   const depZone = m.dep<=30 ? "safe" : (m.dep<=40 ? "caution" : "danger");
@@ -10014,7 +10052,7 @@ function budgetZones(m){
   return {depZone, pbZone, overall};
 }
 function zoneBadge(z){ return z==="safe" ? '<span class="zone safe">安全圏</span>' : z==="caution" ? '<span class="zone caution">注意</span>' : '<span class="zone danger">危険</span>'; }
-function budgetBaseline(){ return S && S.budget ? normalizeBudgetObject(S.budget, S.budgetVer) : Object.assign({}, BUDGET_DEFAULTS); }
+function budgetBaseline(){ if(S && S.budget) return normalizeBudgetObject(S.budget, S.budgetVer); const d = {}; BUDGET_FIELDS.forEach(f=>{ d[f.id] = bfDef(f); }); return d; }
 function budgetIdeoDot(f, partyId){
   const iv = partyIdeo(partyId);
   /* 財政軸も加える。歳出分野の増額はどの分野でも「積極財政」方向なので、財政姿勢の
@@ -10074,7 +10112,7 @@ function budgetSummaryHtml(draft){
   return `
     <div class="bsum-grid">
       <div class="bsum-cell"><div class="k">歳出総額（1年間に使うお金の合計）</div><div class="v">${fmtT(m.total)}</div><div class="tiny">前年度の編成と比べて ${dTotal>=0?"+":""}${dTotal.toFixed(1)}兆円</div></div>
-      <div class="bsum-cell"><div class="k">税収の見込み（景気で変わる）</div><div class="v">${fmtT(m.tax)}</div><div class="tiny">＋その他の歳入 ${fmtT(m.otherRev)} ＝ 国債を除く歳入 ${fmtT(m.revenue)}</div></div>
+      <div class="bsum-cell"><div class="k">税収の見込み（景気で変わる）</div><div class="v">${fmtT(m.tax)}</div><div class="tiny">＋その他の歳入 ${fmtT(m.otherRev)} ＝ 国債を除く歳入 ${fmtT(m.revenue)}${m.gdpScale && Math.abs(m.gdpScale-1)>=0.005 ? `<br>名目GDPが政権開始時から${m.gdpScale>=1?"拡大":"縮小"}した分（×${m.gdpScale.toFixed(2)}）も税収に反映` : ""}</div></div>
       <div class="bsum-cell"><div class="k">国債の発行額（足りない分を借金でまかなう額）</div><div class="v" style="color:${m.bond>40?"var(--red)":"var(--navy)"}">${m.bond>0?fmtT(m.bond):"発行なし（剰余 "+fmtT(-m.bond)+"）"}</div><div class="tiny">前年度の編成と比べて ${dBond>=0?"+":""}${dBond.toFixed(1)}兆円</div></div>
       <div class="bsum-cell"><div class="k">国債費（過去の借金の利払い・返済で固定）</div><div class="v">${fmtT(m.debtService)}</div><div class="tiny">財政が悪化するほど利払いが重くなり、この額は膨らむ</div></div>
       <div class="bsum-cell"><div class="k">国債依存度（歳出のうち借金でまかなう割合）${zoneBadge(z.depZone)}</div><div class="v">${m.dep.toFixed(1)}<small> %</small></div><div class="tiny">30%以下が安全圏 ／ 40%を超えると危険</div></div>
@@ -10101,6 +10139,7 @@ function renderBudget(){
       <b>予算の見方（はじめての人へ）</b><br>
       ・<b>歳出</b>は「1年間に国が使うお金の合計」。下のスライダーで分野ごとに使い道を決めます。国の予算は現実でもおよそ115兆円規模です。<br>
       ・<b>歳入</b>は「入ってくるお金」。中心は税収で、景気が良い年ほど増えます。<br>
+      ・予算の配分枠と税収は、<b>名目GDP</b>の政権開始時からの変化にも連動します。経済が成長して名目GDPが膨らめば予算の土台も大きくなり、経済が縮めば土台も小さくなります。<br>
       ・歳出が歳入を上回った分は<b>国債（国の借金）</b>を発行してまかないます。借金そのものが即アウトではありませんが、頼りすぎると利払いが膨らみ、将来使えるお金が減っていきます。<br>
       ・<b>国債依存度</b>は「歳出のうち借金でまかなう割合」。30%以下が安全圏、40%を超えると危険です。<br>
       ・<b>基礎的財政収支（プライマリーバランス）</b>は「借金と利払いを除いた、その年の収支」。マイナスが大きいほど、その年も借金が増え続けているという意味です。<br>
@@ -10117,7 +10156,7 @@ function renderBudget(){
         return `
       <div class="budget-row">
         <div class="br-top"><span class="br-name">${esc(f.name)}</span><span class="br-val" id="bv-${f.id}">${fmtT(budgetDraft[f.id])}（全体の${share}%）</span></div>
-        <input type="range" min="${f.min}" max="${f.max}" step="0.5" value="${budgetDraft[f.id]}" oninput="setBudget('${f.id}', this.value)">
+        <input type="range" min="${bfMin(f)}" max="${bfMax(f)}" step="0.5" value="${budgetDraft[f.id]}" oninput="setBudget('${f.id}', this.value)">
         <div class="br-note">${esc(f.note)} ／ 前年度 ${fmtT(base[f.id])} <span class="br-delta ${d0>0?"up":(d0<0?"down":"")}" id="bd-${f.id}">${d0!==0?`（${d0>0?"+":""}${d0.toFixed(1)}兆円）`:"（±0）"}</span></div>
         <div class="br-react" id="react-${f.id}">${budgetReactionHtml(f, budgetDraft)}</div>
       </div>`;}).join("")}
@@ -10221,7 +10260,7 @@ function confirmBudget(){
   }
   fiscDelta = clamp(fiscDelta, -7, 9); /* 1回の編成で財政が極端に振れないよう上限を設ける（下げ側は-7までに緩和、回復側は+9まで） */
   const _fiscBeforeBudget = S.fisc;
-  S.fisc = clamp(S.fisc + fiscDelta, 3, 97);
+  S.fisc = clamp(S.fisc + fiscDelta, 0, 97); /* 下限は0まで解禁（2026-12-09、プレイヤー要望）。従来は下限3に張り付いていた */
   recordFisc(S.fisc - _fiscBeforeBudget, S.fisc < _fiscBeforeBudget
     ? `${S.year}年度予算の編成で低下。国債依存度${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）・基礎的財政収支${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}と、借金への依存が高まった`
     : `${S.year}年度予算の編成で改善。国債依存度${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）・基礎的財政収支${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}と、借金への依存を抑えた`);
@@ -10518,7 +10557,7 @@ function confirmSuppBudget(){
   Object.keys(coalDeltas).forEach(pid=>{ if(coalDeltas[pid]) addCoalitionRel(pid, clamp(coalDeltas[pid], -7, 7)); });
   /* 財政の健全さ：実質の財政負担（国債発行−歳出見直し）から決め、理由つきで財政ログに残す */
   const fiscBefore = S.fisc;
-  S.fisc = clamp(S.fisc + m.fiscDelta, 3, 97);
+  S.fisc = clamp(S.fisc + m.fiscDelta, 0, 97); /* 下限0まで解禁（2026-12-09） */
   const fiscApplied = Math.round((S.fisc - fiscBefore)*10)/10;
   recordFisc(fiscApplied, fiscApplied < 0
     ? `発足直後の補正予算（${mode.name}）で低下。追加歳出${fmtT(m.allocated)}のうち国債${fmtT(m.bond)}を新規発行し、年間の国債依存度は${m.depAfter.toFixed(1)}%に上がる見込み`
@@ -10927,7 +10966,7 @@ function completePolicyApplication(ctx, factor, note, extra){
     if(extra.segAll){ applySegAll(extra.segAll); if(extra.segReason) recordApproval(extra.segAll, extra.segReason); }
     if(extra.fisc){
       const _fiscBeforeDeal = S.fisc;
-      S.fisc = clamp(S.fisc + extra.fisc, 3, 97);
+      S.fisc = clamp(S.fisc + extra.fisc, 0, 97); /* 下限0まで解禁（2026-12-09） */
       recordFisc(S.fisc - _fiscBeforeDeal, extra.fiscReason || "野党への取引材料として財政負担が生じた");
     }
   }
@@ -11049,7 +11088,7 @@ function applyEffects(eff, opt){
   if(eff.all) applySegAll(eff.all);
   if(opt && opt.eff && opt.eff.all) applySegAll(0); /* applySeg済み */
   if(eff.econ) S.econ = clamp(S.econ + eff.econ, 5, 97);
-  if(eff.fisc) S.fisc = clamp(S.fisc + eff.fisc, 3, 97);
+  if(eff.fisc) S.fisc = clamp(S.fisc + eff.fisc, 0, 97); /* 下限0まで解禁（2026-12-09） */
   if(eff.infl) S.infl = clamp(S.infl - eff.infl, 5, 97);
   if(eff.rel) Object.keys(eff.rel).forEach(pid=>{ addPartySupport(pid, eff.rel[pid]*0.5); });
   if(eff.partyRel) S.partyRel = clamp(S.partyRel + eff.partyRel, 0, 100);
@@ -11313,7 +11352,7 @@ function applyEvent(evid, idx){
   if(o.fisc){
     const _fiscBeforeEvent = S.fisc;
     /* イベント支出による低下もゆるやかにする（マイナスは圧縮して効かせる。圧縮率は難易度で変わり、ふつうは従来の0.68倍） */
-    S.fisc = clamp(S.fisc + (o.fisc < 0 ? Math.round(o.fisc * _dc.fiscCompress * 10)/10 : o.fisc), 3, 97); /* 財政緩和（2026-11-05追加調整）：イベント支出の圧縮を×0.75→×0.68に緩和 */
+    S.fisc = clamp(S.fisc + (o.fisc < 0 ? Math.round(o.fisc * _dc.fiscCompress * 10)/10 : o.fisc), 0, 97); /* 財政緩和（2026-11-05追加調整）：イベント支出の圧縮を×0.75→×0.68に緩和。下限は0まで解禁（2026-12-09） */
     recordFisc(S.fisc - _fiscBeforeEvent, S.fisc < _fiscBeforeEvent
       ? `出来事「${ev.title}」への対応「${o.label}」で支出が増えた`
       : `出来事「${ev.title}」への対応「${o.label}」で財政が改善した`);
@@ -11416,20 +11455,20 @@ function endMonth(policyMsg, eventMsg){
     const _bm = S.budgetMetrics || budgetMetrics(S.budget);
     if(_bm.dep > 40){
       const _fiscBeforePenalty = S.fisc;
-      S.fisc = clamp(S.fisc - 0.2 * diffCfg().fiscPenaltyMul, 3, 97); /* 月次ペナルティも緩和済み（-0.3→-0.2、年あたり約-2.4）。難易度で重さが変わる（ふつうは等倍） */
+      S.fisc = clamp(S.fisc - 0.2 * diffCfg().fiscPenaltyMul, 0, 97); /* 月次ペナルティも緩和済み（-0.3→-0.2、年あたり約-2.4）。難易度で重さが変わる（ふつうは等倍）。下限は0まで解禁（2026-12-09） */
       recordFisc(S.fisc - _fiscBeforePenalty, `国債依存度${_bm.dep.toFixed(1)}%の危険ゾーンの予算が続いているため、毎月少しずつ低下している`);
       if(Math.random() < 0.25){ applySegAll(-0.6); S.policyLog.push({title:"国債市場の警戒が続く", text:`国債依存度${_bm.dep.toFixed(1)}%の予算編成への警戒から金利が高止まりし、財政運営への不安がくすぶっている。`}); }
     } else if(_bm.dep <= 30 && _bm.pb > -10){
       /* 安全圏の予算が続く間は、財政は毎月少しずつ回復する（年あたり約+3）。
          年次の編成時の回復と合わせて、危険ゾーンからでも2年ほどで立て直せるペースにする */
       const _fiscBeforeRec = S.fisc;
-      S.fisc = clamp(S.fisc + 0.35 * diffCfg().fiscRecoveryMul, 3, 97); /* 財政緩和（2026-11-05追加調整）：安全圏の月次回復を+0.25→+0.35に強化。難易度で速さが変わる（ふつうは等倍） */
+      S.fisc = clamp(S.fisc + 0.35 * diffCfg().fiscRecoveryMul, 0, 97); /* 財政緩和（2026-11-05追加調整）：安全圏の月次回復を+0.25→+0.35に強化。難易度で速さが変わる（ふつうは等倍） */
       recordFisc(S.fisc - _fiscBeforeRec, `国債依存度${_bm.dep.toFixed(1)}%の安全圏の予算が続いているため、財政は少しずつ回復している`);
     } else if(_bm.dep <= 40 && _bm.pb > -10){
       /* 注意ゾーンの予算でも毎月わずかずつ回復する（年あたり約+1.2）。
          安全圏よりは遅いが、「危険ゾーンを脱すれば立て直しは始まる」ようにする */
       const _fiscBeforeRecC = S.fisc;
-      S.fisc = clamp(S.fisc + 0.15 * diffCfg().fiscRecoveryMul, 3, 97); /* 財政緩和（2026-11-05追加調整）：注意圏の月次回復を+0.1→+0.15に強化。難易度で速さが変わる（ふつうは等倍） */
+      S.fisc = clamp(S.fisc + 0.15 * diffCfg().fiscRecoveryMul, 0, 97); /* 財政緩和（2026-11-05追加調整）：注意圏の月次回復を+0.1→+0.15に強化。難易度で速さが変わる（ふつうは等倍） */
       recordFisc(S.fisc - _fiscBeforeRecC, `国債依存度${_bm.dep.toFixed(1)}%の注意ゾーンの予算が続いているため、財政はわずかずつ回復している`);
     }
   }
@@ -11625,7 +11664,7 @@ function showPoll(policyMsg, eventMsg){
       <p class="mini mt">支持率が下がった分がすべて不支持に回るわけではなく、「わからない・その他」へ流れる分もある。不支持は野党支持の厚みや不祥事への不満がたまるほど上がりやすい。</p>
       <h3 style="font-size:16px" class="mt">政党支持率（上位）</h3>
       ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
-      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%</div>
+      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円`:""}</div>
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
       <div class="kv"><span>この1か月の増減</span><b>${fiscDeltaText(S.fiscPrevDelta||0)}</b></div>
