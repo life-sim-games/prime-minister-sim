@@ -2726,6 +2726,14 @@ function optIdeoLabel(p, opt, idx){
 function applyIdeoPolicy(p, opt, idx){
   ensureIdeo();
   const v = getOptIdeo(p, opt, idx);
+  /* 会談で得た政策協力の約束：今回の判断の立ち位置がその党に近い場合、その党は
+     反発を和らげる。対象の党はここで洗い出し、約束の消費は下の二層ブロックの
+     末尾で行う（約束が無い通常のプレイでは _meetClose は空で、計算は従来と同一） */
+  ensureMeetingFields();
+  const _meetClose = [];
+  Object.keys(S.meetPromises||{}).forEach(pid=>{
+    if(pid!==S.pmParty && ideoDist(v, partyIdeo(pid)) <= 1.6) _meetClose.push(pid);
+  });
   const before = Object.assign({}, S.ideoGov);
   IDEO_AXES.forEach(ax=>{ const x=v[ax.id]||0; if(x!==0) S.ideoGov[ax.id] = clamp(before[ax.id] + (x-before[ax.id])*0.22, -2, 2); });
   const segExtra = {}; let topSeg=null, topVal=-99, lowSeg=null, lowVal=99;
@@ -2754,7 +2762,7 @@ function applyIdeoPolicy(p, opt, idx){
     if(opt.eff.seg) Object.keys(opt.eff.seg).forEach(k=>{ effPop += (opt.eff.seg[k]||0)/6; });
   }
   /* 政務調査会長が就いている場合は、政策の取りまとめの巧さが「世間の受け」に小さく上乗せされる */
-  const reception = clamp(segBonusAvg*0.8 + clamp(effPop,-2,2)*0.35 + ((S.approval||45)-45)/70 + seichoReceptionBonus(), -1, 1);
+  const reception = clamp(segBonusAvg*0.8 + clamp(effPop,-2,2)*0.35 + ((S.approval||45)-45)/70 + seichoReceptionBonus() + (_meetClose.length ? 0.05 : 0), -1, 1); /* 協力の約束がある党が近い政策では、後押しで受け止めが少し温まる */
   /* 岩盤の「固まり」は世間に人気の政策でこそ効く（人気のない一致は弱まる）。
      逆に色違いでも世間に人気なら、岩盤の失望は実績で少し緩む（トレードオフ） */
   const popGate = clamp(0.3 + 0.7*Math.max(0, reception), 0.3, 1);
@@ -2799,7 +2807,7 @@ function applyIdeoPolicy(p, opt, idx){
         const st = issueStance(q.id, v);
         const issueF = clamp(0.55 - st*0.95, 0.04, 1.4);
         const distF = 0.4 + 0.6*clamp(ideoDist(partyIdeo(q.id), govVec)/3.6, 0, 1);
-        return { q, st, w: ((S.partySupport[q.id]||0) + 2) * issueF * distF, cap: 0.10 + (1 - coreRatioOf(q.id)) * 0.55, gain: 0 };
+        return { q, st, w: ((S.partySupport[q.id]||0) + 2) * issueF * distF * (_meetClose.includes(q.id) ? 0.3 : 1), cap: 0.10 + (1 - coreRatioOf(q.id)) * 0.55, gain: 0 }; /* 協力の約束がある党は、不満票の受け皿になりにくい（反発の緩和） */
       });
       let rest = vol;
       for(let it=0; it<5 && rest > 0.0005; it++){
@@ -2836,6 +2844,18 @@ function applyIdeoPolicy(p, opt, idx){
     if(match <= -0.45 && reception >= 0.25) flowNote += " 世間には受けた判断だが、自党の岩盤からは「らしくない」との声も出た。";
     else if(match >= 0.45 && reception >= 0.25) flowNote += " 自党の色に合い、世間の受けも良い政策で、与党の地盤が固まった。";
     else if(match <= -0.45 && reception <= -0.25) flowNote += " 世間の受けも悪く、自党の岩盤も冷める、政権には痛い判断になった。";
+    /* 政策協力の約束の消費：立場の近い判断で約束が果たされ、対象の党は表立った
+       反発を控える。連立パートナーなら連立内の関係も少し温まる */
+    if(_meetClose.length){
+      const _meetNames = [];
+      _meetClose.forEach(pid=>{
+        delete S.meetPromises[pid];
+        const _pp = partyById(pid);
+        if(_pp) _meetNames.push(_pp.name);
+        if(coalitionPartnerIds().includes(pid)) addCoalitionRel(pid, 2);
+      });
+      if(_meetNames.length) flowNote += ` ${_meetNames.join("・")}とは会談で政策協力の約束があり、この判断には表立った反発を見せず、協力的な姿勢を示した。`;
+    }
   }
   let coalNote = "";
   coalitionPartnerIds().forEach(pid=>{
@@ -4479,6 +4499,7 @@ function newState(){
     maxApproval:0, minApproval:100, lowStreak:0,
     econ:52, fisc:46, infl:50, /* 0-100指標: 高いほど良い（inflは高いほど物価安定） */
     market:{nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640, gdpNomStart:640, gdpNomPrev:640, nikkeiPrev:48500, fxPrev:152.0}, /* 市場の指標（日経平均株価・ドル円・GDP成長率年率・名目GDP）。月ごとに S.econ の動きとゆるく連動して変動する。名目GDP（gdpNom、兆円）は現行シナリオで約640兆円から始まり、GDP成長率に応じて毎月増減する。開始時の水準（gdpNomStart）からの変化率が、予算の土台（配分枠・税収）に連動する（gdpScale）。2024年シナリオでは beginSetup で当時の水準に差し替える。経済指標より前のセーブには無いので、読み込み側は ensureMarketFields でシナリオ別の初期値を補う */
+    debt:1100, debtStart:1100, /* 国債残高（兆円）と、政権開始時点の残高。年度予算の確定時に、その年の財政収支（歳入−歳出総額）の赤字ぶん増え、黒字ぶん減る。補正予算では実質の財政負担（新規国債−歳出見直し）ぶん増減する。表示と通算記録のための値で、財政の健全さや予算・税収の計算には一切使わない。現行シナリオの初期値は約1,100兆円、2024年シナリオでは beginSetup で約1,060兆円に差し替える。国債残高より前のセーブには無いので、読み込み側は ensureDebtFields でシナリオ別の初期値で補う（残高＝開始時残高となり、開始時比は±0から始まる） */
     fiscLog:[], /* 財政の健全さの変動記録 [{turn, when, delta, reason}]。なぜ増減したかを後から追えるようにする */
     fiscMonthStart:46, /* 今月の初め時点の財政の健全さ（前月比の計算用） */
     fiscPrevDelta:0, /* 直近に確定した1か月分の財政の健全さの増減（前月比表示用） */
@@ -4543,6 +4564,9 @@ function newState(){
     lastRecruitTurn:-99, /* 直近に議員の引き抜き（入党勧誘）を実行したターン。月1回までの制限判定に使う。-99=未実施。旧セーブには無いので ensureRecruitFields で -99 を補う */
     recruitPromises:[], /* 引き抜き時に交わした約束 [{name, kind:"post"|"officer", postId, postName, from, fromName, turn}]。次の組閣（内閣改造含む）の確定時に履行／約束破りを判定する。旧セーブには無いので ensureRecruitFields で空配列を補う */
     partyOverrides:{}, /* 引き抜き・約束破り離党で所属が初期値から変わった議員の現在所属 {議員名: 党ID}。議員プールはページ再読み込みで初期状態に戻るため、セーブから所属を復元するために保持する。旧セーブには無いので ensureRecruitFields で空オブジェクトを補う */
+    lastMeetingTurn:-99, /* 直近に会談を実行したターン。月1回までの制限判定に使う（引き抜きとは独立した枠）。-99=未実施。旧セーブには無いので ensureMeetingFields で -99 を補う */
+    meetPromises:{}, /* 会談で得た政策協力の約束 {partyId: 交わしたターン}。次にその党の立場に近い政策を判断したときに消費され、その党の反発が和らぐ。旧セーブには無いので ensureMeetingFields で空オブジェクトを補う */
+    unityBuffUntil:-99, /* 自党幹部との会談で高まった党内結束の持続期限（ターン）。このターン以下では不祥事・失言イベントのダメージが和らぐ。旧セーブには無いので ensureMeetingFields で -99 を補う */
     pendingReshuffle:false,
     pendingDismissal:null, /* 更迭が決まった閣僚 {postId, postName, name, reason}。後任人事が必須 */
     eventCulprit:null, /* 進行中イベントで問題を起こした閣僚 {postId, postName, name} */
@@ -5725,6 +5749,7 @@ function beginSetup(pm){
     S.birthRate = 1.15; S.birthStart = 1.15; S.birthNewsMark = 1.15;
     /* 市場の指標も2024年秋の水準から始める（日経平均は3万8千円前後、ドル円は150円前後） */
     S.market = {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609, gdpNomStart:609, gdpNomPrev:609, nikkeiPrev:38200, fxPrev:150.3}; /* 名目GDPは2024年の実績水準（約609兆円）から始める */
+    S.debt = 1060; S.debtStart = 1060; /* 国債残高も2024年時点の水準（約1,060兆円）から始める */
   }
   /* 架空モードで政党を作った場合は、その党を通常の政党として登録してから議席を配る。
      定義は S.customPartyDef に保持され、セーブ・読み込みでも復元される */
@@ -6668,6 +6693,47 @@ function gdpScale(){
   if(typeof st!=="number" || !(st>0) || typeof cur!=="number" || !isFinite(cur)) return 1;
   return cur/st;
 }
+/* ---------------- 国債残高（通算表示） ----------------
+   国の借金（国債）の残高そのものを兆円で通算して持ち、黒字予算の成果が数字として
+   積み上がって見えるようにするための表示・記録専用の値。財政の健全さ（S.fisc）の
+   スコアや、予算・税収の計算式には一切使わない。
+   増減のタイミングは2つだけ：年度予算の確定時（その年の財政収支＝歳入−歳出総額の
+   赤字ぶん増え、黒字ぶん減る。budgetMetrics の bond＝歳出総額−歳入 がそのまま増減になる）と、
+   発足直後の補正予算の確定時（実質の財政負担＝新規国債−歳出見直し ぶん増減する。
+   補正後の国債依存度の試算 depAfter と同じ材料なので、既存の試算と矛盾しない） */
+function debtInitial(){ return (S && S.scenario==="2024") ? 1060 : 1100; } /* シナリオ別の初期残高（兆円） */
+function ensureDebtFields(){
+  if(!S) return;
+  const init = debtInitial();
+  if(typeof S.debtStart!=="number" || !isFinite(S.debtStart) || S.debtStart<=0) S.debtStart = init;
+  /* 国債残高より前のセーブには残高が無いので、開始時残高で補う。開始時比は±0から始まり、
+     読み込んだ直後の表示が崩れない（セーブ互換） */
+  if(typeof S.debt!=="number" || !isFinite(S.debt)) S.debt = S.debtStart;
+  S.debt = clamp(Math.round(S.debt*10)/10, 0, 5000);
+}
+function addDebt(delta){
+  ensureDebtFields();
+  S.debt = clamp(Math.round((S.debt + delta)*10)/10, 0, 5000);
+}
+function fmtDebt(v){ const r = Math.round(v*10)/10; return (r%1===0 ? Math.round(r).toLocaleString() : r.toFixed(1)) + "兆円"; } /* 名目GDPの表示（カンマ区切り）とそろえた残高の表記 */
+function debtDiff(){ ensureDebtFields(); return Math.round((S.debt - S.debtStart)*10)/10; } /* 政権開始時比（兆円）。プラス＝借金が増えた */
+function debtDiffText(){ const d = debtDiff(); return d===0 ? "±0兆円" : (d>0 ? "+" : "−") + fmtDebt(Math.abs(d)); }
+function debtGdpPctText(){
+  if(!S || !S.market || typeof S.market.gdpNom!=="number" || !(S.market.gdpNom>0)) return "";
+  return (S.debt / S.market.gdpNom * 100).toFixed(1) + "%";
+}
+/* 財政まわりの kv 行に出す残高の値：残高そのもの＋政権開始時比＋名目GDP比 */
+function debtKvValue(){
+  ensureDebtFields();
+  const pct = debtGdpPctText();
+  return `${fmtDebt(S.debt)}（政権開始時比 ${debtDiffText()}${pct?`／名目GDP比 ${pct}`:""}）`;
+}
+/* 月末の世論調査サマリーの指標行に、名目GDPと並べて添える分 */
+function debtPollSuffix(){
+  if(!S) return "";
+  ensureDebtFields();
+  return ` ／ 国債残高 ${fmtDebt(S.debt)}（開始時比 ${debtDiffText()}）`;
+}
 /* 市場の指標の月次変動。政権の「経済の調子（S.econ）」のその月の動き（政策・イベント・
    予算・景気ショックを含む月通算の変化量 econDrift）とゆるく連動させる：
    景気が上向けば株は上がりやすく円高に振れやすく、悪化すれば逆になる。
@@ -7488,6 +7554,206 @@ function settleRecruitPromises(){
   });
   S.recruitPromises = [];
   return notes.join("");
+}
+
+/* ---------------- 会談 ----------------
+   月に1回だけ使える面会の行動（引き抜きとは独立した月1回枠。S.lastMeetingTurn で判定）。
+   相手は2系統：
+   ・他党の党首（野党・連立パートナー）：その党との関係が改善する。野党は S.oppRel
+     （好感度）、連立パートナーは連立の関係度が対象。相手の立場（4軸）が自党に近く、
+     関係と支持率が伴えば「政策協力の約束」（S.meetPromises）が得られることがある。
+     約束は、次にその党の立場に近い政策を判断したときに applyIdeoPolicy の中で
+     消費され、その党の反発（不満票の受け皿化）が和らぎ、世間の受けも少し温まる。
+   ・自党の幹部（党役員・大物議員）：党内の結束が高まる。岩盤支持層の結束
+     （S.ideoCore）と党内基盤（S.partyRel）が少し上がり、結束の持続期間
+     （S.unityBuffUntil、今月を含む3か月）は不祥事・失言イベントのダメージが
+     applyEvent の中で和らぐ。
+   党内代表戦や派閥抗争のような対立の仕組みは作らない（結束は一方的に高まるだけ）。
+   効果はいずれも控えめで、約束も結束も無い状態では既存の計算に一切影響しない。
+   会談の使用状況・約束・結束の期限はセーブに保存される。旧セーブには新フィールドが
+   無いので、ensureMeetingFields で「無いもの」として補う */
+const MEETING_LIMIT_MSG = "今月の会談は既に実施済みです。会談は月に1回までで、翌月になれば再び呼びかけられます。";
+let meetingOwnCache = []; /* 会談画面に並べた自党幹部の並び（実行時はインデックスで引く） */
+function ensureMeetingFields(){
+  if(!S) return;
+  if(typeof S.lastMeetingTurn!=="number") S.lastMeetingTurn = -99;
+  if(!S.meetPromises || typeof S.meetPromises!=="object") S.meetPromises = {};
+  if(typeof S.unityBuffUntil!=="number") S.unityBuffUntil = -99;
+}
+function meetingUsedThisMonth(){ ensureMeetingFields(); return S.lastMeetingTurn === S.turn; }
+function unityBuffActive(){ ensureMeetingFields(); return S.turn <= S.unityBuffUntil; }
+/* 会談相手（他党）：両院に議席のある他党の党首。連立パートナーを先に、次に自党との
+   立場の近い順に並べる。関係値は野党＝好感度（oppRel）、パートナー＝連立の関係度 */
+function meetingPartyTargets(){
+  ensureApprovalFields();
+  const partners = coalitionPartnerIds();
+  return PARTIES.filter(p=>{
+    if(p.id===S.pmParty || p.id==="other") return false;
+    if(isDormantParty(p.id) || isNotFoundedParty(p.id)) return false;
+    if(((S.hrSeats[p.id]||0)+(S.hcSeats[p.id]||0)) <= 0) return false;
+    return true;
+  }).map(p=>{
+    const partner = partners.includes(p.id);
+    return { party:p, partner:partner,
+      leader: partyLeaderName(p.id),
+      dist: ideoDist(partyIdeo(S.pmParty), partyIdeo(p.id)),
+      rel: partner ? Math.round(coalitionRelOf(p.id)) : Math.round(oppRelOf(p.id)) };
+  }).sort((a,b)=> (a.partner===b.partner) ? (a.dist-b.dist) : (a.partner ? -1 : 1));
+}
+/* 会談相手（自党）：就任中の党役員（五役）と、自党の大物議員（当選回数・人気順に最大4人）。
+   首相本人と、役員と重なる人物は除く */
+function meetingOwnTargets(){
+  ensureOfficerFields();
+  const out = [];
+  const seen = new Set();
+  OFFICER_ROLES.forEach(r=>{
+    const o = officerOf(r.id);
+    if(o && o.name!==S.pmName && !seen.has(o.name)){
+      seen.add(o.name);
+      out.push({kind:"officer", roleId:r.id, roleName:r.name, name:o.name, person:o});
+    }
+  });
+  ministerPoolAll()
+    .filter(m=> m && !m.civilian && m.party===S.pmParty && m.name!==S.pmName && !seen.has(m.name))
+    .sort((a,b)=> (termsOf(b)-termsOf(a)) || ((b.pop||0)-(a.pop||0)))
+    .slice(0,4)
+    .forEach(m=>{ seen.add(m.name); out.push({kind:"heavy", roleId:null, roleName:"党内大物", name:m.name, person:m}); });
+  return out;
+}
+function meetingPartyCardHtml(t){
+  const p = t.party;
+  const used = meetingUsedThisMonth();
+  const promised = !!S.meetPromises[p.id];
+  return `<div class="pick" style="cursor:default">
+    <div class="avatar" style="background:${p.color}">${esc((t.leader||"")[0]||"")}</div>
+    <div class="grow"><h4 style="font-size:15px">${esc(t.leader)} <span class="tag">${esc(p.name)} 党首</span><span class="tag ${t.partner?"navy":""}">${t.partner?"連立パートナー":"野党"}</span>${promised?'<span class="tag red">政策協力の約束あり</span>':""}</h4>
+    <div class="desc">立ち位置：${esc(describeIdeo(partyIdeo(p.id)))}</div>
+    <div class="stat-chips"><span class="chip">${t.partner?"連立内の関係度":"関係（好感度）"} <b>${t.rel}</b></span><span class="chip">自党との立場の近さ <b>${t.dist<=1.5?"近い":t.dist<=2.5?"やや近い":t.dist<=3.4?"やや遠い":"遠い"}（距離 ${t.dist.toFixed(1)}）</b></span><span class="chip">両院議席 <b>${(S.hrSeats[p.id]||0)+(S.hcSeats[p.id]||0)}</b></span></div>
+    <button class="btn sub mt" ${used?"disabled":""} onclick="executeMeetingParty('${p.id}')">会談する</button>
+    </div></div>`;
+}
+function meetingOwnCardHtml(t, i){
+  const used = meetingUsedThisMonth();
+  const myP = partyById(S.pmParty);
+  const chips = t.kind==="officer"
+    ? `<span class="chip">${esc(officerRoleDef(t.roleId).abLabel)} <b>${officerAbility(t.person, t.roleId)}</b></span>`
+    : `<span class="chip">実務 <b>${effSkill(t.person)}</b></span><span class="chip">人気 <b>${t.person.pop}</b></span><span class="chip">${esc(termsLabel(t.person))}</span>`;
+  return `<div class="pick" style="cursor:default">
+    <div class="avatar" style="background:${myP?myP.color:"#666"}">${esc((t.name||"")[0]||"")}</div>
+    <div class="grow"><h4 style="font-size:15px">${esc(t.name)} <span class="tag navy">${esc(t.roleName)}</span>${t.person.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}</h4>
+    <div class="desc">${t.kind==="officer"?esc(officerRoleDef(t.roleId).desc):esc(profileLine(t.person))}</div>
+    <div class="stat-chips">${chips}</div>
+    <button class="btn sub mt" ${used?"disabled":""} onclick="executeMeetingOwn(${i})">会談する</button>
+    </div></div>`;
+}
+function renderMeeting(keepScroll){
+  ensureMeetingFields();
+  const used = meetingUsedThisMonth();
+  const targets = meetingPartyTargets();
+  const own = meetingOwnTargets();
+  meetingOwnCache = own;
+  const myP = partyById(S.pmParty);
+  const promiseNames = Object.keys(S.meetPromises||{}).map(pid=>{ const pp = partyById(pid); return pp ? pp.name : null; }).filter(Boolean);
+  show(`
+    <h2 class="section-title">会談 <small>党首・幹部との面会 ― 月1回まで</small></h2>
+    <div class="card mb">
+      <p class="mini">他党の党首や自党の幹部と、月に1回だけ会談の場を持てます（議員の引き抜きとは別の枠です）。</p>
+      <p class="mini mt"><b>他党の党首</b>と会うと、その党との関係が改善します。相手の立場が自党に近く、関係や支持率が伴えば、<b>政策協力の約束</b>が得られることもあります。約束のある党は、次にその党の立場に近い政策を判断したとき、表立った反発を控えて協力的な姿勢を見せます（約束はその判断で使われます）。連立パートナーの党首との会談は、連立内の関係の改善として扱われます。</p>
+      <p class="mini mt"><b>自党の幹部</b>と会うと、党内の結束が高まります。岩盤支持層の結束と党内基盤が少し固まり、今月を含む3か月間は、不祥事や失言が起きても党内がまとまって支えるため、政権へのダメージが和らぎます。</p>
+      ${used?`<p class="mini mt" style="color:var(--red);font-weight:700">${MEETING_LIMIT_MSG}</p>`:`<p class="mini mt"><b>今月はまだ会談できます。</b></p>`}
+      ${promiseNames.length?`<p class="mini mt"><b>政策協力の約束がある党：</b>${promiseNames.map(n=>esc(n)).join("、")}</p>`:""}
+      ${unityBuffActive()?`<p class="mini mt"><b>党内の結束が高まっている期間です</b>（あと${S.unityBuffUntil - S.turn + 1}か月。不祥事・失言のダメージが和らぎます）。</p>`:""}
+    </div>
+    <h2 class="section-title">他党の党首 <small>野党・連立パートナー</small></h2>
+    <div class="pick-list mb">${targets.length? targets.map(meetingPartyCardHtml).join("") : `<p class="mini">会談できる他党の党首がいません。</p>`}</div>
+    <h2 class="section-title">${esc(myP?myP.name:"自党")}の幹部 <small>党役員・大物議員</small></h2>
+    <div class="pick-list mb">${own.length? own.map((t,i)=>meetingOwnCardHtml(t,i)).join("") : `<p class="mini">会談できる自党の幹部がいません。</p>`}</div>
+    <button class="btn big mt" onclick="renderMain()">政権運営に戻る</button>
+  `, keepScroll ? {keepScroll:true} : undefined);
+}
+/* 他党の党首との会談の実行：関係の改善と、条件が合えば政策協力の約束までを行う。
+   月1回制限は、結果にかかわらず実行した時点で今月分を消費する */
+function executeMeetingParty(pid){
+  ensureMeetingFields();
+  if(meetingUsedThisMonth()){ alertInPage(MEETING_LIMIT_MSG); return; }
+  const t = meetingPartyTargets().find(x=>x.party.id===pid);
+  if(!t){ renderMeeting(); return; }
+  const p = t.party;
+  const leader = t.leader;
+  S.lastMeetingTurn = S.turn;
+  /* 関係の改善幅：立場の近さで基礎が変わり、関係が冷え切っている相手には歩み寄りの
+     余地が大きいぶん少し上乗せされる。最後に小さなばらつきを付ける */
+  let gain = 5 + (t.dist<=1.5 ? 4 : t.dist<=2.5 ? 2 : 0) + (t.rel<=-20 ? 2 : 0) + ri(-1,2);
+  gain = clamp(gain, 3, 12);
+  if(t.partner){
+    addCoalitionRel(pid, gain);
+    coalitionRelLogPush(pid, gain, `${leader}党首との会談で、連立内の意思疎通が進んだ`);
+  } else {
+    addOppRel(pid, gain);
+  }
+  /* 政策協力の約束：立場が近ければ得やすく、現在の関係と政権の支持率でも少し前後する。
+     すでに約束がある党とは新たに交わさない（約束は維持される） */
+  const hadPromise = !!S.meetPromises[pid];
+  let promised = false;
+  if(!hadPromise && t.dist <= 2.6){
+    const prob = clamp(0.78 - t.dist*0.20 + t.rel*0.005 + (S.approval-50)*0.003, 0.05, 0.92);
+    if(Math.random() < prob){ S.meetPromises[pid] = S.turn; promised = true; }
+  }
+  /* 世論の受け止め：野党とも対話する姿勢が、小さく評価されることがある */
+  let flavor = "";
+  if(Math.random() < 0.3){
+    applySegAll(0.4);
+    recordApproval(0.4, `${p.name}の${leader}党首との会談が、他党とも対話する柔軟な姿勢として好意的に受け止められた`);
+    flavor = "他党とも対話する首相の姿勢は、一部で好意的に受け止められている。";
+  }
+  S.policyLog.push({title:`${p.name}の${leader}党首と会談`, text:`首相が${p.name}の${leader}党首と会談し、政策課題について意見を交わした。同党との関係は改善した。${promised?`今後の政策判断では、立場の近い案件で${p.name}が協力する約束も得られた。`:hadPromise?"政策協力の約束は維持されている。":""}`});
+  setResume("main", {});
+  const mood = t.partner
+    ? "連立政権の運営をめぐり、率直な意見交換が行われたとされ、連立内の意思疎通は前進したとの見方が広がっている。"
+    : t.dist<=1.5
+    ? "政策課題ごとに意見を交わし、立場の近さもあって和やかな雰囲気だったと伝えられている。今後の国会運営で、部分的な協力に発展するかが注目される。"
+    : t.dist<=2.5
+    ? "懸案の政策をめぐって意見が交わされた。立場の違いは残るものの、対話の窓口が開かれたこと自体を評価する声が永田町に広がっている。"
+    : "立場の隔たりは大きく、具体的な一致点は限られたとみられる。それでも首脳同士が顔を合わせたこと自体が、政局の緊張緩和につながるとの見方も出ている。";
+  showTVNews({
+    band:"速報", kicker:"政局",
+    title:`首相、${esc(p.name)}の${esc(leader)}党首と会談`,
+    sub: promised ? `関係は改善 ― 政策協力の約束も` : hadPromise ? `関係は改善 ― 協力の約束は維持` : t.partner ? `連立内の意思疎通が前進` : `関係は改善 ― 対話の窓口が開く`,
+    body:`${esc(S.pmName)}首相は${esc(p.name)}の${esc(leader)}党首と会談し、政策課題について意見を交わしました。${mood}${promised?`${esc(p.name)}側からは、立場の近い政策案件では協力する用意があるとの約束も得られたとされ、今後の政策判断で同党の反発が和らぐことが期待されます。`:hadPromise?`以前に交わした政策協力の約束も、引き続き有効であることが確認されました。`:""}${flavor}`,
+    quoteWho: `${esc(p.short)}幹部`,
+    quote: t.partner ? "連立を組む以上、腹を割って話す場は大事だ" : t.dist<=2.5 ? "話し合いの場が持てたことは前向きに受け止めている" : "立場は違っても、対話そのものを否定はしない",
+    btn:"政権運営に戻る", fn:"renderMain()"
+  });
+}
+/* 自党の幹部との会談の実行：党内の結束を高める。岩盤の結束と党内基盤が少し上がり、
+   結束の持続期間（今月を含む3か月）は不祥事・失言のダメージが和らぐ */
+function executeMeetingOwn(i){
+  ensureMeetingFields();
+  if(meetingUsedThisMonth()){ alertInPage(MEETING_LIMIT_MSG); return; }
+  const t = meetingOwnCache[i];
+  if(!t || t.name===S.pmName){ renderMeeting(); return; }
+  S.lastMeetingTurn = S.turn;
+  const ability = t.kind==="officer" ? officerAbility(t.person, t.roleId)
+    : Math.round(((effSkill(t.person)||55) + (t.person.pop||50))/2);
+  const coreGain = 3 + (ability>=70 ? 1 : 0) + ri(0,1);
+  const relGain = 3 + ri(0,1);
+  S.ideoCore = clamp((S.ideoCore||55) + coreGain, 5, 97);
+  S.partyRel = clamp(S.partyRel + relGain, 0, 100);
+  S.unityBuffUntil = S.turn + 2;
+  const myP = partyById(S.pmParty);
+  S.policyLog.push({title:`${t.name}氏（${t.roleName}）と会談`, text:`首相が${myP?myP.name:"自党"}の${t.name}氏（${t.roleName}）と会談し、党内の結束を確認した。岩盤支持層の結束と党内基盤が少し固まった。`});
+  setResume("main", {});
+  show(`
+    <div class="newsflash mb"><div class="nf-k">党内会談</div><div class="nf-t">${esc(t.name)}氏と会談 ― 結束を確認</div></div>
+    <div class="card mb">
+      <p style="font-size:14.5px">${esc(S.pmName)}首相は${esc(myP?myP.name:"自党")}の${esc(t.name)}氏（${esc(t.roleName)}）と会談し、政権運営の方針と党内の結束を確認しました。日頃の不満や要望にも耳を傾けたとされ、党内の空気は引き締まったとの見方が広がっています。</p>
+      <div class="kv"><span>岩盤支持層の結束</span><b>${Math.round(S.ideoCore)}（+${coreGain}）</b></div>
+      <div class="kv"><span>党内基盤（自党の首相支持）</span><b>${Math.round(S.partyRel)}（+${relGain}）</b></div>
+      <div class="kv"><span>結束の持続</span><b>今月を含む3か月間、不祥事・失言のダメージが和らぐ</b></div>
+      <p class="mini mt">今月の会談は実施済みです。次に会談できるのは来月です。</p>
+    </div>
+    <button class="btn big" onclick="renderMain()">政権運営に戻る</button>
+  `);
 }
 
 /* 実在議員の勇退確率（1回の判定＝年次または選挙の節目ごと）：75〜79歳15%／80〜84歳40%／85〜89歳70%／90歳以上100%。
@@ -8738,7 +9004,7 @@ function confirmCabinet(first){
       body:`${esc(S.pmName)}新首相は組閣を終え、新内閣が正式に発足した。就任直後の世論調査で内閣支持率は${S.approval}%。
       官房長官には${esc(kanboName)}氏、財務大臣には${esc(zaimuName)}氏を起用。
       ${S.coalition?`連立を組む${esc(coalitionPartnerIds().map(id=>partyById(id).name).join("・"))}との関係維持と、山積する政策課題への対応が政権の行方を左右する。`:"単独過半数の安定した基盤のもと、政策運営の手腕が問われる。"}
-      次の衆院選まで最長${S.hrTermLeft}か月、参院選までは${S.hcTermLeft}か月。${genFx.note?" "+genFx.note:""}${scandalNote?" "+scandalNote:""}${newcomerNote?" "+newcomerNote:""}${offSpecNote?" "+offSpecNote:""}${recruitPromiseNotes?" "+recruitPromiseNotes:""}`,
+      次の衆院選まで最長${Math.max(0, S.hrTermLeft)}か月、参院選までは${Math.max(0, S.hcTermLeft)}か月。${genFx.note?" "+genFx.note:""}${scandalNote?" "+scandalNote:""}${newcomerNote?" "+newcomerNote:""}${offSpecNote?" "+offSpecNote:""}${recruitPromiseNotes?" "+recruitPromiseNotes:""}`,
       btn: S.pmCareer ? "次へ：新首相プロフィール" : "次へ：発足直後の補正予算へ", fn: S.pmCareer ? "showPmProfileFirst()" : "maybeStartSuppBudget()"
     });
   } else {
@@ -9604,10 +9870,11 @@ function showFiscalDetail(){
       ${S.budgetMetrics?`<div class="kv mt"><span>直近の予算の国債依存度</span><b>${S.budgetMetrics.dep.toFixed(1)}%（${fiscZoneName(budgetZones(S.budgetMetrics).overall)}）</b></div>
       <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支がこの数字の土台になる。</p>`}
       ${S.suppBudget && !S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>「${esc(S.suppBudget.modeName||"")}」／追加歳出${fmtT(S.suppBudget.total||0)}・新規国債${fmtT(S.suppBudget.bond||0)}（財政への影響 ${S.suppBudget.fiscDelta>=0?"+":""}${S.suppBudget.fiscDelta}）</b></div>`:S.suppBudget&&S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>組まなかった（見送り）</b></div>`:""}
+      <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">この数字は何？</h3>
-      <p class="mini" style="font-size:13px;color:var(--ink)">国の財布にどれだけ余裕があるかを、0〜100の数字にしたものです。高いほど健全で、低いほど借金（国債）に頼った危うい状態です。借金そのものが即アウトではありませんが、頼りすぎると利払いが膨らんで、将来ほかの政策に使えるお金が減っていきます。健全さが30を割ると利払いの重さが景気の足も引っ張り始めます。</p>
+      <p class="mini" style="font-size:13px;color:var(--ink)">国の財布にどれだけ余裕があるかを、0〜100の数字にしたものです。高いほど健全で、低いほど借金（国債）に頼った危うい状態です。借金そのものが即アウトではありませんが、頼りすぎると利払いが膨らんで、将来ほかの政策に使えるお金が減っていきます。健全さが30を割ると利払いの重さが景気の足も引っ張り始めます。なお「国債残高」は借金の総額そのものの通算で、年度予算の財政収支（歳入−歳出）が赤字の年に増え、黒字の年に減ります。補正予算で国債を追加発行したときも増減します。黒字予算を続ければ残高が目に見えて減っていくので、立て直しの手応えはこの数字で確認できます。</p>
       <h3 style="font-size:16px" class="mt">最近の動き（なぜ今この数字なのか）</h3>
       ${logs.length? logs.map(l=>`<div class="fisc-log-item ${l.delta>0?"up":"down"}"><span class="tiny">${esc(l.when)}</span> <span class="fd ${l.delta>0?"up":"down"}">${fiscDeltaText(l.delta)}</span><div class="fr">${esc(l.reason)}</div></div>`).join("") : `<p class="mini">まだ目立った変動は記録されていない。就任時の46から大きくは動いていない。</p>`}
     </div>
@@ -9685,6 +9952,7 @@ function renderMain(){
   ensureGrowthFields();
   ensureBirthFields();
   ensureMarketFields();
+  ensureDebtFields();
   ensureDisapprovalFields();
   const pmP = partyById(S.pmParty);
   const govHR = totalGovHR(), govHC = totalGovHC();
@@ -9710,6 +9978,9 @@ function renderMain(){
       <div class="stat-cell"><div class="k">経済の調子（総合）</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div><div class="mini">政策と市場の動きで毎月変動する</div></div>
     </div>`;
   const pendingItems = mainPendingItems();
+  ensureMeetingFields();
+  const meetPromiseNames = Object.keys(S.meetPromises||{}).map(pid=>{ const pp = partyById(pid); return pp ? pp.name : null; }).filter(Boolean);
+  const unityLeft = (typeof S.unityBuffUntil==="number" && S.turn <= S.unityBuffUntil) ? (S.unityBuffUntil - S.turn + 1) : 0;
   const opsPanel = `
   <h2 class="section-title" style="margin-top:10px">今月の政権運営 <small>${S.year}年${S.month}月</small></h2>
   ${S.suppPending && !S.suppDone ? `<div class="card mb" style="border-color:var(--red)">
@@ -9746,6 +10017,8 @@ function renderMain(){
   <p class="mini mt">大臣候補プールは、組閣・内閣改造で大臣に選べる与党議員の一覧。選挙で当選させた擁立候補や、新党のメンバーもここに加わる。</p>
   <button class="btn sub big mt" ${recruitUsedThisMonth()?"disabled":""} onclick="renderRecruit()">議員の引き抜き（入党勧誘）${recruitUsedThisMonth()?" ― 今月は実施済み":""}</button>
   <p class="mini mt">無所属・野党・連立パートナーの議員に自党への入党を持ちかけられる（月1回まで）。大臣ポストや党役員の約束を出すと成功率は上がるが、次の組閣で約束を果たせないと、約束破りとして本人が離党したり支持率が下がったりする。${(S.recruitPromises&&S.recruitPromises.length)?`<b>履行待ちの約束：${S.recruitPromises.map(pr=>`${esc(pr.name)}氏（${pr.kind==="post"?esc(pr.postName||"大臣ポスト"):"党役員"}）`).join("、")}</b>`:""}</p>
+  <button class="btn sub big mt" ${meetingUsedThisMonth()?"disabled":""} onclick="renderMeeting()">会談（他党の党首・自党の幹部と会う）${meetingUsedThisMonth()?" ― 今月は実施済み":""}</button>
+  <p class="mini mt">月に1回、野党や連立パートナーの党首、自党の幹部と会談できる。他党の党首と会うとその党との関係が改善し、立場が近ければ政策協力の約束が得られることもある（約束は、次にその党の立場に近い政策を判断したときに効く）。自党の幹部と会うと党内の結束が高まり、しばらくの間、不祥事や失言のダメージが和らぐ。${meetPromiseNames.length?`<b>政策協力の約束：${meetPromiseNames.map(n=>esc(n)).join("、")}</b>`:""}${unityLeft?`<b>党内の結束が高まっている（あと${unityLeft}か月）</b>`:""}</p>
   <p class="mini mt">連立の見直しでは、通常の月でも自分から新しい党を連立に誘ったり（最大4党＝五党連立まで）、現在のパートナーを外したりできる。各パートナーの不満の理由と改善策は、見直し画面の「関係の内訳」で確認できる。実行するとその月の行動を消費し、次に見直せるのは3か月後から。${coalitionReviewReady()?"":`（前回の見直しから間がなく、あと${coalitionReviewWaitMonths()}か月は実行できない）`}</p>
   ${!canDissolve?`<p class="tiny mt">※ 解散は就任直後の一定期間は行えない設定です</p>`:""}
   <p class="mini mt">解散すれば支持率の高いうちに勝負できるが、負ければ退陣。参院選は解散できず、必ずやってくる。</p>
@@ -9757,6 +10030,7 @@ function renderMain(){
     <h3 style="font-size:17px">財政の健全さ ${zoneBadge(fiscZoneOf(S.fisc))}</h3>
     <div class="kv"><span>財政の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneOf(S.fisc)==="danger"?"危険ゾーン":fiscZoneOf(S.fisc)==="caution"?"注意ゾーン":"安全圏"}）</b></div>
     <div class="kv"><span>前月比・直近の動き</span><b style="text-align:right;max-width:62%">${fiscCardSubHtml()}</b></div>
+    <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
     ${S.budgetMetrics?`<div class="kv"><span>直近の予算の国債依存度</span><b>${S.budgetMetrics.dep.toFixed(1)}%</b></div>
     <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>
     <div class="kv"><span>直近の予算の歳出総額</span><b>${fmtT(S.budgetMetrics.total)}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支が決まる。</p>`}
@@ -9838,8 +10112,8 @@ function renderMain(){
     </div>
     ${fiscZoneOf(S.fisc)==="danger"?`<button class="fisc-warn" onclick="showFiscalDetail()">財政が危険ゾーンに入っている（健全さ ${Math.round(S.fisc)}）。理由と立て直し方を確認する ›</button>`:""}
     <div class="countdown">
-      <div class="cd ${S.hrTermLeft<=6?"urgent":""}"><span>衆院選（任期満了）まで</span><b>${S.hrTermLeft}か月</b></div>
-      <div class="cd ${S.hcTermLeft<=3?"urgent":""}"><span>参院選まで</span><b>${S.hcTermLeft}か月</b></div>
+      <div class="cd ${S.hrTermLeft<=6?"urgent":""}"><span>衆院選（任期満了）まで</span><b>${Math.max(0, S.hrTermLeft)}か月</b></div>
+      <div class="cd ${S.hcTermLeft<=3?"urgent":""}"><span>参院選まで</span><b>${Math.max(0, S.hcTermLeft)}か月</b></div>
     </div>
     ${S.twisted?`<div class="twist-banner">ねじれ国会：参院は野党が多数。法案の成立率が下がり、野党との妥協が必要になっている</div>`:""}
     ${coalitionPartnerIds().filter(pid=>coalitionRelOf(pid) < 35).map(pid=>{ const rel = Math.round(coalitionRelOf(pid)); const graced = S.coalitionGrace && typeof S.coalitionGrace[pid]==="number"; return `<div class="twist-banner">${graced || rel<=8 ? `⚠ 連立パートナーの${esc(partyById(pid).name)}に離脱の予兆（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。改善策：${esc(coalitionHintText(pid))} ― 連立の見直し画面の「関係の内訳」で詳細を確認できる` : `連立パートナーの${esc(partyById(pid).name)}との関係が悪化している（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。離脱されれば政権が揺らぐ ― 見直し画面の「関係の内訳」で理由と改善策を確認できる`}</div>`; }).join("")}
@@ -10201,6 +10475,10 @@ function confirmBudget(){
   S.budgetVer = 2;
   S.budgetMetrics = m;
   S.budgetDone = true;
+  /* 国債残高の通算：その年の財政収支（歳入−歳出総額）の赤字ぶん残高が増え、黒字ぶん減る。
+     m.bond（＝歳出総額−歳入、国債発行額。マイナスなら剰余）がそのまま残高の増減になる。
+     表示・記録専用で、財政の健全さや予算・税収の計算には使わない */
+  addDebt(m.bond);
   let notes = [];
   let partyDelta = 0; const coalDeltas = {};
   BUDGET_FIELDS.forEach(f=>{
@@ -10265,7 +10543,7 @@ function confirmBudget(){
     ? `${S.year}年度予算の編成で低下。国債依存度${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）・基礎的財政収支${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}と、借金への依存が高まった`
     : `${S.year}年度予算の編成で改善。国債依存度${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）・基礎的財政収支${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}と、借金への依存を抑えた`);
   const top2 = BUDGET_FIELDS.slice().sort((a,b)=>S.budget[b.id]-S.budget[a.id]).slice(0,2);
-  S.policyLog.push({title:`${S.year}年度予算を決定`, text:`歳出総額${fmtT(m.total)}、国債発行${m.bond>0?fmtT(m.bond):"なし"}（依存度${m.dep.toFixed(1)}%、${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）。配分の柱：${top2.map(f=>f.name).join("・")}。${notes.join("。")}`});
+  S.policyLog.push({title:`${S.year}年度予算を決定`, text:`歳出総額${fmtT(m.total)}、国債発行${m.bond>0?fmtT(m.bond):"なし"}（依存度${m.dep.toFixed(1)}%、${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）。配分の柱：${top2.map(f=>f.name).join("・")}。${notes.join("。")}。国債残高は${fmtDebt(S.debt)}（政権開始時比 ${debtDiffText()}）になった`});
   const _segDeltaBudgetDec = segDeltaSince(_segSnapBudget);
   if(Math.abs(_segDeltaBudgetDec.avg) >= 0.3){
     recordApproval(_segDeltaBudgetDec.avg, _segDeltaBudgetDec.avg > 0
@@ -10276,7 +10554,7 @@ function confirmBudget(){
   showPaper({
     kicker:"速報", title:`${S.year}年度予算が成立へ`, sub: z.overall==="danger" ? "国債依存度の高さに懸念広がる" : "配分の重点は " + top2[0].name,
     body:`政府は${S.year}年度予算を決定した。歳出総額は${fmtT(m.total)}で、社会保障${fmtT(S.budget.welfare)}、地方${fmtT(S.budget.local)}、子育て・教育${fmtT(S.budget.child)}、防衛${fmtT(S.budget.defense)}など。
-    税収などの歳入${fmtT(m.revenue)}では足りず、国債を${m.bond>0?fmtT(m.bond):"発行せず"}まかなう。国債依存度は${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）、基礎的財政収支は${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}の見込みだ。
+    税収などの歳入${fmtT(m.revenue)}では足りず、国債を${m.bond>0?fmtT(m.bond):"発行せず"}まかなう。国債依存度は${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）、基礎的財政収支は${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}の見込みだ。国債残高は${fmtDebt(S.debt)}（政権開始時比 ${debtDiffText()}）となった。
     ${notes.join("。")}。
     ${S.twisted?"ただし参院はねじれ国会のため、審議の行方には不透明感が残る。":""}`,
     btn:"政権運営に戻る", fn:"renderMain()"
@@ -10562,11 +10840,14 @@ function confirmSuppBudget(){
   recordFisc(fiscApplied, fiscApplied < 0
     ? `発足直後の補正予算（${mode.name}）で低下。追加歳出${fmtT(m.allocated)}のうち国債${fmtT(m.bond)}を新規発行し、年間の国債依存度は${m.depAfter.toFixed(1)}%に上がる見込み`
     : `発足直後の補正予算（${mode.name}）で改善。追加歳出${fmtT(m.allocated)}に対し国債の発行を${fmtT(m.bond)}に抑え${m.extraSaving?`、既存歳出の見直し${fmtT(m.extraSaving)}も進めた`:"、既存予算の見直しでまかなった"}`);
+  /* 国債残高の通算：補正予算の実質の財政負担（新規国債−歳出見直し）ぶん残高が増減する。
+     補正後の国債依存度の試算（depAfter）と同じ材料で、表示・記録専用 */
+  addDebt(m.netBond);
   S.suppBudget = {mode: suppMode, modeName: mode.name, alloc: Object.assign({}, suppDraft), total: m.allocated, bond: m.bond, netBond: m.netBond, depAfter: m.depAfter, fiscDelta: fiscApplied, when: `${S.year}年${S.month}月`};
   S.suppDone = true;
   S.suppPending = false;
   const top2 = BUDGET_FIELDS.slice().sort((a,b)=>(suppDraft[b.id]||0)-(suppDraft[a.id]||0)).filter(f=>(suppDraft[f.id]||0)>0).slice(0,2);
-  S.policyLog.push({title:"発足直後の補正予算を決定", text:`方向性は「${mode.name}」。追加歳出${fmtT(m.allocated)}（新規国債${fmtT(m.bond)}）、重点は${top2.length?top2.map(f=>f.name).join("・"):"なし"}。財政の健全さは${fiscApplied>=0?"+":""}${fiscApplied}、経済の調子は${Math.round(S.econ)}になった。`});
+  S.policyLog.push({title:"発足直後の補正予算を決定", text:`方向性は「${mode.name}」。追加歳出${fmtT(m.allocated)}（新規国債${fmtT(m.bond)}）、重点は${top2.length?top2.map(f=>f.name).join("・"):"なし"}。財政の健全さは${fiscApplied>=0?"+":""}${fiscApplied}、経済の調子は${Math.round(S.econ)}になった。国債残高は${fmtDebt(S.debt)}（政権開始時比 ${debtDiffText()}）になった。`});
   const _segDeltaSupp = segDeltaSince(_segSnapSupp);
   if(Math.abs(_segDeltaSupp.avg) >= 0.3){
     recordApproval(_segDeltaSupp.avg, _segDeltaSupp.avg > 0
@@ -11348,7 +11629,23 @@ function applyEvent(evid, idx){
     if(k.debate>=72){ applySegAll(_scaleDelta(2)); extraMsg=`官房長官の${k.name}氏の答弁が安定し、政権へのダメージを防いだ。`; }
     else if(k.debate<58){ applySegAll(_scaleDelta(-2)); extraMsg=`官房長官の${k.name}氏の答弁が不安定で、批判を招いた。`; }
   }
-  applySeg(_scaleEff(eff));
+  /* 党内結束（自党幹部との会談の効果）が続いている間は、不祥事・失言の場面でも
+     党内がまとまって政権を支えるため、支持へのダメージが和らぐ（マイナス分だけ7割に）。
+     結束が無い通常のプレイでは _effSeg は従来の _scaleEff(eff) と同一になる */
+  let _effSeg = _scaleEff(eff);
+  let _unityNote = "";
+  if(ev.scandal && typeof S.unityBuffUntil==="number" && S.turn <= S.unityBuffUntil){
+    const _soften = (obj)=>{ if(!obj || typeof obj!=="object") return obj; const r = {}; Object.keys(obj).forEach(k=>{ const val = obj[k]; r[k] = (typeof val==="number" && val<0) ? Math.round(val*0.7*10)/10 : val; }); return r; };
+    const _soft = {};
+    Object.keys(_effSeg).forEach(k=>{
+      const val = _effSeg[k];
+      if(k==="seg" && val && typeof val==="object") _soft[k] = _soften(val);
+      else _soft[k] = (typeof val==="number" && val<0 && (k==="all" || SEGMENTS.some(g=>g.id===k))) ? Math.round(val*0.7*10)/10 : val;
+    });
+    _effSeg = _soft;
+    _unityNote = " 党内の結束が固まっていたこともあり、政権へのダメージは和らいだ。";
+  }
+  applySeg(_effSeg);
   if(o.fisc){
     const _fiscBeforeEvent = S.fisc;
     /* イベント支出による低下もゆるやかにする（マイナスは圧縮して効かせる。圧縮率は難易度で変わり、ふつうは従来の0.68倍） */
@@ -11380,7 +11677,7 @@ function applyEvent(evid, idx){
     else if(coreD>=2) ideoNote = "自党の色に合う対応で、岩盤支持層の結束が強まった。";
     else if(centerD>=1.5 && coreD<0) ideoNote = "中間層には届いたが、自党の岩盤はやや冷めた。";
   }
-  const msg = o.msg + (extraMsg? " "+extraMsg : "") + (ideoNote? " "+ideoNote : "");
+  const msg = o.msg + (extraMsg? " "+extraMsg : "") + (ideoNote? " "+ideoNote : "") + _unityNote;
   const culprit = (ev.scandal && S.eventCulprit) ? S.eventCulprit : null;
   /* ゲーム内で起きた不祥事は、その議員の履歴として記録する（実在の不祥事は書かない）。
      履歴は組閣・改造のカードに表示され、再発リスクと再起用時の反応に効く */
@@ -11553,7 +11850,10 @@ function endMonth(policyMsg, eventMsg){
   if(S.year!==_prevYear) rosterTurnover("year"); /* 年が替わる節目でも顔ぶれは少しずつ入れ替わる */
   processScandalFading(); /* 不祥事の風化：4年が経過した記録はここで一度だけ知らせる */
   if(S.month===4) S.budgetDone = false;
-  S.hrTermLeft--; S.hcTermLeft--;
+  /* 選挙カウンタは0で止める。両院の選挙が同じ月に重なると片方が処理待ちのまま
+     残るため、0未満まで進ませると「選挙まで−1か月」と表示されてしまう */
+  S.hrTermLeft = Math.max(0, S.hrTermLeft - 1);
+  S.hcTermLeft = Math.max(0, S.hcTermLeft - 1);
   /* 財政の前月比を確定させる：この1か月で健全さがどれだけ動いたかをメイン画面と詳細で見せる */
   ensureFiscFields();
   S.fiscPrevDelta = Math.round((S.fisc - S.fiscMonthStart)*10)/10;
@@ -11664,7 +11964,7 @@ function showPoll(policyMsg, eventMsg){
       <p class="mini mt">支持率が下がった分がすべて不支持に回るわけではなく、「わからない・その他」へ流れる分もある。不支持は野党支持の厚みや不祥事への不満がたまるほど上がりやすい。</p>
       <h3 style="font-size:16px" class="mt">政党支持率（上位）</h3>
       ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${clamp(S.partySupport[p.id]*1.34,2,100)}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
-      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円`:""}</div>
+      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円`:""}${debtPollSuffix()}</div>
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
       <div class="kv"><span>この1か月の増減</span><b>${fiscDeltaText(S.fiscPrevDelta||0)}</b></div>
@@ -12378,7 +12678,7 @@ function confirmDissolve(){
     <div class="newsflash mb"><div class="nf-k">重大な決断</div><div class="nf-t">衆議院の解散</div></div>
     <div class="card">
       <p style="font-size:14.5px">現在の内閣支持率は <b>${S.approval}%</b>、自党の支持率は <b>${S.partySupport[S.pmParty].toFixed(1)}%</b>。
-      解散すれば今の勢いで勝負できるが、議席を減らせば退陣は避けられない。任期満了（あと${S.hrTermLeft}か月）を待つ選択もある。</p>
+      解散すれば今の勢いで勝負できるが、議席を減らせば退陣は避けられない。任期満了（あと${Math.max(0, S.hrTermLeft)}か月）を待つ選択もある。</p>
       <button class="btn red big" onclick="doDissolve()">解散する ― 国民に信を問う</button>
       <button class="btn ghost big mt" onclick="renderMain()">解散しない</button>
     </div>
@@ -13681,6 +13981,17 @@ function renderElectionResult(){
     btn:"結果を受け止める", fn:"afterElection()"
   });
 }
+/* 選挙が終わって政権運営へ戻る際の共通の入口。
+   両院の選挙が同じ月に重なった場合、片方の選挙が終わった時点でもう片方の
+   カウンタが0以下のまま残っていることがある。その場合はメイン画面へ戻らず、
+   続けてその選挙を開始する（選挙チェック postCrisisCheck と同じく参院を先に判定する）。
+   選挙後にメイン画面へ戻る経路（afterElection の各分岐・連立組み替え・
+   少数与党の立て直し）は、すべてここを通すこと */
+function returnFromElection(){
+  if(S.hcTermLeft <= 0){ startElection("hc"); return; }
+  if(S.hrTermLeft <= 0){ startElection("hr", false); return; }
+  renderMain();
+}
 function afterElection(){
   const r = electionCtx.result;
   if(r.isHR){
@@ -13696,7 +14007,7 @@ function afterElection(){
       setResume("main", {});
       showPaper({kicker:"速報", title:"政権継続が決定", sub:`内閣支持率は${S.approval}%`,
         body:`選挙を乗り切った政権は、改めて政策運営に臨む。総選挙後の総辞職と再指名を経て、新たに${esc(cabinetName())}が発足した。勝った選挙の勢いを、どこまで数字に変えられるか。`,
-        btn:"政権運営に戻る", fn:"renderMain()"});
+        btn:"政権運営に戻る", fn:"returnFromElection()"});
     } else if(r.afterGov >= r.majority - 45 && S.pmParty){
       /* 連立組み替えの選択肢 */
       const partners = PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && !coalitionPartnerIds().includes(p.id) && coalitionPartnerIds().length<COALITION_MAX_PARTNERS && coalitionInvitable(p))
@@ -13725,20 +14036,20 @@ function afterElection(){
       setResume("main", {});
       showPaper({kicker:"速報", title:"ねじれ国会が誕生", sub:"法案成立には野党の協力が不可欠に",
         body:"参院で与党が過半数を割り、ねじれ国会となった。今後の法案は参院での修正や野党との妥協なしには成立しにくくなり、政策の効果にも影響が出る。退陣は免れたが、政権運営の難易度は跳ね上がった。",
-        btn:"政権運営に戻る", fn:"renderMain()"});
+        btn:"政権運営に戻る", fn:"returnFromElection()"});
     } else {
       if(!S.twisted && wasTwisted) applySegAll(2);
       setResume("main", {});
       showPaper({kicker:"速報", title: S.twisted? "参院選を乗り切るも、ねじれは継続":"参院選で与党が勝利", sub:`与党は参院で${r.afterGov}議席`,
         body: S.twisted? "ねじれ状態は続くが、政権は当面の危機を脱した。" : "両院で与党が基盤を固め、政権運営に余裕が生まれた。",
-        btn:"政権運営に戻る", fn:"renderMain()"});
+        btn:"政権運営に戻る", fn:"returnFromElection()"});
     }
   }
   electionCtx = null;
 }
 function regroupCoalition(partyId){
   const slot = addCoalitionPartner(partyId, coalitionStability(partyId), S.turn);
-  if(!slot){ electionCtx = null; renderMain(); return; }
+  if(!slot){ electionCtx = null; returnFromElection(); return; }
   if(slot==="second" || slot==="third" || slot==="fourth") S.coalitionHist.push(`選挙後、${partyById(partyId).name}も連立に加わった${coalitionFrameLabel(coalitionPartnerIds().length)}`);
   else S.coalitionHist.push(`選挙後、${partyById(partyId).name}と新たに連立を組んだ`);
   S.twisted = totalGovHC() < Math.floor(HC_TOTAL/2)+1;
@@ -13750,7 +14061,7 @@ function regroupCoalition(partyId){
   setResume("main", {});
   showPaper({kicker:"速報", title:"連立政権が再スタート", sub:`${esc(partyById(partyId).name)}が政権に参画`,
     body:`新しい連立の枠組みで政権は存続することになった。${esc(cabinetName())}の発足となる。パートナーの意向への配慮が、これまで以上に政権運営の鍵になる。${esc(partyById(partyId).name)}の議員は、これからの組閣・内閣改造で閣僚候補に加わる。`,
-    btn:"政権運営に戻る", fn:"renderMain()"});
+    btn:"政権運営に戻る", fn:"returnFromElection()"});
 }
 
 /* ---------------- 少数与党スタートの立て直し（1回目の衆院選敗北時） ----------------
@@ -13837,7 +14148,7 @@ function finishMinorityRecovery(title, body){
   electionCtx = null;
   setResume("main", {});
   showPaper({kicker:"速報", title:title, sub:`内閣支持率は${S.approval}%`,
-    body:body, btn:"政権運営に戻る", fn:"renderMain()"});
+    body:body, btn:"政権運営に戻る", fn:"returnFromElection()"});
 }
 function recoveryExpandCoalition(pid){
   ensureRecoveryFields();
@@ -14331,6 +14642,12 @@ function migrateSaveData(s){
     }
     if(s.oppRel && typeof s.oppRel === "object") delete s.oppRel["kyoiku"];
   }
+  /* 選挙カウンタのマイナス補正：両院の選挙が同じ月に重なった旧バージョンでは、
+     片方の選挙が取り残されてカウンタが −1 まで進んだセーブが存在する。
+     0 に戻しておけば、次の選挙チェック（月末処理の後）でその選挙が発火する。
+     冪等なので履歴スナップショットへ適用しても安全 */
+  if(typeof s.hrTermLeft === "number" && s.hrTermLeft < 0) s.hrTermLeft = 0;
+  if(typeof s.hcTermLeft === "number" && s.hcTermLeft < 0) s.hcTermLeft = 0;
   return s;
 }
 function loadSave(){
@@ -14401,6 +14718,8 @@ function resumeGame(){
      そのまま続けられるようにする（約束データが無いセーブは「無いもの」として読み込む）。
      あわせて、引き抜きで所属が変わった議員はセーブ側の記録から所属を復元する */
   if(typeof ensureRecruitFields==="function"){ ensureRecruitFields(); applyPartyOverrides(); }
+  /* 会談より前のセーブには、会談まわりの新フィールドをデフォルトで補ってそのまま続けられるようにする（今月は未実施・約束なし・結束なしとして読み込む） */
+  if(typeof ensureMeetingFields==="function") ensureMeetingFields();
   /* 少数与党スタートの立て直しより前のセーブには、新フィールドをデフォルト（立て直し対象外）で補ってそのまま続けられるようにする */
   if(typeof ensureRecoveryFields==="function") ensureRecoveryFields();
   /* 16ポスト化・内閣の代数より前のセーブには、新ポストを空席として補い、代数まわりもデフォルトで補う */
@@ -14427,6 +14746,8 @@ function resumeGame(){
   if(typeof ensureBirthFields==="function") ensureBirthFields();
   /* 経済指標（市場の動向）より前のセーブには、指標フィールドをシナリオ別の初期値で補ってそのまま続けられるようにする */
   if(typeof ensureMarketFields==="function") ensureMarketFields();
+  /* 国債残高より前のセーブには、残高と開始時残高をシナリオ別の初期値で補ってそのまま続けられるようにする（開始時比は±0から始まる） */
+  if(typeof ensureDebtFields==="function") ensureDebtFields();
   /* 補正予算より前のセーブ（すでに進行中の政権）では、さかのぼって補正予算を出さない。
      suppPending が無い旧セーブは「対象外」として倒し、補正予算つきセーブはそのまま値を保持する */
   if(S.suppPending===undefined && S.suppDone===undefined){ S.suppPending = false; S.suppDone = true; S.suppBudget = null; }
