@@ -2268,6 +2268,7 @@ function applyScenario(id){
         if(S.hcSeats[pid]==null) S.hcSeats[pid] = 0;
         if(S.partySupport[pid]==null) S.partySupport[pid] = p.support;
       });
+      ensureSupportPool(); /* 補った党の支持も含め、全党＋無党派＝100％にそろえ直す */
     }
   }
   /* 所属の初期値を取り直し、首相候補リストを作り直す */
@@ -4664,6 +4665,8 @@ function newState(){
     lastReshuffleTurn:-1, /* 最後に組閣・内閣改造を確定したターン（＝月）。内閣改造は月に1回までの制限判定に使う。-1=未実施。旧セーブには無いので ensureCabinetFields で -1 を補う（＝今月は未実施として読み込む） */
     histMilestones:[], /* 在任日数で歴代トップ5を超えたことを報じた済みの元首相名（1政権で各1回だけ報じる） */
     hrSeats:{}, hcSeats:{}, partySupport:{},
+    indepSupport:0, /* 無党派（支持政党なし）の支持率。活動中の全党の支持率と合わせて常に100％になるよう、増減はすべて無党派や他党との移動として処理する（addPartySupport／normalizeSupportState）。この仕組みより前のセーブには無いので、読み込み時に休眠党を除いた合計から補正する */
+    supportStart:null, indepStart:null, /* 政権発足時点の各党・無党派の支持率（選挙情勢メモの「発足時比」用。作成政党が無党派や近い党から取り込んだ後の値で記録する。旧セーブでは null のまま、表示側が各党の初期値で代替する） */
     hrTermLeft:40, hcTermLeft:14, /* 次の選挙までの月数 */
     hrDissolved:false,
     twisted:false,
@@ -5124,6 +5127,7 @@ function restoreUndo(e){
     if(S && typeof normalizePolicyState==="function") normalizePolicyState();
     if(S && typeof ensureSuppFields==="function") ensureSuppFields();
     if(S && typeof ensureDynamicParties==="function") ensureDynamicParties();
+    if(S) ensureSupportPool(); /* 巻き戻し先でも全党＋無党派＝100％にそろえる */
     if(S && typeof ensureApprovalFields==="function") ensureApprovalFields();
     if(S && typeof ensureGrowthFields==="function") ensureGrowthFields();
     /* 引き抜き（入党勧誘）より前のスナップショットにも新フィールドを補い、所属の復元を行う */
@@ -5906,6 +5910,18 @@ function beginSetup(pm){
     registerCustomPartyDef(pm.customParty);
   }
   PARTIES.forEach(p=>{ S.hrSeats[p.id]=p.hr; S.hcSeats[p.id]=p.hc; S.partySupport[p.id]=p.support; });
+  /* 支持率プールの確定：活動中の全党＋無党派＝100％から始める。作成政党がある場合は、
+     その支持率を上乗せにはせず、選挙で生まれる新党と同じく無党派と考えの近い政党から
+     取り込んでまかなう（議席を比例圧縮するのとそろえた扱い） */
+  const _cpTarget = pm.customParty ? S.partySupport[CUSTOM_PARTY_ID] : null;
+  if(pm.customParty) delete S.partySupport[CUSTOM_PARTY_ID];
+  ensureSupportPool();
+  if(pm.customParty){
+    S.partySupport[CUSTOM_PARTY_ID] = 0;
+    fundNewPartySupport(CUSTOM_PARTY_ID, _cpTarget);
+  }
+  S.supportStart = Object.assign({}, S.partySupport);
+  S.indepStart = S.indepSupport;
   /* 作成政党の議席ぶん他党を比例圧縮し、両院の合計を定数（465／248）にそろえる */
   if(pm.customParty) fitCustomPartySeats(pm.customParty);
   S.pmName = pm.name; S.pmParty = pm.party; S.pmSkill = pm.skill; S.pmPop = pm.pop;
@@ -9385,15 +9401,173 @@ function showTVNews(o){
    旧仕様と違い、上限付近でも差がつき続け、1党だけ際限なく膨らむこともない。
    下げ側は逓減しない。下限は0.2で統一（小政党が消滅しきらないための床） */
 const SUPPORT_CAP = 75;
+const SUPPORT_FLOOR = 0.2;
 function supportGainFactor(cur){
   return clamp(1 - Math.max(0, (cur || 0) - 30) / 55, 0.15, 1);
 }
-function addPartySupport(pid, delta){
+/* ---------------- 政党支持率の総量保存（全党＋無党派＝100％） ----------------
+   プレイヤー指摘（2026-12-10「支持率の計算が合わない」）への本体修正。
+   従来は各党の支持率が別々に増減し、合計を100％に収める処理がなかったため、
+   長期プレイや新党の登場が重なると全党の合計が100％を超えたり、表示されない
+   休眠党の支持率まで無党派の残り計算に入ったりしていた。
+   いまは無党派（支持政党なし）を S.indepSupport として明示的に持ち、支持率の
+   増減はすべて「移動」として処理する：
+   ・党が伸びる分は、まず無党派から取り込む。無党派が足りない分は、他党が
+     下限（0.2）を超えて持っている支持から比例で移る（無からは増えない）
+   ・党が落とす分は無党派へ戻る。不人気政策や月次フローで「野党が受け皿になって
+     与党が落とす」ような対の処理は、無党派を経由して正味では党同士の移動になる
+   ・新党の登場時は、無党派と考えの近い政党から支持を取り込んで船出する
+     （fundNewPartySupport）。休眠した党の支持は無党派へ戻し、休眠党・未結党の
+     党は合計・表示・選挙計算のどこにも入れない
+   ・上限75％と逓減（supportGainFactor）、下限0.2で小政党が消えきらない考え方は
+     従来どおり。ただし上限・下限で止まった分は「動かなかった分」として扱い、
+     合計100％は崩れない
+   normalizeSupportState は旧セーブの読み込みと、党の補完などで生じたずれの
+   是正を兼ねる：休眠党・未結党・正体不明のキーの支持を除いたうえで、活動中の
+   全党の合計が100％以下なら残りを無党派とし、100％を超えていたら各党の
+   相対的な強さ（比）を保ったまま比例で100％以内へ収める（下限0.2に当たる
+   小政党は下限で止め、残りを他の党で比例配分し直す） */
+function supportInactiveIn(st, id){
+  if(st && st.scenario === "2024" && NOT_FOUNDED_PARTIES_2024.indexOf(id) >= 0) return true;
+  return !!(st && Array.isArray(st.dormantParties) && st.dormantParties.includes(id));
+}
+/* その状態で「存在する政党」のID集合。セーブ読み込み直後は新党がまだ PARTIES へ
+   復元されていないことがあるため、定義（newPartyDefs・customPartyDef）と
+   2024年シナリオ専用政党もあわせて見る。ここに無いキー（廃止した党の残りなど）は
+   支持率の合計に入れない */
+function knownSupportIds(st){
+  const ids = new Set(PARTIES.map(p=>p.id));
+  if(st && st.scenario === "2024") ONLY_2024_PARTY_IDS.forEach(id=>ids.add(id));
+  if(st && st.newPartyDefs && typeof st.newPartyDefs === "object") Object.keys(st.newPartyDefs).forEach(id=>ids.add(id));
+  if(st && st.customPartyDef && st.customPartyDef.id) ids.add(st.customPartyDef.id);
+  return ids;
+}
+function normalizeSupportState(st){
+  if(!st || !st.partySupport || typeof st.partySupport !== "object") return 0;
+  const known = knownSupportIds(st);
+  const active = [];
+  Object.keys(st.partySupport).forEach(id=>{
+    if(!known.has(id) || supportInactiveIn(st, id)){ st.partySupport[id] = 0; return; }
+    const v = Number(st.partySupport[id]);
+    st.partySupport[id] = clamp(isFinite(v) ? v : 0, SUPPORT_FLOOR, SUPPORT_CAP);
+    active.push(id);
+  });
+  let sum = active.reduce((s,id)=>s+st.partySupport[id], 0);
+  if(sum > 100 + 1e-9){
+    /* 合計100％超（旧セーブなど）：比を保って比例で収める。下限に当たる党は
+       下限で固定し、残りの枠を他の党で配り直す（water-filling） */
+    let free = active.slice(), room = 100;
+    for(let iter=0; iter<12 && free.length; iter++){
+      const freeSum = free.reduce((s,id)=>s+st.partySupport[id], 0);
+      if(freeSum <= 0) break;
+      const scale = room / freeSum;
+      const floored = free.filter(id=>st.partySupport[id] * scale < SUPPORT_FLOOR);
+      if(!floored.length){
+        free.forEach(id=>{ st.partySupport[id] = st.partySupport[id] * scale; });
+        break;
+      }
+      floored.forEach(id=>{ st.partySupport[id] = SUPPORT_FLOOR; room -= SUPPORT_FLOOR; });
+      free = free.filter(id=>floored.indexOf(id) < 0);
+    }
+    sum = active.reduce((s,id)=>s+st.partySupport[id], 0);
+  }
+  st.indepSupport = Math.max(0, 100 - sum);
+  if(st.indepSupport < 1e-9) st.indepSupport = 0;
+  return st.indepSupport;
+}
+function ensureSupportPool(){
+  if(S) normalizeSupportState(S);
+}
+/* 他党から支持を移す：下限を超えて持っている分だけが供出でき、供出額は重み比例で
+   配る（上限に達した党の余りは残りの党へ回す water-filling）。weightFn が無ければ
+   供出できる額そのものに比例する（＝大きい党ほど多く出す）。実際に移せた額を返す */
+function takeSupportFromParties(amount, excludeId, weightFn){
+  if(!(amount > 0) || !S || !S.partySupport) return 0;
+  const donors = PARTIES
+    .filter(p=>p.id !== excludeId && !isDormantParty(p.id) && (S.partySupport[p.id] || 0) > SUPPORT_FLOOR)
+    .map(p=>{
+      const avail = (S.partySupport[p.id] || 0) - SUPPORT_FLOOR;
+      return { id:p.id, avail, give:0, w: weightFn ? weightFn(p, avail) : avail };
+    })
+    .filter(x=>x.avail > 1e-9 && x.w > 0);
+  let rest = amount;
+  for(let iter=0; iter<12 && rest > 1e-9; iter++){
+    const act = donors.filter(x=>x.give < x.avail - 1e-9);
+    if(!act.length) break;
+    const wSum = act.reduce((s,x)=>s+x.w, 0) || 1;
+    let capped = false;
+    act.forEach(x=>{
+      if(rest * x.w / wSum >= x.avail - x.give){ x.give = x.avail; capped = true; }
+    });
+    if(capped){ rest = amount - donors.reduce((s,x)=>s+x.give, 0); continue; }
+    act.forEach(x=>{ x.give += rest * x.w / wSum; });
+    rest = 0;
+  }
+  let taken = 0;
+  donors.forEach(x=>{
+    if(x.give > 0){ S.partySupport[x.id] = Math.max(SUPPORT_FLOOR, S.partySupport[x.id] - x.give); taken += x.give; }
+  });
+  return taken;
+}
+/* 新しく登場する党（選挙で生まれる新党・プレイヤー作成政党）の船出の支持率を、
+   無党派と「考えの近い政党」から取り込んでまかなう。無党派から55％を目安に取り、
+   残りはイデオロギー距離が近い党ほど多く供出する重みで移す（「その他・無所属」は
+   考えの近さの対象にしないが、足りない場合の最後の受け皿には入る）。
+   呼び出し前提：対象の党は PARTIES に登録済みで支持率は0、プールは登場前の状態で
+   正規化済み（無党派の値が登場前のもの）であること */
+function fundNewPartySupport(pid, target){
+  const goal = clamp(Number(target) || 0, SUPPORT_FLOOR, SUPPORT_CAP);
+  if(typeof S.indepSupport !== "number" || !isFinite(S.indepSupport)) S.indepSupport = 0;
+  let fromIndep = Math.min(S.indepSupport, goal * 0.55);
+  const vec = partyIdeo(pid);
+  let taken = takeSupportFromParties(goal - fromIndep, pid, (p, avail)=>{
+    if(p.id === "other") return 0;
+    const d = ideoDist(partyIdeo(p.id), vec);
+    const k = d / 1.4;
+    return avail * (0.05 + Math.exp(-(k*k)));
+  });
+  if(fromIndep + taken < goal - 1e-9){
+    taken += takeSupportFromParties(goal - fromIndep - taken, pid, null);
+  }
+  if(fromIndep + taken < goal - 1e-9){
+    fromIndep += Math.min(S.indepSupport - fromIndep, goal - fromIndep - taken);
+  }
+  S.indepSupport = Math.max(0, S.indepSupport - fromIndep);
+  S.partySupport[pid] = fromIndep + taken;
+  return { total:S.partySupport[pid], fromIndep, fromParties:taken };
+}
+/* 休眠した党の支持を無党派へ戻す（休眠の確定時に呼ぶ） */
+function retirePartySupport(pid){
   if(!S || !S.partySupport) return;
+  const amt = S.partySupport[pid] || 0;
+  S.partySupport[pid] = 0;
+  S.indepSupport = (typeof S.indepSupport === "number" && isFinite(S.indepSupport) ? S.indepSupport : 0) + amt;
+}
+/* 政党支持率の増減はすべてここを通る（月次変動・政策・イベント・不祥事・連立・
+   移籍など）。伸びる分は無党派→足りなければ他党から、落とす分は無党派へ。
+   上限75％・逓減・下限0.2は従来どおりで、止まった分は移動しない。
+   休眠党・未結党の党は動かさない。実際に動いた額（符号つき）を返す */
+function addPartySupport(pid, delta){
+  if(!S || !S.partySupport || S.partySupport[pid] == null || isDormantParty(pid)) return 0;
+  ensureSupportPool();
   const cur = S.partySupport[pid] || 0;
-  let d = delta || 0;
-  if(d > 0) d *= supportGainFactor(cur);
-  S.partySupport[pid] = clamp(cur + d, 0.2, SUPPORT_CAP);
+  let d = Number(delta) || 0;
+  if(!isFinite(d) || d === 0) return 0;
+  if(d > 0){
+    d = Math.min(d * supportGainFactor(cur), SUPPORT_CAP - cur);
+    if(d <= 0) return 0;
+    const fromIndep = Math.min(S.indepSupport, d);
+    const taken = d - fromIndep > 1e-9 ? takeSupportFromParties(d - fromIndep, pid, null) : 0;
+    const actual = fromIndep + taken;
+    S.indepSupport = Math.max(0, S.indepSupport - fromIndep);
+    S.partySupport[pid] = cur + actual;
+    return actual;
+  }
+  const loss = Math.min(-d, Math.max(0, cur - SUPPORT_FLOOR));
+  if(loss <= 0) return 0;
+  S.partySupport[pid] = cur - loss;
+  S.indepSupport += loss;
+  return -loss;
 }
 function applySeg(eff){
   if(!eff) return;
@@ -9442,6 +9616,7 @@ function recalcApproval(){
      同じ上限の範囲内で野党側へ還流させる。支持総量が縮むことで受け皿党の相対
      シェアだけが膨らむ構造を抑えるためで、還流分は自党の下げ側で支払い済みの
      ため、与党ブロックからは二重に差し引かない（_oppGainedTotal には含めない） */
+  ensureSupportPool(); /* 月次フローの土台は、全党＋無党派＝100％にそろえた値でそろえる */
   const _govIdsM = govPartyIds();
   const _oppGain = {};
   let _oppGainedTotal = 0;
@@ -9490,10 +9665,25 @@ function recalcApproval(){
   }
   const _govSupTotalM = _govIdsM.reduce((s,pid)=>s+(S.partySupport[pid]||0),0) || 1;
   PARTIES.forEach(p=>{
-    /* 未結党の党（2024年シナリオの民主改革の会・チームみらい）は支持率を持たない。
-       自然増減の対象から外し、0のまま固定する（世論調査の上位表示などにも出ない） */
-    if(isNotFoundedParty(p.id)){ S.partySupport[p.id] = 0; return; }
-    let drift = rnd(-0.7,0.7);
+    /* 未結党の党（2024年シナリオの民主改革の会・チームみらい）と休眠した新党は
+       支持率を持たない（休眠の時点で支持は無党派へ戻してある）。自然増減の対象から
+       外し、0のまま固定する（世論調査の上位表示などにも出ない） */
+    if(isDormantParty(p.id)){ S.partySupport[p.id] = 0; return; }
+    /* 調査のブレは支持率の大きさに比例させる。従来は支持0.3％の小政党にも
+       大政党と同じ±0.7が当たっており、下限で下げだけが止まる分、小政党の支持が
+       一方向に積み上がって合計が膨らむ主因になっていた（総量保存のいまは、
+       その分だけ無党派が枯れてしまう）。大きい党のブレは従来どおり±0.7まで。
+       あわせて、与党でない党は地盤（発足時の水準、新党は船出の水準）へ毎月
+       2％ずつ緩やかに戻る。政策や逆風で伸びた分は数年単位で残るが、理由のない
+       伸びが永遠に積み上がることはなく、無党派の層も現実的な厚みを保つ。
+       与党は内閣支持率との連動と高支持の天井で決まるため、地盤への引き戻しはかけない */
+    const _curSupM = S.partySupport[p.id] || 0;
+    const _ampM = clamp(0.18 + _curSupM * 0.045, 0.18, 0.7);
+    let drift = rnd(-_ampM, _ampM);
+    if(!_govIdsM.includes(p.id)){
+      const _baseSupM = (S.supportStart && S.supportStart[p.id] != null) ? S.supportStart[p.id] : (p.support || 0);
+      drift += (_baseSupM - _curSupM) * 0.02;
+    }
     if(p.id===S.pmParty) drift += (S.approval-42)/26;
     if(S.coalition && coalitionPartnerIds().includes(p.id)) drift += (S.approval-45)/40;
     if(_oppGain[p.id]) drift += _oppGain[p.id];
@@ -10172,7 +10362,8 @@ function showFiscalDetail(){
       ・<b>国債依存度を40%以下（注意ゾーン）に収めるだけでも、ゆっくり回復する</b>：安全圏ほど速くはないが、注意ゾーンの編成でも編成の時点で少し回復し、その後も毎月わずかずつ（年あたり約+1）戻っていく。まずは危険ゾーンを脱出するだけでも立て直しは始まる。<br>
       ・<b>基礎的財政収支（プライマリーバランス）の赤字を小さくする</b>：借金と利払いを除いたその年の収支が改善する編成にすると上がる。黒字の年は回復幅がさらに大きくなる。<br>
       ・<b>財政コストの大きい政策を続けない</b>：支出の大きい選択が続くと下がり続ける。歳出の見直しや改革系の選択は上げる方向に働く。フォローアップで「見直して規模を縮小する」を選ぶのも効く。<br>
-      ・<b>景気を良くして税収を増やす</b>：経済対策や成長投資で景気（経済の調子）が上向くと、税収が増えて国債依存度と基礎的財政収支が改善し、財政も立て直しやすくなる。<br>
+      ・<b>景気を良くして税収を増やす</b>：経済対策や成長投資で景気（経済の調子）が上向くと、税収が増えて国債依存度と基礎的財政収支が改善し、財政も立て直しやすくなる。経済対策は金額に応じて毎月景気を押し上げるが、増やすほど1兆円あたりの効きは逓減するので、「対策を積むほど借金が勝手に消える」ことはない。<br>
+      ・<b>歳出の絞り込みと税制を長く続ける</b>：社会保障は名目GDP連動前の基準で22兆円まで絞れるようになったが、極端な削減はその水準が続く間、高齢者を中心に反発も続く。借金の完済は簡単ではないが、歳出削減・成長による税収増・消費税率の見直しを何十年単位で組み合わせれば、長期政権の目標として狙える規模だ。<br>
       ・<b>発足直後の補正予算で「財政健全化に寄せる」を選ぶ</b>：就任直後の立て直しとして、健全さがはっきり改善する。<br>
       一度の予算で跳ね上がることはないが、安全圏の予算と月々の回復が積み重なれば、数年単位で着実に戻っていく。</p>
     </div>
@@ -10482,24 +10673,44 @@ function backFromPool(){
 /* 支持率バーの幅（%）：最小幅2%は支持率が0より大きい党にだけ効かせ、
    支持率0%の党にはバーを出さない（本体計算で支持率0固定の未結党の党など） */
 function supportBarWidth(v){ v = v || 0; return v > 0 ? clamp(v*1.34, 2, 100) : 0; }
-/* 無党派（支持政党なし）：100から全党の支持率の合計を引いた残り。
-   合計が約60%台の調査でも、残りが無党派として見えるようにするための表示用の値 */
+/* 無党派（支持政党なし）：表示用の残り計算ではなく、支持率の移動で実際に
+   増減している S.indepSupport そのもの（活動中の全党＋無党派＝100％。
+   休眠党・未結党の党は入らない）。読む前に必ず正規化を通すので、勢力図・
+   世論調査・選挙情勢など、どの画面でも同じ値になる */
 function independentSupport(){
-  const total = PARTIES.reduce((s,p)=>s+(S.partySupport[p.id]||0),0);
-  return Math.max(0, Math.round((100 - total)*10)/10);
+  ensureSupportPool();
+  return (S && typeof S.indepSupport === "number") ? S.indepSupport : 0;
+}
+/* 全党を並べる画面用の表示値（小数第1位）：最大剰余法で丸めるので、各党・無党派の
+   表示は実数値から0.1未満しかずれず、表示同士を足してもちょうど100.0％になる
+   （単純な四捨五入だと、党数が多いときに表示の合計が99.8や100.2になって
+   「計算が合わない」ように見えてしまうため） */
+function supportDisplayTenths(){
+  ensureSupportPool();
+  const items = PARTIES.filter(p=>!isDormantParty(p.id)).map(p=>({id:p.id, v:S.partySupport[p.id] || 0}));
+  items.push({id:"__indep", v:S.indepSupport || 0});
+  items.forEach(x=>{ x.t = Math.floor(x.v * 10 + 1e-9); x.frac = x.v * 10 - x.t; });
+  let rest = 1000 - items.reduce((s,x)=>s+x.t, 0);
+  const order = items.slice().sort((a,b)=>b.frac - a.frac);
+  for(let i=0; rest > 0 && order.length; i++, rest--) order[i % order.length].t++;
+  const out = {};
+  items.forEach(x=>{ out[x.id] = x.t / 10; });
+  return out;
 }
 
 /* ---------------- 国会勢力図 ---------------- */
 function showDiet(){
   ensureDynamicParties();
+  ensureSupportPool();
   const govIds = govPartyIds();
+  const supDisp = supportDisplayTenths(); /* 表示同士を足しても100.0％になる丸め */
   const rows = dietOrderedParties(null).map(p=>{
     const isGov = govIds.includes(p.id);
     return `<div class="party-row">
       <span class="party-dot" style="background:${p.color}"></span>
       <span class="party-name">${esc(p.short)} ${isGov?'<span class="gov-mark">与党</span>':""}</span>
       <span class="party-bar"><i style="width:${supportBarWidth(S.partySupport[p.id])}%;background:${p.color}"></i></span>
-      <span class="party-num">支持${S.partySupport[p.id].toFixed(1)}% ／ 衆${S.hrSeats[p.id]}・参${S.hcSeats[p.id]}</span>
+      <span class="party-num">支持${(supDisp[p.id]!=null?supDisp[p.id]:S.partySupport[p.id]).toFixed(1)}% ／ 衆${S.hrSeats[p.id]}・参${S.hcSeats[p.id]}</span>
     </div>`;
   }).join("");
   const indep = independentSupport();
@@ -10507,12 +10718,12 @@ function showDiet(){
       <span class="party-dot" style="background:#a8a29a"></span>
       <span class="party-name" style="flex:0 1 auto">無党派 <span class="mini" style="font-weight:400">（支持政党なし）</span></span>
       <span class="party-bar"><i style="width:${supportBarWidth(indep)}%;background:#a8a29a"></i></span>
-      <span class="party-num">支持${indep.toFixed(1)}%</span>
+      <span class="party-num">支持${(supDisp.__indep!=null?supDisp.__indep:indep).toFixed(1)}%</span>
     </div>`;
   const coal = S.coalition ? coalitionPartnerIds().map(pid=>`<div class="kv"><span>連立相手：${esc(partyById(pid).name)}</span><b>関係度 ${Math.round(coalitionRelOf(pid))} ／ 条件：${esc(coalitionCondition(pid).label)}</b></div>`).join("") : `<div class="kv"><span>連立</span><b>なし（${totalGovHR()>=233?"単独政権":"少数与党"}）</b></div>`;
   show(`
     <h2 class="section-title">国会勢力図 <small>党支持率と両院の議席</small></h2>
-    <div class="card mb"><p class="mini">並びは与党（自党→連立相手）→野党（議席順）。ゲーム開始時点の議席・党構成は、2026年11月現在の国会（衆参両院の公式会派名簿など）をもとに政党単位へ整理したもの。</p>${hemicycleHtml("hr", S.hrSeats, null)}${hemicycleHtml("hc", S.hcSeats, null)}
+    <div class="card mb"><p class="mini">並びは与党（自党→連立相手）→野党（議席順）。ゲーム開始時点の議席・党構成は、2026年11月現在の国会（衆参両院の公式会派名簿など）をもとに政党単位へ整理したもの。政党支持率は、活動中の全党と無党派（支持政党なし）の合計が常に100％になる形で数えている（党が伸びる分は無党派や他党から移り、新党は無党派と考えの近い党から取り込んで船出する）。</p>${hemicycleHtml("hr", S.hrSeats, null)}${hemicycleHtml("hc", S.hcSeats, null)}
     ${S.newPartyLog && S.newPartyLog.length?`<p class="mini mt"><b>新党の動き：</b>${esc(S.newPartyLog[S.newPartyLog.length-1])}</p>`:""}
     ${S.dormantParties && S.dormantParties.length?`<p class="mini">休眠中の新党：${S.dormantParties.map(id=>esc(partyById(id)?partyById(id).name:id)).join("、")}（両院で議席を失ったため、勢力図と連立候補からは外れている）</p>`:""}
     </div>
@@ -10552,7 +10763,7 @@ function showDiet(){
    S.budget は「分野ごとの実額（兆円）」を保持する（budgetVer=2）。
    旧セーブの%形式は normalizeBudgetObject で実額へ自動変換する。 */
 const BUDGET_FIELDS = [
-  {id:"welfare", name:"社会保障", min:28, max:46, note:"年金・医療・介護にかかるお金。国の予算でいちばん大きい分野", seg:"elderly", segName:"高齢者", ideo:{gov:1.2,hawk:0,fisc:1.0},
+  {id:"welfare", name:"社会保障", min:22, max:46, note:"年金・医療・介護にかかるお金。国の予算でいちばん大きい分野。大きく削るほど財政は軽くなるが、その水準が続く間は高齢者を中心に反発も続く", seg:"elderly", segName:"高齢者", ideo:{gov:1.2,hawk:0,fisc:1.0},
    pubUp:"高齢者を中心に歓迎。現役世代からは負担増への懸念も出る見込み", pubDown:"高齢者と医療・介護の現場から反発が強い見込み",
    oppUp:"野党は「拡充は当然、まだ足りない」と迫る見込み", oppDown:"野党は「社会保障の切り捨てだ」と強く批判する見込み"},
   {id:"public", name:"公共投資", min:2, max:12, note:"道路・橋・上下水道などのインフラ整備。地方の雇用にもつながる", seg:"rural", segName:"地方在住", ideo:{gov:0.7,hawk:0,fisc:1.1},
@@ -10564,7 +10775,7 @@ const BUDGET_FIELDS = [
   {id:"child", name:"子育て・教育", min:4, max:16, note:"子育て支援と学校教育への投資。子育て世代と若者に直接届く", seg:"parents", segName:"子育て世代", ideo:{gov:1.1,hawk:0,fisc:1.0},
    pubUp:"子育て世代と若年層に強い歓迎。あわせて財源論も浮上する見込み", pubDown:"子育て世代から強い反発。少子化対策の後退と受け取られる見込み",
    oppUp:"野党も方向性は共有しやすく「規模が足りない」と迫る見込み", oppDown:"野党は「子育て軽視だ」と一斉に批判する見込み"},
-  {id:"econ", name:"経済対策", min:1, max:12, note:"景気の下支えや産業支援。ビジネス層と全体の景気に効く", seg:"business", segName:"ビジネス層", ideo:{gov:0.2,hawk:0,fisc:1.2},
+  {id:"econ", name:"経済対策", min:1, max:18, note:"景気の下支えや産業支援。ビジネス層と全体の景気に、金額に応じて効く（増やすほど1兆円あたりの効きは逓減する）", seg:"business", segName:"ビジネス層", ideo:{gov:0.2,hawk:0,fisc:1.2},
    pubUp:"ビジネス層は歓迎し、景気の押し上げへの期待も出る見込み", pubDown:"ビジネス層と地方の中小企業から失望の声が出る見込み",
    oppUp:"野党は効果の検証と「大企業優遇ではないか」を問う見込み", oppDown:"野党は「景気への無策だ」と批判する見込み"},
   {id:"science", name:"科学技術・成長投資", min:1, max:9, note:"研究開発や成長分野への投資。すぐには目立たないが長期の競争力に効く", seg:"youth", segName:"若者", ideo:{gov:0.5,hawk:0.2,fisc:0.9},
@@ -10588,6 +10799,82 @@ function bfMin(f){ return Math.round(f.min * gdpScale() * 2)/2; }
 function bfMax(f){ return Math.round(f.max * gdpScale() * 2)/2; }
 function bfDef(f){ return Math.round((BUDGET_DEFAULTS[f.id]||0) * gdpScale() * 2)/2; }
 function fmtT(v){ const r = Math.round(v*10)/10; return (r%1===0 ? r.toFixed(0) : r.toFixed(1)) + "兆円"; }
+/* ---------------- 社会保障・経済対策の自由度と効果（2026-12-10、プレイヤー要望） ----------------
+   「社会保障費の下限と経済対策の上限が足りない。景気で税収を上げて、ゆくゆくは
+   借金を完済したい」への対応。名目GDP連動前の基準で、社会保障の下限を28→22兆円、
+   経済対策の上限を12→18兆円へ広げた（既定額と他の分野は据え置きで、開始直後の
+   通常予算は従来と変わらない）。あわせて効果の形をそろえた：
+   ・社会保障を極端に削った場合の反発は、編成した年だけではなく、その水準が続く間
+     ずっと出る。基準32兆円を下回る分だけ毎月の反発が深くなり（高齢者が中心で、
+     30兆円を切ると介護・医療の負担として子育て世代にも及ぶ）、下限の22兆円でも
+     即座に詰むほどではないが、放置すれば高齢層の支持は目に見えて沈む水準にした
+   ・経済対策の月次効果は「7兆円以上なら金額によらず同じ」をやめ、金額に応じた
+     逓減曲線にした（基準5兆円を超えた分から効き始め、12兆円と18兆円では毎月の
+     押し上げに意味のある差がつくが、1兆円あたりの効きは増やすほど鈍る）
+   ・編成時の増減効果は、増減幅への比例ではなく「水準の関数の差」で決める。
+     上げて下げてを繰り返しても、同じ水準に戻れば効果の合計はちょうど打ち消し合う
+     ため、毎年の上げ下げで景気や支持を無限に稼ぐ裏技にはならない
+   ・しきい値と効果はすべて名目GDP連動前の基準額（budgetBaseAmt）で測る。
+     経済が成長して名目GDPが膨らんでも、「経済規模に見合った水準」としての
+     意味が変わらない（開始直後は係数1.0で従来の物差しと同一）
+   予算画面の反応見込み（budgetReactionHtml）と実際の効果（confirmBudget・月次処理）は、
+   下の同じ関数から作るので食い違わない */
+function budgetBaseAmt(amt){
+  const sc = gdpScale();
+  return (Number(amt) || 0) / (sc > 0 ? sc : 1);
+}
+/* 社会保障の持続効果（月次）：基準額で測った水準ごとの、高齢者・子育て世代の満足度の動き */
+function welfareMonthlyFx(baseW){
+  if(baseW >= 38) return { elderly:0.3, parents:0 };
+  if(baseW <= 32) return {
+    elderly: -(0.4 + (32 - baseW) * 0.09),          /* 32兆円で-0.40／28兆円で-0.76／22兆円で-1.30（毎月） */
+    parents: baseW < 30 ? -(30 - baseW) * 0.03 : 0, /* 22兆円で-0.24（毎月） */
+  };
+  return { elderly:0, parents:0 };
+}
+/* 経済対策の「水準」の逓減曲線（0〜1）。編成時の効果はこの関数の差で決まるため、
+   上げ下げを繰り返しても合計は打ち消し合う */
+function econStimulusLevel(baseE){
+  return 1 - Math.exp(-Math.max(0, baseE) / 9);
+}
+/* 経済対策が続く間の景気への毎月の押し上げ：基準5兆円（既定）までは無し、
+   7兆円で約+0.26／12兆円で約+0.66／18兆円で約+0.89。12→18兆円でも差はつくが、
+   1兆円あたりでは5→7兆円の頃の3分の1ほどまで逓減する */
+function econMonthlyBonus(baseE){
+  return baseE <= 5 ? 0 : 1.05 * (1 - Math.exp(-(baseE - 5) / 7));
+}
+/* 経済対策の編成時の効果（景気とビジネス層の満足度）。水準の関数の差なので、
+   5→12兆円で景気約+2.8／12→18兆円では約+1.1と逓減し、戻せばちょうど逆向きに効く */
+function econConfirmFx(oldBase, newBase){
+  const d = econStimulusLevel(newBase) - econStimulusLevel(oldBase);
+  return { econ: 9 * d, business: 10.5 * d };
+}
+/* 分野の編成時の満足度効果（対象層のpt）。反応見込みと実際の効果で共通に使う。
+   経済対策だけ逓減曲線で、他は従来どおり基準額の増減に比例する
+   （防衛は高齢者へ弱め、防災は満足度への直接効果なし） */
+function budgetSegDeltaOf(f, oldBase, newBase){
+  if(f.id === "econ") return econConfirmFx(oldBase, newBase).business;
+  if(f.id === "defense") return (newBase - oldBase) * 0.15;
+  if(f.id === "disaster") return 0;
+  return (newBase - oldBase) * 0.6;
+}
+/* その水準が続く間の持続効果の見込み文（社会保障の継続的な反発／経済対策の
+   毎月の押し上げ）。増減が無い年でも、水準そのものの意味が見えるようにする */
+function budgetContinuousHtml(f, draft){
+  const baseAmt = budgetBaseAmt(draft[f.id]);
+  if(f.id === "welfare"){
+    const fx = welfareMonthlyFx(baseAmt);
+    if(fx.elderly < 0) return `<span class="br-delta down">この水準が続く間、高齢者の満足度は毎月 ${fx.elderly.toFixed(2)}pt 程度下がり続ける見込み${fx.parents < 0 ? `（医療・介護の負担として子育て世代も毎月 ${fx.parents.toFixed(2)}pt 程度）` : ""}。削るほど反発は強くなり、水準を戻すまで止まらない</span>`;
+    if(fx.elderly > 0) return `<span class="br-delta up">手厚い水準が続く間、高齢者の満足度は毎月 +${fx.elderly.toFixed(1)}pt 程度下支えされる見込み</span>`;
+    return "";
+  }
+  if(f.id === "econ"){
+    const b = econMonthlyBonus(baseAmt);
+    if(b > 0.005) return `<span class="br-delta up">この規模が続く間、景気は毎月 +${b.toFixed(2)} 程度押し上げられる見込み（金額に応じて効くが、増やすほど1兆円あたりの効きは逓減する）</span>`;
+    return `<span class="br-delta">この規模では、景気への毎月の押し上げはほぼ見込まれない（経済規模に見合った水準を超えた分から、金額に応じて効き始める）</span>`;
+  }
+  return "";
+}
 function normalizeBudgetObject(raw, ver){
   const out = {};
   if(!raw || typeof raw!=="object"){ BUDGET_FIELDS.forEach(f=>{ out[f.id]=bfDef(f); }); return out; }
@@ -10642,14 +10929,27 @@ function budgetIdeoDot(f, partyId){
 function budgetReactionHtml(f, draft){
   const base = budgetBaseline();
   const d = Math.round(((Number(draft[f.id])||0) - (base[f.id]||0))*10)/10;
-  if(Math.abs(d) < 0.4) return `<b>みんなの反応（見込み）</b> 前年度並みの配分で、世論・党内・野党・連立とも大きな反応は見込まれない。`;
+  /* 水準そのものの持続効果（社会保障の継続的な反発／経済対策の毎月の押し上げ）は、
+     増減が無い年でも見えるようにする。実際の月次処理と同じ関数から作る */
+  const contLine = budgetContinuousHtml(f, draft);
+  if(Math.abs(d) < 0.4) return `<b>みんなの反応（見込み）</b> 前年度並みの配分で、編成の時点での大きな反応は見込まれない。${contLine ? `<br>${contLine}` : ""}`;
   const up = d > 0;
   const dir = up ? "増やす" : "減らす";
-  /* 満足度の動きは confirmBudget の実際の計算とそろえる（防衛は高齢者へ弱め、防災は満足度への直接効果なし） */
-  const segDelta = f.id==="defense" ? Math.round(d*0.15*10)/10 : Math.round(d*0.6*10)/10;
+  /* 満足度の動きは confirmBudget の実際の計算（budgetSegDeltaOf）そのもので、
+     名目GDP連動前の基準額で測る。経済対策は逓減曲線なので、大きく増やすほど
+     1兆円あたりの見込みは小さくなる */
+  const oldBase = budgetBaseAmt(base[f.id]), newBase = budgetBaseAmt(draft[f.id]);
+  const segDelta = Math.round(budgetSegDeltaOf(f, oldBase, newBase)*10)/10;
   const segLine = f.id==="disaster"
     ? `<span class="br-delta">満足度への直接の動きは小さい見込み（災害が起きたときの備えとして効く）</span>`
-    : `<span class="br-delta ${segDelta>=0?"up":"down"}">${esc(f.segName)}の満足度は ${segDelta>=0?"+":""}${segDelta}pt 程度動く見込み</span>`;
+    : `<span class="br-delta ${segDelta>=0?"up":"down"}">${esc(f.segName)}の満足度は編成時に ${segDelta>=0?"+":""}${segDelta}pt 程度動く見込み</span>`;
+  /* 経済対策・科学技術は景気そのものも編成時に動く（confirmBudget と同じ計算） */
+  let econLine = "";
+  if(f.id === "econ" || f.id === "science"){
+    const ed = f.id === "econ" ? econConfirmFx(oldBase, newBase).econ : (newBase - oldBase) * 0.3;
+    const er = Math.round(ed*10)/10;
+    if(er !== 0) econLine = `<br><span class="br-delta ${er>=0?"up":"down"}">景気（経済の調子）は編成時に ${er>=0?"+":""}${er} 程度動く見込み${f.id === "econ" ? "（水準で決まる効果なので、来年戻せばちょうど逆向きに効く）" : ""}</span>`;
+  }
   const opp = PARTIES.filter(p=>!govPartyIds().includes(p.id) && p.id!=="other").sort((a,b)=>(S.hrSeats[b.id]||0)-(S.hrSeats[a.id]||0))[0];
   const pub = up ? f.pubUp : f.pubDown;
   const oppTxt = (up ? f.oppUp : f.oppDown);
@@ -10674,7 +10974,7 @@ function budgetReactionHtml(f, draft){
                      : (dotC>=0.5 ? `連立の${cp.name}が重視する分野の削減で、不満が出る恐れ` : `連立の${cp.name}とは大きな対立にはなりにくい`));
     }).join("／");
   }
-  return `<b>みんなの反応（見込み）</b> ${esc(pub)}。<br><b>党内</b> ${esc(intra)}。<br><b>野党</b> ${esc(oppTxt)}。<br><b>連立</b> ${esc(coalTxt)}。<br>${segLine} <span class="tiny">（${esc(f.name)}を${Math.abs(d).toFixed(1)}兆円${dir}前提）</span>`;
+  return `<b>みんなの反応（見込み）</b> ${esc(pub)}。<br><b>党内</b> ${esc(intra)}。<br><b>野党</b> ${esc(oppTxt)}。<br><b>連立</b> ${esc(coalTxt)}。<br>${segLine}${econLine}${contLine ? `<br>${contLine}` : ""} <span class="tiny">（${esc(f.name)}を${Math.abs(d).toFixed(1)}兆円${dir}前提）</span>`;
 }
 function budgetSummaryHtml(draft, vatOverride){
   const m = budgetMetrics(draft, vatOverride);
@@ -10892,12 +11192,18 @@ function confirmBudget(){
   let notes = [];
   let partyDelta = 0; const coalDeltas = {};
   BUDGET_FIELDS.forEach(f=>{
-    const d = Math.round(((S.budget[f.id]||0) - (prev[f.id]||0))*10)/10;
-    if(d===0) return;
-    if(f.seg){ S.seg[f.seg] = clamp(S.seg[f.seg] + d*0.6, 3, 97); }
-    if(f.id==="econ") S.econ = clamp(S.econ + d*0.5, 5, 97);
+    const dAmt = Math.round(((S.budget[f.id]||0) - (prev[f.id]||0))*10)/10;
+    if(dAmt===0) return;
+    /* 効果は名目GDP連動前の基準額で測る（経済規模が変わっても、同じ「規模に見合った
+       増減」の意味が変わらない。開始直後は係数1.0で従来と同一）。経済対策の編成時
+       効果は水準の逓減曲線の差なので、上げ下げを繰り返しても稼ぎにはならない。
+       反応見込み（budgetReactionHtml）も同じ関数で出している */
+    const oldBase = budgetBaseAmt(prev[f.id]), newBase = budgetBaseAmt(S.budget[f.id]);
+    const d = newBase - oldBase;
+    if(f.seg){ S.seg[f.seg] = clamp(S.seg[f.seg] + budgetSegDeltaOf(f, oldBase, newBase), 3, 97); }
+    if(f.id==="econ") S.econ = clamp(S.econ + econConfirmFx(oldBase, newBase).econ, 5, 97);
     if(f.id==="science") S.econ = clamp(S.econ + d*0.3, 5, 97);
-    if(f.id==="defense"){ S.seg.elderly = clamp(S.seg.elderly + d*0.15, 3, 97); }
+    if(f.id==="defense"){ S.seg.elderly = clamp(S.seg.elderly + budgetSegDeltaOf(f, oldBase, newBase), 3, 97); }
     partyDelta += clamp(d * budgetIdeoDot(f, S.pmParty) * 0.8, -3, 3);
     coalitionPartnerIds().forEach(pid=>{
       const cond = coalitionCondition(pid);
@@ -10910,6 +11216,13 @@ function confirmBudget(){
       else coalDeltas[pid] = (coalDeltas[pid]||0) + clamp(d * budgetIdeoDot(f, pid) * 0.7, -3, 3);
     });
   });
+  /* 水準そのものの意味を記録にも残す：極端な社会保障削減の継続的な反発と、
+     大型の経済対策の毎月の押し上げは、編成した年だけでなくその水準が続く間効く */
+  {
+    const _wBase = budgetBaseAmt(S.budget.welfare), _eBase = budgetBaseAmt(S.budget.econ);
+    if(_wBase <= 28) notes.push(`社会保障は${fmtT(S.budget.welfare)}まで絞り込まれ、高齢者と医療・介護の現場からは「この水準が続けば暮らしが持たない」との反発が続いている`);
+    if(_eBase >= 12) notes.push(`経済対策${fmtT(S.budget.econ)}の大型編成で、景気への押し上げはこの規模が続く間、毎月効いてくる見込みだ（増やすほど1兆円あたりの効きは逓減する）`);
+  }
   if(partyDelta) S.partyRel = clamp(S.partyRel + clamp(partyDelta, -6, 6), 0, 100);
   Object.keys(coalDeltas).forEach(pid=>{ if(coalDeltas[pid]) addCoalitionRel(pid, clamp(coalDeltas[pid], -7, 7)); });
   /* 消費税率を変更した年だけ、政治的な効果（世論・景気・各党の財政軸との整合）を適用する。
@@ -12157,16 +12470,22 @@ function endMonth(policyMsg, eventMsg){
   ensureApprovalFields();
   const _econMonthStart = S.econ; /* 市場の指標の連動用：この月の「経済の調子」の通算変化を月末に測る */
   const _segSnapMonth = segSnap();
-  /* 月次の自然変動：予算配分の持続効果（S.budgetは実額・兆円） */
+  /* 月次の自然変動：予算配分の持続効果（S.budgetは実額・兆円。しきい値はすべて
+     名目GDP連動前の基準額で測るので、経済規模が変わっても水準の意味が変わらない） */
   if(S.budget){
     ensureBudgetState();
-    if(S.budget.welfare>=38) S.seg.elderly = clamp(S.seg.elderly+0.3,3,97);
-    if(S.budget.welfare<=32) S.seg.elderly = clamp(S.seg.elderly-0.4,3,97);
-    if(S.budget.child>=10.5){ S.seg.parents = clamp(S.seg.parents+0.3,3,97); S.seg.youth = clamp(S.seg.youth+0.15,3,97); }
-    if(S.budget.child<=6) S.seg.parents = clamp(S.seg.parents-0.35,3,97);
-    if(S.budget.defense>=9.5 && Math.random()<0.3) S.seg.elderly = clamp(S.seg.elderly+0.2,3,97);
-    if(S.budget.local>=17) S.seg.rural = clamp(S.seg.rural+0.3,3,97);
-    if(S.budget.econ>=7) S.econ = clamp(S.econ+0.3,5,97);
+    /* 社会保障：手厚ければ下支え、削り込めばその水準が続く間ずっと反発が出る
+       （深いほど強く、高齢者が中心で子育て世代にも及ぶ。予算画面の見込みと同じ関数） */
+    const _wFx = welfareMonthlyFx(budgetBaseAmt(S.budget.welfare));
+    if(_wFx.elderly) S.seg.elderly = clamp(S.seg.elderly + _wFx.elderly, 3, 97);
+    if(_wFx.parents) S.seg.parents = clamp(S.seg.parents + _wFx.parents, 3, 97);
+    if(budgetBaseAmt(S.budget.child)>=10.5){ S.seg.parents = clamp(S.seg.parents+0.3,3,97); S.seg.youth = clamp(S.seg.youth+0.15,3,97); }
+    if(budgetBaseAmt(S.budget.child)<=6) S.seg.parents = clamp(S.seg.parents-0.35,3,97);
+    if(budgetBaseAmt(S.budget.defense)>=9.5 && Math.random()<0.3) S.seg.elderly = clamp(S.seg.elderly+0.2,3,97);
+    if(budgetBaseAmt(S.budget.local)>=17) S.seg.rural = clamp(S.seg.rural+0.3,3,97);
+    /* 経済対策：金額に応じた逓減曲線で毎月景気を押し上げる（12兆円と18兆円で差がつく） */
+    const _eBonus = econMonthlyBonus(budgetBaseAmt(S.budget.econ));
+    if(_eBonus) S.econ = clamp(S.econ + _eBonus, 5, 97);
     /* 危険ゾーンの予算は毎月じわじわ効く：財政が削れ、ときどき市場の反応が支持を冷ます */
     const _bm = S.budgetMetrics || budgetMetrics(S.budget);
     if(_bm.dep > 40){
@@ -12361,6 +12680,7 @@ function showPoll(policyMsg, eventMsg){
     <div class="seg-row"><span class="sn">${esc(g.name.split("（")[0])}</span>
     <span class="sb"><i style="width:${Math.round(S.seg[g.id])}%"></i></span>
     <span class="sv">${Math.round(S.seg[g.id])}%</span></div>`).join("");
+  ensureSupportPool();
   const topParty = PARTIES.filter(p=>!isDormantParty(p.id)).sort((a,b)=>S.partySupport[b.id]-S.partySupport[a.id]).slice(0,4);
   const indepSup = independentSupport();
   show(`
@@ -13357,10 +13677,12 @@ function electionIntelHtml(){
       ? topConcerns.map(c=>`<p class="mini">・${esc(c.text)}</p>`).join("")
         + `<p class="mini">いま関心が最も高いテーマは看板政策の <b>「${esc(issueLabels[topConcerns[0].issue]||"")}」</b> に近い。政権の色は「${esc(describeIdeo(govIdeoVec()))}」で、岩盤の結束 ${Math.round(S.ideoCore||55)}・中間層の好感 ${Math.round(S.ideoCenter||50)}。</p>`
       : `<p class="mini">突出して不満の強い争点は見当たらず、政権運営全体への評価が問われる選挙になりそうだ。政権の色は「${esc(describeIdeo(govIdeoVec()))}」で、岩盤の結束 ${Math.round(S.ideoCore||55)}・中間層の好感 ${Math.round(S.ideoCenter||50)}。</p>`}`;
-  /* --- 各党の勢い：現在の政党支持率と、政権発足時（各党の初期値）との差 --- */
+  /* --- 各党の勢い：現在の政党支持率と、政権発足時の値との差（発足時の記録が
+         無い旧セーブは各党の初期値で代替する） --- */
+  ensureSupportPool();
   const govIds = govPartyIds();
   const partyList = PARTIES.filter(p=>!isDormantParty(p.id))
-    .map(p=>({p, sup: S.partySupport[p.id]||0, d: (S.partySupport[p.id]||0) - (p.support||0)}))
+    .map(p=>({p, sup: S.partySupport[p.id]||0, d: (S.partySupport[p.id]||0) - ((S.supportStart && S.supportStart[p.id]!=null) ? S.supportStart[p.id] : (p.support||0))}))
     .sort((a,b)=>b.sup-a.sup);
   let topParties = partyList.slice(0,6);
   const ownRow = partyList.find(x=>x.p.id===S.pmParty);
@@ -13371,7 +13693,9 @@ function electionIntelHtml(){
     <span class="party-bar"><i style="width:${supportBarWidth(x.sup)}%;background:${x.p.color}"></i></span>
     <span class="party-num">${x.sup.toFixed(1)}%（発足時比 ${deltaTxt(x.d, "")}）</span></div>`).join("");
   const indep = independentSupport();
-  const indepBase = Math.max(0, Math.round((100 - PARTIES.reduce((s,p)=>s+(p.support||0),0))*10)/10);
+  const indepBase = (typeof S.indepStart === "number" && isFinite(S.indepStart))
+    ? S.indepStart
+    : Math.max(0, 100 - PARTIES.filter(p=>!p.isNewParty && !isNotFoundedParty(p.id)).reduce((s,p)=>s+(p.support||0),0));
   const gainers = partyList.filter(x=>x.p.id!=="other").slice().sort((a,b)=>b.d-a.d);
   const topGainer = gainers[0], topLoser = gainers[gainers.length-1];
   const momLine = (topGainer && topGainer.d >= 0.5)
@@ -13410,7 +13734,7 @@ function startElection(kind, dissolved){
       <h3 style="font-size:17px">${isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。"}</h3>
       <p class="mini">${S.electionChief?`選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。`:`選対委員長が不在で、選挙戦の司令塔を欠く。選挙戦は委員長なしで進めることになる。`}${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
       現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。</p>
-      <p class="mini">※ 政党支持率は、各党の合計の残りが無党派（支持政党なし）になる形で数えています。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
+      <p class="mini">※ 政党支持率は、活動中の全党と無党派（支持政党なし）の合計が常に100%になる形で数えています（党が伸びる分は無党派や他党から移り、落とす分は無党派へ戻ります）。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">候補者の擁立 ― ${houseElectionLabel(kind)}候補（全員架空の人物）</h3>
@@ -13528,6 +13852,7 @@ function electionShares(kind, opts){
   const strat = opts.strat || 0, talentBonus = opts.talentBonus || 0;
   const alloc = opts.alloc || "even";
   ensureIdeo();
+  ensureSupportPool(); /* 予測・情勢調査・結果の土台は、全党＋無党派＝100％にそろえた支持率で統一する */
   const govIds = govPartyIds();
   const entries = [];
   PARTIES.forEach(p=>{ if(!isDormantParty(p.id)) entries.push({id:p.id, support: S.partySupport[p.id]||0, ideo: partyIdeo(p.id)}); });
@@ -13756,6 +14081,7 @@ function partyMomentumReasons(pid, diag, info){
 /* 新党を実際に登場させる共通処理（定義の登録・支持率・議員シード）。
    従来の選挙時登場（maybeEmergeNewParty）と予兆経由の登場で共用する */
 function emergeNewPartyNow(tpl){
+  ensureSupportPool(); /* 登場前のプールを確定させてから、船出の支持を取り込む */
   S.lastEmergenceTurn = S.turn;
   /* 党首名は通常の氏名プールから生成する（氏名台帳で重複防止も効く）。生成できない場合だけテンプレートの既定名を使う */
   const genLeader = genSaveFicName(null, tpl.leaderAge || 50);
@@ -13763,7 +14089,10 @@ function emergeNewPartyNow(tpl){
   S.newPartyDefs[tpl.id] = def;
   S.emergedParties.push(tpl.id);
   ensureDynamicParties();
-  S.partySupport[tpl.id] = clamp(tpl.baseSupport + rnd(0, 0.7), 0.2, SUPPORT_CAP);
+  /* 船出の支持率は上乗せではなく、無党派と考えの近い政党から取り込む
+     （ensureDynamicParties が補った初期値はここで置き換える） */
+  S.partySupport[tpl.id] = 0;
+  fundNewPartySupport(tpl.id, clamp(tpl.baseSupport + rnd(0, 0.7), SUPPORT_FLOOR, SUPPORT_CAP));
   S.hrSeats[tpl.id] = 0; S.hcSeats[tpl.id] = 0;
   seedNewPartyMinisters(tpl.id);
   const msg = `${tpl.name}（${tpl.kindLabel}／党首・${def.leader}${def.leaderTitle?`＝${def.leaderTitle}`:""}）が結党後初めて国政選挙に挑み、議席獲得を目指す動きが報じられた。`;
@@ -14100,7 +14429,7 @@ function renderElectionSurvey(){
         <div class="tv-factors"><h4>情勢を左右している要因</h4>
           ${surveyFactors(proj).map(x=>`<div class="tv-factor"><b>${esc(x.k)}：</b>${esc(x.t)}</div>`).join("")}
         </div>
-        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。なお政党支持率は、各党の合計の残りが無党派（支持政党なし）になる形で数えており、得票率とは異なります。この予測は、支持率を得票シェアに換算し、投開票と同じ計算で出したものです。</p>
+        <p class="tv-foot">※ この情勢調査は、ゲーム内メディアの取材をもとにした予測です。予想議席は点ではなく幅で示しており、実際の投開票結果とは多少ずれることがあります。なお政党支持率は、活動中の全党と無党派（支持政党なし）の合計が常に100%になる形で数えており、得票率とは異なります。この予測は、支持率を得票シェアに換算し、投開票と同じ計算で出したものです。</p>
       </div>
     </div>
     <div class="tv-actions">
@@ -14214,12 +14543,14 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
   const isHR = ctx.kind==="hr";
   const total = isHR? HR_TOTAL : HC_TOTAL;
   const cur = isHR? S.hrSeats : S.hcSeats;
-  const supportTotal = PARTIES.reduce((s,p)=>s+S.partySupport[p.id],0) || 1;
+  ensureSupportPool();
+  /* 支持率の合計は活動中の党だけ（休眠党・未結党の党は支持率0で、選挙計算に入れない） */
+  const supportTotal = PARTIES.filter(p=>!isDormantParty(p.id)).reduce((s,p)=>s+(S.partySupport[p.id]||0),0) || 1;
   const newSeats = {};
   /* シェア計算は予測・情勢調査と共通の electionShares（岩盤／浮動モデル）を使う */
   const esr = electionShares(ctx.kind, {mode:"result", strat, talentBonus, alloc: ctx.alloc || "even"});
   let shares = Object.assign({}, esr.shares);
-  PARTIES.forEach(p=>{ if(shares[p.id]==null) shares[p.id] = 0.004; }); /* 休眠党など計算対象外は最小値（議席は後の処理で0になる） */
+  PARTIES.forEach(p=>{ if(shares[p.id]==null) shares[p.id] = isDormantParty(p.id) ? 0 : 0.004; }); /* 休眠党・未結党の党はシェア0で配分の分母にも入れない */
   const shTotal = Object.values(shares).reduce((s,v)=>s+v,0);
   /* 配分時点の推定増減（圧縮後シェアの換算）。後の実績ベース再圧縮の基準に使う。
      新党登場時のシェア再正規化より前に確定させることで、基準が配分の土台
@@ -14231,20 +14562,20 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
     allocEstD[p.id] = estSeats - (cur[p.id]||0);
   });
   if(isHR){
-    PARTIES.forEach(p=>{ newSeats[p.id] = isNotFoundedParty(p.id) ? 0 : Math.round(shares[p.id]/shTotal * total * 1.06); });
+    PARTIES.forEach(p=>{ newSeats[p.id] = isDormantParty(p.id) ? 0 : Math.round(shares[p.id]/shTotal * total * 1.06); });
   } else {
     /* 参院：半数改選。非改選の半分は維持し、改選分を配分 */
     PARTIES.forEach(p=>{
-      /* 未結党の党（2024年シナリオの民主改革の会・チームみらい）は非改選分も含め議席を持たない */
-      if(isNotFoundedParty(p.id)){ newSeats[p.id] = 0; return; }
+      /* 未結党の党（2024年シナリオの民主改革の会・チームみらい）と休眠党は、非改選分も含め議席を持たない */
+      if(isDormantParty(p.id)){ newSeats[p.id] = 0; return; }
       const keep = Math.round((cur[p.id]||0)/2);
       const win = Math.round(shares[p.id]/shTotal * (total/2) * 1.04);
       newSeats[p.id] = keep + win;
     });
   }
-  /* 合計を総数に調整（未結党の党へは配らない） */
+  /* 合計を総数に調整（休眠党・未結党の党へは配らない） */
   let diff = total - Object.values(newSeats).reduce((s,v)=>s+v,0);
-  const sorted = PARTIES.slice().filter(p=>!isNotFoundedParty(p.id)).sort((a,b)=>(newSeats[b.id]||0)-(newSeats[a.id]||0));
+  const sorted = PARTIES.slice().filter(p=>!isDormantParty(p.id)).sort((a,b)=>(newSeats[b.id]||0)-(newSeats[a.id]||0));
   let i=0;
   while(diff!==0 && i<200){ const p=sorted[i%sorted.length]; if(diff>0){newSeats[p.id]++; diff--;} else if(newSeats[p.id]>1){newSeats[p.id]--; diff++;} i++; }
   /* 新党の登場判定：情勢調査で予兆が出ていた選挙では、予兆の党が55%で実際に登場し45%は失速する。
@@ -14351,6 +14682,7 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
   PARTIES.filter(p=>p.isNewParty && !isDormantParty(p.id)).forEach(p=>{
     if((S.hrSeats[p.id]||0)<=0 && (S.hcSeats[p.id]||0)<=0 && S.emergedParties.includes(p.id) && !(emergedTpl && p.id===emergedTpl.id)){
       S.dormantParties.push(p.id);
+      retirePartySupport(p.id); /* 休眠した党の支持は無党派へ戻す（合計・表示・選挙計算からも外れる） */
       dormantMsg += `${p.name}は両院で議席を失い、事実上の休眠状態に入った。`;
       S.newPartyLog.push(`${p.name}が議席を失い休眠した`);
     }
@@ -15148,6 +15480,11 @@ function migrateSaveData(s){
      冪等なので履歴スナップショットへ適用しても安全 */
   if(typeof s.hrTermLeft === "number" && s.hrTermLeft < 0) s.hrTermLeft = 0;
   if(typeof s.hcTermLeft === "number" && s.hcTermLeft < 0) s.hcTermLeft = 0;
+  /* 政党支持率の総量保存より前のセーブの補正：休眠党・未結党の党の支持を除いたうえで、
+     活動中の全党の合計が100％以下なら残りを無党派とし、100％を超えていたら各党の
+     相対的な強さを保って比例で100％以内へ収める。冪等なので履歴スナップショットへ
+     何度適用しても安全で、議席（465／248）には触らない */
+  if(s.partySupport && typeof s.partySupport === "object") normalizeSupportState(s);
   return s;
 }
 function loadSave(){
@@ -15258,6 +15595,8 @@ function resumeGame(){
      巻き戻し履歴の中のスナップショットも同じ扱いでそろえる（矛盾なくそのまま続けられる） */
   /* 新党より前のセーブには新党フィールドをデフォルトで補い、登場済み新党は党リストへ復元する */
   if(typeof ensureDynamicParties==="function") ensureDynamicParties();
+  /* 党の復元・補完が済んだ顔ぶれで、支持率プール（全党＋無党派＝100％）を確定させる */
+  ensureSupportPool();
   normalizeTalentRoster();
   undoStack.forEach(e=>{ if(e && e.S && Array.isArray(e.S.talentRoster)) e.S.talentRoster.forEach(r=>{ if(r && r.house!=="hr" && r.house!=="hc") r.house="hr"; }); });
   const sc = d.screen;
