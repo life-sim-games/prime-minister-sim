@@ -4943,6 +4943,15 @@ function diffCfg(){
 }
 function totalGovHR(){ let t = S.hrSeats[S.pmParty]||0; coalitionPartnerIds().forEach(pid=>{ t += S.hrSeats[pid]||0; }); return t; }
 function totalGovHC(){ let t = S.hcSeats[S.pmParty]||0; coalitionPartnerIds().forEach(pid=>{ t += S.hcSeats[pid]||0; }); return t; }
+/* ねじれ国会の判定はキャッシュしない。以前は S.twisted を選挙時など限られたタイミングで
+   だけ再計算していたため、政党合併・議員の引き抜き／移籍・連立の組み替えなど選挙以外の
+   経路で参院議席が変わると実勢とずれたままになっていた（参院過半数を確保しても
+   「ねじれ国会」バナーが消えない、等）。判定が必要な場所では必ず isTwisted() で
+   現在の与党参院議席（自党＋連立相手）から導出すること。S.twisted 自体はセーブ互換の
+   ために残し、refreshTwisted() と読み込み時の再計算（migrateSaveData）で同期する */
+function hcMajority(){ return Math.floor(HC_TOTAL/2)+1; }
+function isTwisted(){ return totalGovHC() < hcMajority(); }
+function refreshTwisted(){ S.twisted = isTwisted(); return S.twisted; }
 /* ---------------- 連立パートナーの共通処理（パートナーは最大4党＝自党と合わせて五党連立まで） ----------------
    連立の上限は COALITION_MAX_PARTNERS に一元化し、協議・見直し・組み替え・打診の全経路がこれを参照する。
    データ構造はスロット方式：主パートナーは partyId/rel/since、追加パートナーは partner2〜partner4 と
@@ -10737,7 +10746,7 @@ function recalcApproval(){
   if(_cd > 2.4) target -= (_cd-2.4)*0.7;
   /* 国会対策委員長が就いていると、国会運営の滞りによる下押しが和らぐ */
   const _kokRelief = (typeof kokutaiDietRelief==="function") ? kokutaiDietRelief() : 0;
-  if(S.twisted) target -= Math.max(0, 1.2 - _kokRelief);
+  if(isTwisted()) target -= Math.max(0, 1.2 - _kokRelief);
   if(!S.coalition && totalGovHR() < HR_TOTAL/2) target -= Math.max(0, 0.8 - _kokRelief);
   S.approval = clamp(Math.round(target + rnd(-1.2,1.2)), 2, 96);
   /* 難易度による支持率の「回復の速さ」：上向きの動きだけに効く。ふつうは等倍で従来どおり。
@@ -11051,7 +11060,7 @@ function approvalBaseRows(){
   if(done) rows.push({label:"実績の蓄積", val:Math.round(Math.min(1.2, done*0.06)*10)/10, note:`決めてきた政策 ${done}件分の下支え`});
   const _kokReliefRow = (typeof kokutaiDietRelief==="function") ? kokutaiDietRelief() : 0;
   const _kokNote = _kokReliefRow > 0 ? `（${officerOf("kokutai").name}国会対策委員長の調整で、重荷は和らいでいる）` : "";
-  if(S.twisted) rows.push({label:"ねじれ国会の重荷", val:-Math.round(Math.max(0, 1.2 - _kokReliefRow)*10)/10, note:"参院で野党が多数のため、政権運営が滞って見える" + _kokNote});
+  if(isTwisted()) rows.push({label:"ねじれ国会の重荷", val:-Math.round(Math.max(0, 1.2 - _kokReliefRow)*10)/10, note:"参院で野党が多数のため、政権運営が滞って見える" + _kokNote});
   if(!S.coalition && totalGovHR() < HR_TOTAL/2) rows.push({label:"少数与党の不安定さ", val:-Math.round(Math.max(0, 0.8 - _kokReliefRow)*10)/10, note:"単独過半数がないことへの不安" + _kokNote});
   return rows;
 }
@@ -11180,7 +11189,7 @@ function renderCoopOffer(){
       <p class="mini">${esc(party.name)}は${esc(describeIdeo(partyIdeo(party.id)))}の立ち位置で、今回の判断と方向性が近かったことが背景にある。協力をどう扱うかは首相の判断次第だ。</p>
       <button class="opt" onclick="resolveCoop(true)">
         <div class="olab">協力を受ける（超党派で進める）</div>
-        <div class="odet">${S.twisted?"ねじれ国会でも法案が通りやすくなる。":"国会審議が円滑になりやすい。"}${esc(party.name)}との関係は良くなる。超党派の進め方として世論に好意的に映ることもある一方、与党内の硬派からは「野党に譲りすぎ」との警戒も出る。</div>
+        <div class="odet">${isTwisted()?"ねじれ国会でも法案が通りやすくなる。":"国会審議が円滑になりやすい。"}${esc(party.name)}との関係は良くなる。超党派の進め方として世論に好意的に映ることもある一方、与党内の硬派からは「野党に譲りすぎ」との警戒も出る。</div>
       </button>
       <button class="opt" onclick="resolveCoop(false)">
         <div class="olab">与党だけで進める</div>
@@ -11205,7 +11214,7 @@ function resolveCoop(accept){
     if(party) addPartySupport(cp.partyId, 0.8);
     S.partyRel = clamp(S.partyRel - 2, 0, 100);
     extra = `${pname}の協力を得て超党派で進める形になった。与党内の一部からは警戒の声も出たが、`;
-    if(S.twisted){
+    if(isTwisted()){
       applySegAll(0.5);
       recordApproval(0.5, `ねじれ国会の中、${pname}の協力で「${cp.title}」の審議が進みやすくなった`);
       extra += "ねじれ国会でも審議が進みやすくなった。";
@@ -11698,7 +11707,7 @@ function renderMain(){
   <div class="card mb">
     <h3 style="font-size:17px">国会の勢力</h3>
     <div class="kv"><span>衆院 与党合計</span><b>${govHR} / ${HR_TOTAL}${hrMajority?"（過半数）":"（過半数割れ）"}</b></div>
-    <div class="kv"><span>参院 与党合計</span><b>${govHC} / ${HC_TOTAL}${S.twisted?"（ねじれ）":""}</b></div>
+    <div class="kv"><span>参院 与党合計</span><b>${govHC} / ${HC_TOTAL}${isTwisted()?"（ねじれ）":""}</b></div>
     <div class="kv"><span>党内基盤（自党の首相支持）</span><b>${Math.round(S.partyRel)}</b></div>
     ${coalitionPartnerIds().length? coalitionPartnerIds().map(pid=>`<div class="kv"><span>連立相手：${esc(partyById(pid).name)}</span><b>関係度 ${Math.round(coalitionRelOf(pid))} ／ 条件：${esc(coalitionCondition(pid).label)}</b></div>`).join("") : `<div class="kv"><span>連立</span><b>なし（${govHR>=233?"単独政権":"少数与党"}）</b></div>`}
     <div class="flex mt">
@@ -11753,7 +11762,7 @@ function renderMain(){
       <div class="cd ${S.hrTermLeft<=6?"urgent":""}"><span>衆院選（任期満了）まで</span><b>${Math.max(0, S.hrTermLeft)}か月</b></div>
       <div class="cd ${S.hcTermLeft<=3?"urgent":""}"><span>参院選まで</span><b>${Math.max(0, S.hcTermLeft)}か月</b></div>
     </div>
-    ${S.twisted?`<div class="twist-banner">ねじれ国会：参院は野党が多数。法案の成立率が下がり、野党との妥協が必要になっている</div>`:""}
+    ${isTwisted()?`<div class="twist-banner">ねじれ国会：参院は野党が多数。法案の成立率が下がり、野党との妥協が必要になっている</div>`:""}
     ${coalitionPartnerIds().filter(pid=>coalitionRelOf(pid) < 35).map(pid=>{ const rel = Math.round(coalitionRelOf(pid)); const graced = S.coalitionGrace && typeof S.coalitionGrace[pid]==="number"; return `<div class="twist-banner">${graced || rel<=8 ? `⚠ 連立パートナーの${esc(partyById(pid).name)}に離脱の予兆（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。改善策：${esc(coalitionHintText(pid))} ― 連立の見直し画面の「関係の内訳」で詳細を確認できる` : `連立パートナーの${esc(partyById(pid).name)}との関係が悪化している（関係度 ${rel}）。主な不満：${esc(coalitionTopComplaint(pid))}。離脱されれば政権が揺らぐ ― 見直し画面の「関係の内訳」で理由と改善策を確認できる`}</div>`; }).join("")}
   </div>
 
@@ -11894,7 +11903,7 @@ function showDiet(){
       <div class="mt">${coal}
       <div class="kv"><span>党内基盤（自党の首相支持）</span><b>${Math.round(S.partyRel)}</b></div>
       <div class="kv"><span>衆院 与党合計</span><b>${totalGovHR()} / ${HR_TOTAL}</b></div>
-      <div class="kv"><span>参院 与党合計</span><b>${totalGovHC()} / ${HC_TOTAL} ${S.twisted?"（ねじれ）":""}</b></div></div>
+      <div class="kv"><span>参院 与党合計</span><b>${totalGovHC()} / ${HC_TOTAL} ${isTwisted()?"（ねじれ）":""}</b></div></div>
     </div>
     <button class="btn sub big mt" onclick="renderMerger()">政党の合併を持ちかける（自党との合併／他党同士の仲介）</button>
     <p class="mini mt">2つの党が1つになる合併を持ちかけられます。議席はそのまま合算されますが、支持率は単純な合計にはならず、一部は無党派や考えの近い党へ流れます。</p>
@@ -12471,7 +12480,7 @@ function confirmBudget(){
     body:`政府は${S.year}年度予算を決定した。歳出総額は${fmtT(m.total)}で、社会保障${fmtT(S.budget.welfare)}、地方${fmtT(S.budget.local)}、子育て・教育${fmtT(S.budget.child)}、防衛${fmtT(S.budget.defense)}など。
     税収などの歳入${fmtT(m.revenue)}では足りず、国債を${m.bond>0?fmtT(m.bond):"発行せず"}まかなう。国債依存度は${m.dep.toFixed(1)}%（${z.overall==="safe"?"安全圏":z.overall==="caution"?"注意ゾーン":"危険ゾーン"}）、基礎的財政収支は${m.pb>=0?"＋":"−"}${fmtT(Math.abs(m.pb))}の見込みだ。国債残高は${fmtDebt(S.debt)}（政権開始時比 ${debtDiffText()}）となった。
     ${notes.join("。")}。
-    ${S.twisted?"ただし参院はねじれ国会のため、審議の行方には不透明感が残る。":""}`,
+    ${isTwisted()?"ただし参院はねじれ国会のため、審議の行方には不透明感が残る。":""}`,
     btn:"政権運営に戻る", fn:"renderMain()"
   });
 }
@@ -13131,7 +13140,7 @@ function applyPolicyOption(pid, idx, isStaged){
     segSnap: _segSnapPolicy, fromNegotiate:false };
   /* ねじれ国会での野党との取引：参院で野党が多数の月に政策を実行すると、最大野党が
      「通してほしければ条件を呑め」と持ちかけることがある（確率30%・クールダウン3か月） */
-  if(!isStaged && S.twisted){
+  if(!isStaged && isTwisted()){
     ensureGrowthFields();
     const _opp = negotiateOpponent();
     if(_opp && S.turn - S.lastNegotiateTurn >= 3 && Math.random() < 0.30){
@@ -13182,7 +13191,7 @@ function completePolicyApplication(ctx, factor, note, extra){
   checkCoalitionReaction(p, opt);
   /* ねじれ国会：法案系政策は効果が薄まることがある */
   let twistNote = "";
-  if(S.twisted && !ctx.fromNegotiate && Math.random()<0.35){
+  if(isTwisted() && !ctx.fromNegotiate && Math.random()<0.35){
     applySegAll(-1);
     twistNote = "ただし参院のねじれで関連法案の審議が難航し、効果は一部にとどまった。";
   }
@@ -13467,7 +13476,7 @@ function renderEvent(ev, policyMsg){
   if(ev.id==="leader_debate"){
     const db = debateSetup();
     title = `党首討論 ― 論題は「${db.topic}」`;
-    text = `国会で党首討論が開かれた。野党第一党・${db.oppPartyName}の${db.oppName}党首が質問に立ち、論題は「${db.topic}」。首相の答弁の出来が、そのまま支持率に響く。${S.twisted?"参院のねじれで野党は勢いづいており、相手の追及は厳しくなりそうだ。":""}`;
+    text = `国会で党首討論が開かれた。野党第一党・${db.oppPartyName}の${db.oppName}党首が質問に立ち、論題は「${db.topic}」。首相の答弁の出来が、そのまま支持率に響く。${isTwisted()?"参院のねじれで野党は勢いづいており、相手の追及は厳しくなりそうだ。":""}`;
   }
   if(culprit){
     if(ev.id==="scandal") text = `${culprit.postName}の${culprit.name}氏の過去の不適切な言動が週刊誌に報じられ、国会で追及を受けている。本人の説明と、首相の任命責任への対応が問われている。`;
@@ -13508,7 +13517,7 @@ function applyEvent(evid, idx){
     const kanbo = S.cabinet.kanbo;
     const support = kanbo ? (kanbo.debate-65)/6 : 0;
     let mine = S.pmDebate + support + rnd(-12,12);
-    let theirs = d.oppDebate + (S.twisted?4:0) + ((S.partySupport[d.oppParty]||0) > 15 ? 3 : 0) + rnd(-8,8);
+    let theirs = d.oppDebate + (isTwisted()?4:0) + ((S.partySupport[d.oppParty]||0) > 15 ? 3 : 0) + rnd(-8,8);
     if(stance==="data") mine += 5;
     if(stance==="counter") mine += 2;
     let diff = mine - theirs;
@@ -16145,7 +16154,7 @@ function afterElection(){
   if(r.isHR){
     S.hrTermLeft = 48;
     if(r.afterGov >= r.majority){
-      S.twisted = totalGovHC() < Math.floor(HC_TOTAL/2)+1;
+      refreshTwisted();
       applySegAll(2);
       recalcApproval();
       /* 衆院選に勝って政権が続けば、総辞職→再指名で内閣の代数が1つ進む（参院選では進まない） */
@@ -16180,18 +16189,21 @@ function afterElection(){
     }
   } else {
     S.hcTermLeft = 36;
-    const wasTwisted = S.twisted;
-    S.twisted = r.afterGov < r.majority;
-    if(S.twisted && !wasTwisted){
+    /* ねじれの発生／解消の検出は、選挙前の与党参院議席（r.beforeGov）と選挙後の
+       現在の議席から導出する。S.twisted のキャッシュは選挙以外の議席変動で古く
+       なっている可能性があるため、ここでは使わない */
+    const wasTwisted = r.beforeGov < r.majority;
+    const nowTwisted = refreshTwisted();
+    if(nowTwisted && !wasTwisted){
       setResume("main", {});
       showPaper({kicker:"速報", title:"ねじれ国会が誕生", sub:"法案成立には野党の協力が不可欠に",
         body:"参院で与党が過半数を割り、ねじれ国会となった。今後の法案は参院での修正や野党との妥協なしには成立しにくくなり、政策の効果にも影響が出る。退陣は免れたが、政権運営の難易度は跳ね上がった。",
         btn:"政権運営に戻る", fn:"returnFromElection()"});
     } else {
-      if(!S.twisted && wasTwisted) applySegAll(2);
+      if(!nowTwisted && wasTwisted) applySegAll(2);
       setResume("main", {});
-      showPaper({kicker:"速報", title: S.twisted? "参院選を乗り切るも、ねじれは継続":"参院選で与党が勝利", sub:`与党は参院で${r.afterGov}議席`,
-        body: S.twisted? "ねじれ状態は続くが、政権は当面の危機を脱した。" : "両院で与党が基盤を固め、政権運営に余裕が生まれた。",
+      showPaper({kicker:"速報", title: nowTwisted? "参院選を乗り切るも、ねじれは継続":"参院選で与党が勝利", sub:`与党は参院で${r.afterGov}議席`,
+        body: nowTwisted? "ねじれ状態は続くが、政権は当面の危機を脱した。" : "両院で与党が基盤を固め、政権運営に余裕が生まれた。",
         btn:"政権運営に戻る", fn:"returnFromElection()"});
     }
   }
@@ -16202,7 +16214,7 @@ function regroupCoalition(partyId){
   if(!slot){ electionCtx = null; returnFromElection(); return; }
   if(slot==="second" || slot==="third" || slot==="fourth") S.coalitionHist.push(`選挙後、${partyById(partyId).name}も連立に加わった${coalitionFrameLabel(coalitionPartnerIds().length)}`);
   else S.coalitionHist.push(`選挙後、${partyById(partyId).name}と新たに連立を組んだ`);
-  S.twisted = totalGovHC() < Math.floor(HC_TOTAL/2)+1;
+  refreshTwisted();
   /* 衆院選を経て連立を組み替えての政権継続も、総辞職→再指名に当たるため内閣の代数が1つ進む */
   ensureCabinetFields();
   S.cabinetGen = (S.cabinetGen||1) + 1;
@@ -16291,7 +16303,7 @@ function renderMinorityRecovery(){
 function finishMinorityRecovery(title, body){
   S.minorityRecoveryUsed = true;
   S.pendingMinorityRecovery = null;
-  S.twisted = totalGovHC() < Math.floor(HC_TOTAL/2)+1;
+  refreshTwisted();
   ensureCabinetFields();
   S.cabinetGen = (S.cabinetGen||1) + 1;
   S.reshuffleCount = 0;
@@ -16805,6 +16817,20 @@ function migrateSaveData(s){
      相対的な強さを保って比例で100％以内へ収める。冪等なので履歴スナップショットへ
      何度適用しても安全で、議席（465／248）には触らない */
   if(s.partySupport && typeof s.partySupport === "object") normalizeSupportState(s);
+  /* ねじれ国会の判定はセーブに残ったキャッシュを信用せず、保存時点の参院議席
+     （自党＋連立相手の合計）から再計算する。旧バージョンでは合併・引き抜き等で
+     議席が変わっても判定が追随せず、過半数を確保したのに「ねじれ」と判定され
+     続けるセーブが存在したため、読み込み（「一つ前に戻る」履歴含む）のたびに直す */
+  if(typeof s.pmParty === "string" && s.hcSeats && typeof s.hcSeats === "object"){
+    let govHCNow = s.hcSeats[s.pmParty]||0;
+    if(s.coalition && typeof s.coalition === "object"){
+      for(let ci=0; ci<COALITION_MAX_PARTNERS; ci++){
+        const cpid = s.coalition[coalitionSlotFields(ci).id];
+        if(cpid && cpid !== s.pmParty) govHCNow += s.hcSeats[cpid]||0;
+      }
+    }
+    s.twisted = govHCNow < Math.floor(HC_TOTAL/2)+1;
+  }
   return s;
 }
 function loadSave(){
