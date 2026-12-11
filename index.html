@@ -2403,15 +2403,24 @@ function specMatchLevel(m, post){
 function specPostNames(m){ return specsOf(m).map(s=>SPEC_POST_NAME[s] || (s + "分野")); }
 function specPostsLabel(m){ const ns = specPostNames(m); return ns.length ? `専門ポスト：${ns.join("・")}` : ""; }
 
-/* ---------------- 特命担当大臣（兼任） ----------------
-   内閣府特命担当大臣は、現実の内閣と同じく独立したポストにはせず、既存の大臣への
-   「兼任」として割り当てる。保持先は S.specialAssignments（{兼任ID: 担当者の氏名}）。
+/* ---------------- 特命担当大臣（兼任・専任） ----------------
+   内閣府特命担当大臣は、現実の内閣と同じく2つの付け方から選べる：
+   (a) 兼任：既存の大臣（17ポストの担当者）に付ける。保持先は
+       S.specialAssignments（{兼任ID: 担当者の氏名}）。
+   (b) 専任：その特命担当だけを務める大臣を別に指名する。保持先は
+       S.specialDedicated（{兼任ID: 人物オブジェクト}）。大臣でない議員・民間人も
+       指名できる（候補は大臣候補プール＋民間人プールから、大臣に選ばれている
+       人物を除く）。
+   ・1つの特命担当につき兼任か専任のどちらか一方のみ。両方を同時に持つことは
+     ない（下書き・確定・読み込みの各段階で、どちらか一方だけが残るよう保つ）
    ・各兼任は最大1人まで（保持形式が「兼任ID→氏名」の単一値なので、二重割り当ては構造的に起きない）
    ・1人の大臣が複数の兼任を持つことは可。民間人閣僚にも付けられる
-   ・兼任は任意で、付けなくても不利にはならない。効果は、担当者の専門が兼任に合って
-     いて、関連する政策分野の判断をしたときに、正の効果がごく小さく（+5%）上乗せ
-     されるだけ。兼任が無い／専門が合わない場合は従来と完全に同じ計算になる
-   ・担当者が閣僚でなくなった兼任は、読み込み・確定のたびに自動で外れる */
+   ・割り当ては任意で、付けなくても不利にはならない。効果は、担当者の専門が担当に
+     合っていて、関連する政策分野の判断をしたときに、正の効果がごく小さく（+5%）
+     上乗せされるだけ。専任でも兼任と同じ大きさで、それ以上にはならない。
+     割り当てが無い／専門が合わない場合は従来と完全に同じ計算になる
+   ・担当者が閣僚でなくなった兼任は、読み込み・確定のたびに自動で外れる。
+     専任の人物が大臣に選ばれた場合も、専任は自動で外れる */
 const SPECIAL_ASSIGNMENTS = [
   {id:"kinyu", name:"金融担当", specs:["財務","経済産業","経済財政"], fields:["税制","経済・産業","物価対策"], desc:"金融システムの安定と金融政策まわりの担当"},
   {id:"shohisha", name:"消費者担当", specs:["厚生労働","経済産業"], fields:["物価対策","年金・医療","医療・介護","賃金・労働"], desc:"消費者保護と暮らしの安心まわりの担当"},
@@ -2428,11 +2437,26 @@ function ensureSpecialFields(){
   if(!S) return;
   if(!S.specialAssignments || typeof S.specialAssignments!=="object") S.specialAssignments = {};
   SPECIAL_ASSIGNMENTS.forEach(d=>{ if(!(d.id in S.specialAssignments)) S.specialAssignments[d.id] = null; });
+  /* 専任フィールドの補完（専任より前の旧セーブには無いので、全て未割り当てとして補う） */
+  if(!S.specialDedicated || typeof S.specialDedicated!=="object") S.specialDedicated = {};
+  SPECIAL_ASSIGNMENTS.forEach(d=>{ if(!(d.id in S.specialDedicated)) S.specialDedicated[d.id] = null; });
+  const retiredNames = Array.isArray(S.rosterRetired) ? S.rosterRetired : [];
+  SPECIAL_ASSIGNMENTS.forEach(d=>{
+    const p = S.specialDedicated[d.id];
+    if(!p || typeof p!=="object" || !p.name){ S.specialDedicated[d.id] = null; return; }
+    /* 兼任と専任が両方残っている壊れた状態では、従来形式の兼任を優先して専任を外す */
+    if(S.specialAssignments[d.id]){ S.specialDedicated[d.id] = null; return; }
+    /* 首相本人・引退者・与党外（民間人を除く）の人物は専任にできない */
+    if(p.name===S.pmName || retiredNames.includes(p.name) || !isEligibleMinister(p)) S.specialDedicated[d.id] = null;
+  });
   if(S.cabinet && typeof S.cabinet==="object"){
     const serving = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
     SPECIAL_ASSIGNMENTS.forEach(d=>{
       const n = S.specialAssignments[d.id];
       if(n && !serving.has(n)) S.specialAssignments[d.id] = null;
+      /* 大臣に就いている人物は専任ではいられない（兼任側で扱う） */
+      const p = S.specialDedicated[d.id];
+      if(p && serving.has(p.name)) S.specialDedicated[d.id] = null;
     });
   }
 }
@@ -2451,6 +2475,15 @@ function specialTitleSuffix(postId){
   const ds = specialsOfName(m.name);
   return ds.length ? `（${ds.map(d=>d.name).join("・")}）` : "";
 }
+/* 専任の特命担当大臣の名簿行（内閣一覧・閣僚名簿用）。専任がいなければ空文字。
+   通常の大臣ポストとは別行で「○○担当大臣（特命担当・専任）」と出し、区別がつくようにする */
+function dedicatedSpecialRowsHtml(){
+  if(!S || !S.specialDedicated || typeof S.specialDedicated!=="object") return "";
+  return SPECIAL_ASSIGNMENTS.filter(d=>S.specialDedicated[d.id]).map(d=>{
+    const m = S.specialDedicated[d.id];
+    return `<div class="kv"><span>${esc(d.name)}大臣（特命担当・専任）</span><b>${esc(m.name)}（実務${m.skill}／人気${m.pop}／答弁${m.debate}／${ageOf(m)}歳／${m.civilian?"民間人":termsLabel(m)}）</b></div>`;
+  }).join("");
+}
 /* 兼任と担当者の専門が合っているか（主専門・副専門・経歴由来のどれかと一致すれば可） */
 function specialSpecMatch(m, def){
   if(!m || !def) return false;
@@ -2464,10 +2497,16 @@ function specialPolicyBonus(field){
   for(const def of SPECIAL_ASSIGNMENTS){
     if(!def.fields.includes(field)) continue;
     const holderName = S.specialAssignments[def.id];
-    if(!holderName) continue;
-    const holder = POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).find(m=>m.name===holderName);
-    if(!holder) continue;
-    if(specialSpecMatch(holder, def)) return {factor:1.05, def:def, holder:holderName};
+    if(holderName){
+      const holder = POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).find(m=>m.name===holderName);
+      if(!holder) continue;
+      if(specialSpecMatch(holder, def)) return {factor:1.05, def:def, holder:holderName};
+      continue;
+    }
+    /* 専任：兼任が付いていない担当では、専任の大臣の専門が合っていれば兼任と
+       同じ大きさ（+5%）の後押しが付く。専任だからといって強くはならない */
+    const ded = S.specialDedicated ? S.specialDedicated[def.id] : null;
+    if(ded && specialSpecMatch(ded, def)) return {factor:1.05, def:def, holder:ded.name};
   }
   return {factor:1};
 }
@@ -4764,6 +4803,7 @@ function newState(){
     coalitionNextReview:0, /* 連立の見直しを次に実行できるターン（クールダウン） */
     cabinet:{}, electionChief:null,
     specialAssignments:{kinyu:null, shohisha:null, shoshika:null, keizaizaisei:null, kisei:null}, /* 特命担当大臣の兼任 {兼任ID: 担当者の氏名}。独立ポストではなく既存の大臣への兼任で、各兼任は最大1人・1人が複数兼任も可。旧セーブには無いので、読み込み側は ensureSpecialFields で全て未割り当てとして補う */
+    specialDedicated:{kinyu:null, shohisha:null, shoshika:null, keizaizaisei:null, kisei:null}, /* 特命担当大臣の専任 {兼任ID: 人物オブジェクト}。その特命担当だけを務める大臣で、大臣（17ポスト）でない議員・民間人も指名できる。兼任とは排他（1つの担当につき一方のみ）。旧セーブには無いので、読み込み側は ensureSpecialFields で全て未割り当てとして補う */
     partyOfficers:{secgen:null, somu:null, seicho:null, kokutai:null}, /* 党役員：幹事長／総務会長／政務調査会長／国会対策委員長の就任者。選対委員長は従来どおり electionChief に保持する。党役員より前のセーブには無いので、読み込み側は ensureOfficerFields で空席として補う */
     cabinetGen:1, /* 内閣の代数（第◯次）。政権発足時は1。衆院選を経て政権が継続するたびに+1 */
     reshuffleCount:0, /* 現在の代の中での内閣改造の回数。代数が上がると0に戻る */
@@ -4852,6 +4892,9 @@ function newState(){
     lastElectionReasons:null, /* 第2弾用に枠だけ用意 */
     pendingOffer:null, /* 進行中の野党側からの連立打診 {partyId, postDemand, reason} */
     freshnessTurn:-99, /* 大きな内閣改造や新たな取り組みで「刷新感」が生まれたターン。しばらく「飽き」の効きが和らぐ */
+    fatigueCut:0, /* 首相交代で「政権への飽き」の月齢を折り返した累計月数。「飽き」は S.turn ではなく (S.turn - fatigueCut) で効く。交代が無ければ 0 のままで従来どおり。旧セーブには無いので fatigueAgeMonths 側で 0 として扱う */
+    houseAssign:{}, /* 所属院がデータから特定できない議員への割り当て {議員名:"hr"|"hc"}。所属党の両院比率で一度だけ決定的に決め、以後は固定する。旧セーブには無いので memberHouseOf 側で補う */
+    hcElections:0, /* 参院選の実施回数。半数改選のどちらの半分が改選対象かの交代判定に使う。旧セーブには無いので利用側で 0 として扱う */
     emergedParties:[], /* 登場済みの新党ID */
     newPartyDefs:{}, /* 登場した新党の定義（保存・復元用） {id: template} */
     dormantParties:[], /* 両院で議席を失い休眠した新党ID */
@@ -5259,7 +5302,7 @@ function restoreUndo(e){
       cabinetFirstFlag = !!e.ctx.first;
       cabinetDraft = deepCopy(e.ctx.draft) || {};
       cabinetNotice = e.ctx.notice || "";
-      initDraftSpecial(e.ctx.special || null);
+      initDraftSpecial(e.ctx.special || null, e.ctx.specialDed || null);
       renderCabinet(cabinetFirstFlag);
     }
     else if(e.tag === "budget"){ budgetDraft = deepCopy(e.ctx.draft) || {}; renderBudget(); }
@@ -7446,12 +7489,79 @@ function isBridgeType(m){
   }catch(e){}
   return !!m.fic && (m.pop||0) >= 64;
 }
+/* 実在議員の所属院（公表経歴に基づく）。経歴文に院の表記が無い議員のために用意した対応表で、
+   立憲民主党は本作の国会構成（参議院のみの政党）に合わせて参院として扱う */
+const HOUSE_DATA = {
+  "茂木 敏充":"hr","加藤 勝信":"hr","鈴木 俊一":"hr","岩屋 毅":"hr","中谷 元":"hr","木原 稔":"hr",
+  "武藤 容治":"hr","村上 誠一郎":"hr","平 将明":"hr","西村 康稔":"hr","上川 陽子":"hr","松野 博一":"hr",
+  "岸田 文雄":"hr","石破 茂":"hr","林 芳正":"hr","河野 太郎":"hr","麻生 太郎":"hr","高市 早苗":"hr",
+  "金子 恭之":"hr","野田 聖子":"hr","後藤 茂之":"hr","小泉 進次郎":"hr","萩生田 光一":"hr","小渕 優子":"hr",
+  "斎藤 健":"hr","森山 裕":"hr","平井 卓也":"hr","稲田 朋美":"hr","小野寺 五典":"hr","長島 昭久":"hr",
+  "武部 新":"hr","城内 実":"hr","赤澤 亮正":"hr","村井 英樹":"hr","細野 豪志":"hr","江渡 聡徳":"hr",
+  "小林 鷹之":"hr","木原 誠二":"hr","逢沢 一郎":"hr",
+  "片山 さつき":"hc","宮沢 洋一":"hc","小野田 紀美":"hc",
+  "斉藤 鉄夫":"hr","石井 啓一":"hr","赤羽 一嘉":"hr",
+  "西田 実仁":"hc","谷合 正明":"hc","秋野 公造":"hc","里見 隆治":"hc","三浦 信祐":"hc","山本 香苗":"hc",
+  "田名部 匡代":"hc","徳永 エリ":"hc","斎藤 嘉隆":"hc","辻元 清美":"hc","福山 哲郎":"hc",
+  "長浜 博行":"hc","安住 淳":"hc","渡辺 周":"hc","枝野 幸男":"hc","馬淵 澄夫":"hc",
+  "古川 元久":"hr","玉木 雄一郎":"hr","村岡 敏英":"hr",
+  "榛葉 賀津也":"hc","浜口 誠":"hc","舟山 康江":"hc",
+  "藤田 文武":"hr","青柳 仁士":"hr","前原 誠司":"hr","遠藤 敬":"hr","馬場 伸幸":"hr","浦野 靖人":"hr","中司 宏":"hr",
+  "猪瀬 直樹":"hc","高木 かおり":"hc","柴田 巧":"hc","梅村 聡":"hc",
+  "奥田 ふみよ":"hc","宮本 徹":"hr","山添 拓":"hc","辰巳 孝太郎":"hc","仁比 聡平":"hc","白川 容子":"hc",
+  "ラサール 石井":"hc","竹谷 とし子":"hc"
+};
+/* 議員の所属院の判定。優先順位は
+   1. house フィールド（選挙で当選した架空議員などが持つ）
+   2. HOUSE_DATA（実在議員の公表経歴）
+   3. 経歴・プロフィール文中の「衆議院議員／参議院議員」の表記（「元○○議員」は前職として除く）
+   4. 所属党が片方の院にしか議席を持たなければその院
+   5. それでも決まらない議員（院の表記がどこにも無い架空議員など）は、所属党の両院の
+      議席比率に応じた決定的な割り当てを一度だけ行い、セーブ（S.houseAssign）に固定する。
+      衆院を既定にはしない（比率どおりに振り分ける）ため、参院議員が衆院扱いに偏らない */
+function memberHouseOf(m){
+  if(!m) return null;
+  if(m.house==="hr" || m.house==="hc") return m.house;
+  if(HOUSE_DATA[m.name]) return HOUSE_DATA[m.name];
+  let text = `${m.career||""} ${m.note||""}`;
+  try{ const pr = profileOf(m); if(pr && pr.bg) text += " " + pr.bg; }catch(e){}
+  /* 2024年シナリオ側の名簿経歴にも院の表記がある人物がいる。現行の経歴（上の文字列）を
+     先に置くことで、両方に表記がある場合は現行の所属院が優先される */
+  try{ const b24 = (typeof ROSTER_2024!=="undefined" && ROSTER_2024.bios) ? ROSTER_2024.bios[m.name] : null; if(b24 && b24.bg) text += " " + b24.bg; }catch(e){}
+  text = text.replace(/元(衆議院議員|参議院議員)/g, "");
+  const iHr = text.indexOf("衆議院議員"), iHc = text.indexOf("参議院議員");
+  if(iHr>=0 && iHc>=0) return iHr < iHc ? "hr" : "hc";
+  if(iHc>=0) return "hc";
+  if(iHr>=0) return "hr";
+  if(typeof S!=="undefined" && S && S.hrSeats && S.hcSeats){
+    const hr = S.hrSeats[m.party]||0, hc = S.hcSeats[m.party]||0;
+    if(hr>0 && hc<=0) return "hr";
+    if(hc>0 && hr<=0) return "hc";
+    if(!S.houseAssign) S.houseAssign = {};
+    if(S.houseAssign[m.name]) return S.houseAssign[m.name];
+    const tot = hr + hc;
+    const assigned = tot<=0 ? "hr" : ((hashName(m.name+"#house") % 1000) / 1000 < hr/tot ? "hr" : "hc");
+    S.houseAssign[m.name] = assigned;
+    return assigned;
+  }
+  return null;
+}
 /* 移籍の実処理：所属の書き換え、議席の移動、党歴への「ゲーム内移籍」追加、ニュース待ちへの登録 */
 function doTransfer(m, to, viaOffer){
   const from = partyById(m.party);
   if(!from || !to || to.id===m.party) return;
-  const seatMap = (S.hrSeats && (S.hrSeats[m.party]||0) > 0) ? S.hrSeats : S.hcSeats;
-  if(seatMap){ if((seatMap[m.party]||0) > 0) seatMap[m.party]--; seatMap[to.id] = (seatMap[to.id]||0) + 1; }
+  /* 議席の移動は本人の所属院の議席表で行う。従来は「移籍元の党に衆院議席があるか」
+     だけで決めていたため、参院議員を引き抜いても参院の議席は動かず、代わりに衆院の
+     議席が動いてしまっていた（＝参院の議員数が増えない）。所属院が特定できない場合
+     のみ、移籍元に議席のある院で処理する。どちらの院にも移籍元の議席が無ければ
+     議席は動かさない（両院の総数 465／248 が変わらないことを保証する） */
+  const house = memberHouseOf(m);
+  const seatMaps = [];
+  if(house==="hc") seatMaps.push(S.hcSeats); else if(house==="hr") seatMaps.push(S.hrSeats);
+  seatMaps.push(S.hrSeats, S.hcSeats);
+  let seatMap = null;
+  for(const mp of seatMaps){ if(mp && (mp[m.party]||0) > 0){ seatMap = mp; break; } }
+  if(seatMap){ seatMap[m.party]--; seatMap[to.id] = (seatMap[to.id]||0) + 1; }
   const fromName = from.name;
   const wasGov = isGovParty(m.party);
   m.party = to.id;
@@ -8174,6 +8284,45 @@ function ensureMergedParties(){
     if(S.hcSeats && S.hcSeats[id]==null) S.hcSeats[id] = 0;
     if(S.partySupport && S.partySupport[id]==null) S.partySupport[id] = S.mergedPartyDefs[id].baseSupport || 0;
   });
+  purgeZombieMergedParties();
+}
+/* 発足が途中で失敗した合併の残骸（ゾンビ合併党）の掃除：旧バージョンでは、
+   合併の発足処理が例外で中断すると「新党の定義と登録だけが残り、合併自体は
+   完了していない」状態のままセーブされることがあった。残骸は PARTIES に残って
+   党名候補の生成名をすべて塞ぎ（候補が合併元の2件だけになる）、重複チェックの
+   誤判定の原因にもなるため、読み込み時と合併画面の表示時に取り除く。
+   完了した合併には必ず mergerLog の記録があり、合併元は mergedAwayParties に
+   入っている。どちらも無い合併党だけを残骸とみなし、保持している議席があれば
+   合併元2党へ戻してから（両院の総数は変えない）定義ごと削除する */
+function purgeZombieMergedParties(){
+  if(!S || !S.mergedPartyDefs || typeof S.mergedPartyDefs!=="object") return;
+  ensureMergerFields();
+  const logged = new Set((S.mergerLog||[]).map(l=>l && l.newId));
+  Object.keys(S.mergedPartyDefs).forEach(id=>{
+    if(logged.has(id)) return;
+    const def = S.mergedPartyDefs[id];
+    const srcs = def && Array.isArray(def.mergedFrom) ? def.mergedFrom : [];
+    if(srcs.length!==2 || srcs[0]===srcs[1]) return;
+    if(srcs.some(sid=>isMergedAwayParty(sid))) return;
+    const s0 = partyById(srcs[0]), s1 = partyById(srcs[1]);
+    if(!s0 || !s1) return;
+    ["hrSeats", "hcSeats"].forEach(key=>{
+      if(!S[key]) return;
+      const z = S[key][id] || 0;
+      if(z > 0){
+        const t0 = S[key][srcs[0]] || 0, t1 = S[key][srcs[1]] || 0, tot = t0 + t1;
+        const give0 = tot > 0 ? Math.round(z * t0 / tot) : Math.ceil(z / 2);
+        S[key][srcs[0]] = t0 + give0;
+        S[key][srcs[1]] = t1 + (z - give0);
+      }
+      delete S[key][id];
+    });
+    if(S.partySupport) delete S.partySupport[id];
+    if(S.supportStart && typeof S.supportStart==="object") delete S.supportStart[id];
+    const ix = PARTIES.findIndex(p=>p.id===id);
+    if(ix >= 0) PARTIES.splice(ix, 1);
+    delete S.mergedPartyDefs[id];
+  });
 }
 function mergerKey(a, b){ return [a, b].sort().join("|"); }
 function mergerGlobalCooldownLeft(){ ensureMergerFields(); return Math.max(0, (S.mergerCooldownUntil||-999) - S.turn); }
@@ -8317,11 +8466,25 @@ function mergerNameCandidates(A, B){
   for(const n of genNames){ if(cands.length>=5) break; push(n, shortFor(n), true); }
   return cands.slice(0, 5);
 }
+/* 党名候補の確定リスト：合併がまとまった時点で候補を一度だけ作り、
+   pendingMerger に保存して使い回す。描画のたびに再生成すると、その間に
+   PARTIES の状態が変わった場合（旧バージョンの残骸データなど）に候補が
+   減ったり入れ替わったりしてしまうため、画面を開くたび・候補を切り替える
+   たびに同じリストが表示されるよう固定する。旧セーブで候補が保存されて
+   いない場合は、ここで一度だけ生成して保存する */
+function mergerNameList(A, B){
+  const pm = S && S.pendingMerger;
+  const cached = pm && Array.isArray(pm.names) ? pm.names : null;
+  if(cached && cached.length>=2 && cached[0] && cached[0].name===A.name && cached.some(c=>c && c.name===B.name)) return cached;
+  const cands = mergerNameCandidates(A, B);
+  if(pm) pm.names = cands;
+  return cands;
+}
 /* 新党の略称：候補（合併元の元の名前を含む）から選んだ名前の場合は候補の略称を
    そのまま使う（元の党名なら元の略称を引き継ぐ）。候補と一致しない自由入力の
    名前の場合は、名前末尾の「党」などを落として作る */
 function mergerNewPartyShort(A, B, newName){
-  const cand = mergerNameCandidates(A, B).find(c=>c.name===newName);
+  const cand = mergerNameList(A, B).find(c=>c.name===newName);
   if(cand && cand.short) return cand.short;
   let s = String(newName||"").replace(/(連合|の会|党|会)$/, "");
   if(!s) s = String(newName||"");
@@ -8426,7 +8589,7 @@ function proposeMerger(aId, bId){
   if(!A || !B || isDormantParty(aId) || isDormantParty(bId)){ renderMerger(); return; }
   const ch = mergerChance(aId, bId);
   if(Math.random() < ch.prob){
-    S.pendingMerger = {a:aId, b:bId, turn:S.turn};
+    S.pendingMerger = {a:aId, b:bId, turn:S.turn, names: mergerNameCandidates(A, B)};
     mergerNameSel = 0;
     mergerCustomDraft = "";
     setResume("mergerName", {});
@@ -8446,6 +8609,7 @@ function proposeMerger(aId, bId){
 /* ---------------- 党名の決定 ---------------- */
 function mergerPendingParties(){
   ensureMergerFields();
+  purgeZombieMergedParties();
   if(!S.pendingMerger) return null;
   const A = partyById(S.pendingMerger.a), B = partyById(S.pendingMerger.b);
   if(!A || !B) return null;
@@ -8463,7 +8627,7 @@ function renderMergerName(){
   if(!pp){ if(S) S.pendingMerger = null; renderMain(); return; }
   const A = pp.A, B = pp.B;
   const proj = mergerProjected(A.id, B.id);
-  const cands = mergerNameCandidates(A, B);
+  const cands = mergerNameList(A, B);
   /* 選択中インデックス・下書きが欠けたり壊れた型で復元されても画面が壊れないよう、
      描画の入口で必ず正規化する（旧セーブの復元直後でも候補ボタンが正しく動くため） */
   if(typeof mergerNameSel!=="number" || !isFinite(mergerNameSel) || mergerNameSel < 0) mergerNameSel = 0;
@@ -8508,7 +8672,7 @@ function confirmMergerName(){
   if(!pp){ renderMain(); return; }
   const inp = document.getElementById("mergerCustomName");
   let name = inp && inp.value ? inp.value.replace(/\s+/g, "") : String(mergerCustomDraft||"").replace(/\s+/g, "");
-  const cands = mergerNameCandidates(pp.A, pp.B);
+  const cands = mergerNameList(pp.A, pp.B);
   const fromInput = !!name;
   if(!name) name = (cands[mergerNameSel] && cands[mergerNameSel].name) || (pp.A.short + pp.B.short + "連合");
   if(name.length < 2 || name.length > 20){ alertInPage("党名は2〜20文字で決めてください。"); return; }
@@ -8526,8 +8690,92 @@ function confirmMergerName(){
   if(dupParty){ alertInPage(`その党名は、活動中の政党「${dupParty.name}」（略称：${dupParty.short}）と重なっています。別の名前を選んでください。`); return; }
   applyMerger(name);
 }
-/* 合併の実行：議員・議席・支持率・党首・連立などを新党へ引き継ぎ、旧党を閉じる */
+/* 合併発足の原子性：発足処理の途中で例外が起きても「新党だけが登録された」
+   中途半端な状態を残さないよう、実行前に状態のスナップショットを取り、
+   失敗したらすべて巻き戻して党名画面に戻る（旧バージョンでは、旧セーブに
+   無い項目への書き込みで処理が中断し、新党の登録と議席移動だけが残って
+   合併が二度と完了できなくなる不具合があった） */
+function snapshotMergerState(){
+  const memberParties = [];
+  const grab = m => { if(m && typeof m==="object") memberParties.push([m, m.party]); };
+  [MINISTER_POOL, PM_CANDIDATES, ELECTION_CHIEFS].forEach(list=>list.forEach(grab));
+  (S.rosterNew||[]).forEach(grab);
+  (S.talentRoster||[]).forEach(grab);
+  POSTS.forEach(p=>grab(S.cabinet[p.id]));
+  if(S.partyOfficers) Object.keys(S.partyOfficers).forEach(k=>grab(S.partyOfficers[k]));
+  grab(S.electionChief);
+  const copyObj = o => (o && typeof o==="object") ? Object.assign({}, o) : o;
+  return {
+    parties: PARTIES.slice(),
+    hrSeats: copyObj(S.hrSeats), hcSeats: copyObj(S.hcSeats),
+    partySupport: copyObj(S.partySupport), supportStart: copyObj(S.supportStart),
+    indepSupport: S.indepSupport,
+    partyOverrides: copyObj(S.partyOverrides), partyHistExtra: copyObj(S.partyHistExtra),
+    pmParty: S.pmParty, coalition: S.coalition ? JSON.parse(JSON.stringify(S.coalition)) : S.coalition,
+    coalitionTerms: copyObj(S.coalitionTerms), coalitionRelLog: copyObj(S.coalitionRelLog), coalitionGrace: copyObj(S.coalitionGrace),
+    oppRel: copyObj(S.oppRel), meetPromises: copyObj(S.meetPromises), coopHist: copyObj(S.coopHist),
+    mergerSeq: S.mergerSeq, mergerCooldownUntil: S.mergerCooldownUntil,
+    defKeys: Object.keys(S.mergedPartyDefs||{}),
+    pendingMerger: S.pendingMerger, pendingCoop: S.pendingCoop, pendingOffer: S.pendingOffer, pendingNegotiate: S.pendingNegotiate,
+    lens: { mergerLog:(S.mergerLog||[]).length, mergedAwayParties:(S.mergedAwayParties||[]).length,
+      policyLog:(S.policyLog||[]).length, coalitionHist:(S.coalitionHist||[]).length },
+    memberParties: memberParties,
+    undoStack: undoStack.slice(), undoSeq: undoSeq, currentUndoUid: currentUndoUid,
+  };
+}
+function rollbackMergerState(snap){
+  PARTIES.length = 0;
+  snap.parties.forEach(p=>PARTIES.push(p));
+  if(snap.hrSeats) S.hrSeats = snap.hrSeats;
+  if(snap.hcSeats) S.hcSeats = snap.hcSeats;
+  if(snap.partySupport) S.partySupport = snap.partySupport;
+  S.supportStart = snap.supportStart;
+  S.indepSupport = snap.indepSupport;
+  if(snap.partyOverrides) S.partyOverrides = snap.partyOverrides;
+  if(snap.partyHistExtra) S.partyHistExtra = snap.partyHistExtra;
+  S.pmParty = snap.pmParty;
+  S.coalition = snap.coalition;
+  if(snap.coalitionTerms) S.coalitionTerms = snap.coalitionTerms;
+  if(snap.coalitionRelLog) S.coalitionRelLog = snap.coalitionRelLog;
+  if(snap.coalitionGrace) S.coalitionGrace = snap.coalitionGrace;
+  if(snap.oppRel) S.oppRel = snap.oppRel;
+  if(snap.meetPromises) S.meetPromises = snap.meetPromises;
+  if(snap.coopHist) S.coopHist = snap.coopHist;
+  S.mergerSeq = snap.mergerSeq;
+  S.mergerCooldownUntil = snap.mergerCooldownUntil;
+  Object.keys(S.mergedPartyDefs||{}).forEach(id=>{ if(snap.defKeys.indexOf(id)<0) delete S.mergedPartyDefs[id]; });
+  const trunc = (arr, n) => { if(Array.isArray(arr) && arr.length > n) arr.length = n; };
+  trunc(S.mergerLog, snap.lens.mergerLog);
+  trunc(S.mergedAwayParties, snap.lens.mergedAwayParties);
+  trunc(S.policyLog, snap.lens.policyLog);
+  trunc(S.coalitionHist, snap.lens.coalitionHist);
+  S.pendingMerger = snap.pendingMerger;
+  S.pendingCoop = snap.pendingCoop;
+  S.pendingOffer = snap.pendingOffer;
+  S.pendingNegotiate = snap.pendingNegotiate;
+  snap.memberParties.forEach(pair=>{ pair[0].party = pair[1]; });
+  undoStack = snap.undoStack;
+  undoSeq = snap.undoSeq;
+  currentUndoUid = snap.currentUndoUid;
+}
 function applyMerger(newName){
+  const pp = mergerPendingParties();
+  if(!pp){ renderMain(); return; }
+  ensureRecruitFields();
+  ensureApprovalFields();
+  ensureMeetingFields();
+  const snap = snapshotMergerState();
+  try {
+    applyMergerInner(newName);
+  } catch(e) {
+    rollbackMergerState(snap);
+    alertInPage("合併の発足処理で問題が発生したため、合併は取り消されました。党名の選択からやり直してください。");
+    setResume("mergerName", {});
+    renderMergerName();
+  }
+}
+/* 合併の実行：議員・議席・支持率・党首・連立などを新党へ引き継ぎ、旧党を閉じる */
+function applyMergerInner(newName){
   const pp = mergerPendingParties();
   if(!pp){ renderMain(); return; }
   const A = pp.A, B = pp.B, aId = A.id, bId = B.id;
@@ -8559,7 +8807,11 @@ function applyMerger(newName){
   S.partySupport[newId] = proj.kept;
   recipients.forEach(x=>{ S.partySupport[x.id] = (S.partySupport[x.id]||0) + toParties * x.w / wSum; });
   S.indepSupport = (typeof S.indepSupport==="number" ? S.indepSupport : 0) + toIndep;
-  S.supportStart[newId] = proj.kept;
+  /* supportStart は政権発足時に記録する項目で、この機能より前のセーブでは
+     null のまま引き継がれていることがある。その場合は記録を省略する
+     （表示側は各党の初期値で代替する）。無条件に書き込むと例外で発足処理が
+     中断し、新党の登録だけが残る不具合の原因になっていた */
+  if(S.supportStart && typeof S.supportStart==="object") S.supportStart[newId] = proj.kept;
   /* 所属議員はそのまま新党へ（個人データは保持）。閣僚・党役員・選対委員長も追随させ、
      所属の変更は S.partyOverrides に記録してセーブ再開後も復元されるようにする */
   ensureRecruitFields();
@@ -8946,6 +9198,10 @@ function officerPoolAll(){
 }
 let cabinetDraft = {};
 let cabinetDraftSpecial = {}; /* 特命担当（兼任）の下書き {兼任ID: 担当者の氏名}。確定するまでは S.specialAssignments には触れない */
+let cabinetDraftSpecialDed = {}; /* 特命担当（専任）の下書き {兼任ID: 人物オブジェクト}。兼任の下書きとは排他。確定するまでは S.specialDedicated には触れない */
+let specialPickDef = null; /* 専任の候補一覧を開いている特命担当のID（null=どの担当も開いていない） */
+let specialPickQuery = ""; /* 専任の候補一覧の名前検索（表示だけの絞り込み。セーブには含めない） */
+let specialPickShown = []; /* 専任の候補一覧に現在表示中の人物一覧（候補ボタンのインデックス参照先） */
 let cabinetNotice = "";
 let cabinetExpanded = {}; /* 組閣画面で「候補を全員見る」を開いたポスト（キー：ポストid／党役員は "__off_<役職id>"） */
 /* 選択画面の「仕様メモ」の開閉状態（キー：メモid）。組閣画面は候補の選択のたびに
@@ -9168,8 +9424,9 @@ function autoFillCabinet(){
     cabinetDraft[roleId] = pickedOfficer;
     used.add(pickedOfficer.name);
   });
-  /* 自動編成で顔ぶれが変わった場合、内閣にいなくなった人物への兼任割り当ては下書きから落とす */
-  initDraftSpecial(cabinetDraftSpecial);
+  /* 自動編成で顔ぶれが変わった場合、内閣にいなくなった人物への兼任割り当てと、
+     大臣に選ばれた人物への専任割り当ては下書きから落とす */
+  initDraftSpecial(cabinetDraftSpecial, cabinetDraftSpecialDed);
   cabinetFocusPost = null; cabinetFocusOfficer = null;
   cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました。気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
   renderCabinetKeep();
@@ -9183,23 +9440,37 @@ function autoFillCabinet(){
    （first=true）も常に対象外（確定すれば、その月は実施済みとして記録される） */
 const RESHUFFLE_LIMIT_MSG = "今月はすでに内閣改造を行いました。内閣改造は月に1回までです。翌月以降に可能になります。";
 function reshuffleDoneThisMonth(){ return !!S && typeof S.lastReshuffleTurn==="number" && S.lastReshuffleTurn === S.turn; }
-/* ---------------- 特命担当（兼任）の下書きまわり ----------------
-   兼任の下書きは cabinetDraftSpecial（{兼任ID: 氏名}）に持ち、確定するまでは
-   S.specialAssignments には触れない。大臣の顔ぶれが下書きで変わったら、
-   内閣にいなくなった人物への割り当ては表示・確定の段階で自動的に落ちる */
+/* ---------------- 特命担当（兼任・専任）の下書きまわり ----------------
+   兼任の下書きは cabinetDraftSpecial（{兼任ID: 氏名}）、専任の下書きは
+   cabinetDraftSpecialDed（{兼任ID: 人物オブジェクト}）に持ち、確定するまでは
+   S には触れない。1つの担当につき兼任か専任のどちらか一方だけ：どちらかを
+   設定したら他方は必ず null になるよう、すべての付け外しで保つ。
+   大臣の顔ぶれが下書きで変わったら、内閣にいなくなった人物への兼任と、
+   大臣に選ばれた人物への専任は、表示・確定の段階で自動的に落ちる */
 /* 現在の下書き内閣にいる大臣の一覧（ポスト順・重複なし） */
 function draftMinisters(){
   const seen = new Set(); const out = [];
   POSTS.forEach(p=>{ const m = cabinetDraft[p.id]; if(m && !seen.has(m.name)){ seen.add(m.name); out.push({post:p, m}); } });
   return out;
 }
-/* 兼任の下書きを初期化する（src が無ければ現在の S.specialAssignments から）。
-   下書き内閣にいない人物への割り当ては落とす */
-function initDraftSpecial(src){
+/* 兼任・専任の下書きを初期化する（src／srcDed が無ければ現在の S の割り当てから）。
+   下書き内閣にいない人物への兼任と、大臣に選ばれている人物・適格でない人物への
+   専任は落とす。専任が残る担当では兼任を持たない（二重割り当て防止） */
+function initDraftSpecial(src, srcDed){
   cabinetDraftSpecial = {};
+  cabinetDraftSpecialDed = {};
   const names = new Set(draftMinisters().map(x=>x.m.name));
   const from = src || (S ? S.specialAssignments : null) || {};
   SPECIAL_ASSIGNMENTS.forEach(d=>{ const n = from[d.id] || null; cabinetDraftSpecial[d.id] = (n && names.has(n)) ? n : null; });
+  const fromDed = (srcDed !== undefined && srcDed !== null) ? srcDed : ((S ? S.specialDedicated : null) || {});
+  const retired = S && Array.isArray(S.rosterRetired) ? S.rosterRetired : [];
+  SPECIAL_ASSIGNMENTS.forEach(d=>{
+    let p = fromDed[d.id] || null;
+    if(!p || typeof p!=="object" || !p.name) p = null;
+    else if(names.has(p.name) || (S && p.name===S.pmName) || retired.includes(p.name) || !isEligibleMinister(p)) p = null;
+    cabinetDraftSpecialDed[d.id] = p;
+    if(p) cabinetDraftSpecial[d.id] = null;
+  });
 }
 /* 下書きでその氏名が持っている兼任（ポスト一覧の行表示用） */
 function draftSpecialsOfName(name){
@@ -9211,31 +9482,151 @@ function draftSpecialsOfName(name){
 function setSpecialAssign(defId, name){
   if(!specialDef(defId)) return;
   cabinetDraftSpecial[defId] = name || null;
+  if(name) cabinetDraftSpecialDed[defId] = null; /* 兼任を選んだら専任は持たない */
   cabinetAutoNote = "";
   renderCabinetKeep();
 }
-/* 特命担当（兼任）の割り当てカード。確定ボタンの上に常時出し、下書きの全大臣から
-   選べるセレクトで付け外しする。割り当て状況はこの一覧でそのまま確認できる */
+/* 割り当て方法の切り替え："none"=割り当てない／"dual"=兼任／"ded"=専任。
+   専任に切り替えて担当者がまだいなければ、その場で候補一覧を開く */
+function setSpecialMode(defId, mode){
+  if(!specialDef(defId)) return;
+  if(mode==="none"){
+    cabinetDraftSpecial[defId] = null;
+    cabinetDraftSpecialDed[defId] = null;
+    if(specialPickDef===defId) specialPickDef = null;
+  } else if(mode==="dual"){
+    cabinetDraftSpecialDed[defId] = null;
+    if(specialPickDef===defId) specialPickDef = null;
+  } else if(mode==="ded"){
+    cabinetDraftSpecial[defId] = null;
+    if(!cabinetDraftSpecialDed[defId]){ specialPickDef = defId; specialPickQuery = ""; }
+  }
+  cabinetAutoNote = "";
+  renderCabinetKeep();
+}
+/* 専任の候補一覧。大臣候補プール（与党議員）＋民間人プールから、大臣（17ポスト）に
+   選ばれている人物・首相本人・更迭対象者・引退者を除いた全員。並びは、その担当と
+   専門が合う人を前にし、次に実績・実務能力の順 */
+function specialDedicatedCandidates(defId){
+  const def = specialDef(defId);
+  const ministerNames = new Set(draftMinisters().map(x=>x.m.name));
+  const retired = new Set(S && Array.isArray(S.rosterRetired) ? S.rosterRetired : []);
+  const dismissed = S && S.pendingDismissal ? S.pendingDismissal.name : null;
+  const byName = new Map();
+  ministerPoolAll().forEach(m=>{ if(m && isEligibleMinister(m) && m.name!==S.pmName && !ministerNames.has(m.name) && !retired.has(m.name) && m.name!==dismissed) byName.set(m.name, m); });
+  CIVILIAN_POOL.forEach(m=>{ if(m && !retired.has(m.name) && !ministerNames.has(m.name) && m.name!==dismissed && !byName.has(m.name)) byName.set(m.name, m); });
+  const list = [...byName.values()];
+  list.sort((a,b)=>{
+    const ma = def && specialSpecMatch(a, def) ? 0 : 1, mb = def && specialSpecMatch(b, def) ? 0 : 1;
+    if(ma!==mb) return ma-mb;
+    const pa = a.ped||0, pb = b.ped||0; if(pb!==pa) return pb-pa;
+    return effSkill(b)-effSkill(a);
+  });
+  return list;
+}
+/* 専任の候補一覧（表示中リスト）のHTML。名前検索の部分更新でも使い回す。
+   表示中の人物は specialPickShown に保持し、ボタンはそのインデックスで選ぶ */
+function specialPickListHtml(defId){
+  const def = specialDef(defId);
+  if(!def) return "";
+  let list = specialDedicatedCandidates(defId);
+  const total = list.length;
+  if(nameQueryNorm(specialPickQuery)) list = list.filter(m=>nameMatchesQuery(m.name, specialPickQuery));
+  specialPickShown = list.slice(0, 40);
+  if(!list.length) return `<p class="mini">条件に合う候補がいません。大臣（17ポスト）に選ばれている議員は専任には選べません。</p>`;
+  const html = specialPickShown.map((m, i)=>{
+    const match = specialSpecMatch(m, def);
+    const partyLabel = m.civilian ? "民間人" : (partyById(m.party) ? partyById(m.party).short : "");
+    const specLabel = specPostsLabel(m);
+    return `<button class="pick" onclick="setSpecialDedicatedIdx('${defId}',${i})">
+      <div class="avatar" style="background:${m.civilian ? "#6b6250" : (partyById(m.party) ? partyById(m.party).color : "#555")}">${esc(m.name.replace("架空：","")[0])}</div>
+      <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyLabel)}</span>${m.fic?'<span class="tag">架空</span>':""}${match?'<span class="tag navy">専門が合っています</span>':""}</h4>
+      <div class="desc">${esc(m.note || profileLine(m))}</div>
+      <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span>${bioChips(m)}${specLabel?`<span class="chip">${esc(specLabel)}</span>`:""}</div></div></button>`;
+  }).join("");
+  return html + (list.length > specialPickShown.length
+    ? `<p class="mini mt">候補 全${total}人中、条件に合う${list.length}人のうち先頭${specialPickShown.length}人を表示しています。上の名前検索で絞り込めます。</p>`
+    : `<p class="mini mt">候補は全${total}人です（大臣に選ばれている議員は除きます）。</p>`);
+}
+/* 専任の候補を選ぶ（表示中リストのインデックスで受け取る） */
+function setSpecialDedicatedIdx(defId, i){
+  if(!specialDef(defId)) return;
+  const m = specialPickShown[i];
+  if(!m) return;
+  /* 念のため、確定直前の候補集合でも同じ人物が適格なままか確認する */
+  if(!specialDedicatedCandidates(defId).some(x=>x.name===m.name)) return;
+  cabinetDraftSpecialDed[defId] = m;
+  cabinetDraftSpecial[defId] = null; /* 専任を選んだら兼任は持たない */
+  specialPickDef = null;
+  cabinetAutoNote = "";
+  renderCabinetKeep();
+}
+function openSpecialPick(defId){ if(!specialDef(defId)) return; specialPickDef = defId; specialPickQuery = ""; renderCabinetKeep(); }
+function closeSpecialPick(){ specialPickDef = null; renderCabinetKeep(); }
+/* 専任候補の名前検索の反映：候補リストだけを書き換え、検索欄は差し替えない
+   （入力欄が常駐するので、値・フォーカスが保持される） */
+function specialPickSearchInput(v){
+  specialPickQuery = v;
+  const box = document.getElementById("specialPickList");
+  if(box && specialPickDef) box.innerHTML = specialPickListHtml(specialPickDef);
+  else renderCabinetKeep();
+}
+/* 専任の候補ピッカー（検索欄＋候補一覧＋閉じるボタン） */
+function specialPickerHtml(def){
+  return `<div style="margin-top:8px">
+    <input type="text" placeholder="名前で候補を絞り込む" value="${esc(specialPickQuery)}" oninput="specialPickSearchInput(this.value)" aria-label="${esc(def.name)}の専任候補の名前検索">
+    <div id="specialPickList" class="mt">${specialPickListHtml(def.id)}</div>
+    <button class="btn ghost mt" style="padding:7px 14px;font-size:13px" onclick="closeSpecialPick()">候補を閉じる</button>
+  </div>`;
+}
+/* 特命担当（兼任・専任）の割り当てカード。確定ボタンの上に常時出す。各担当で
+   「割り当てない／兼任／専任」を選び、兼任は下書きの全大臣からのセレクト、
+   専任は大臣候補プール＋民間人プールからの候補一覧で付け外しする。
+   割り当て状況はこの一覧でそのまま確認できる */
 function specialAssignCardHtml(){
   const ministers = draftMinisters();
+  const ministerNames = new Set(ministers.map(x=>x.m.name));
   const rows = SPECIAL_ASSIGNMENTS.map(def=>{
     const curName = cabinetDraftSpecial[def.id] || null;
     const curEntry = curName ? ministers.find(x=>x.m.name===curName) : null;
     const effName = curEntry ? curName : null;
-    const match = curEntry ? specialSpecMatch(curEntry.m, def) : false;
-    const opts = [`<option value="" ${!effName?"selected":""}>割り当てない</option>`]
-      .concat(ministers.map(x=>`<option value="${esc(x.m.name)}" ${effName===x.m.name?"selected":""}>${esc(x.m.name)}（${esc(x.post.name)}）</option>`)).join("");
-    const note = !curEntry ? `<span class="mini">未割り当て（付けなくても不利にはなりません）</span>`
-      : match ? `<span class="mini" style="color:var(--green);font-weight:700">専門が合っています ― 関連する政策（${esc(def.fields.join("・"))}）の効果に小さな後押し（+5%）が付きます</span>`
-      : `<span class="mini">専門外の兼任です（後押しは付きませんが、不利にもなりません）</span>`;
-    return `<div class="kv" style="align-items:flex-start"><span style="min-width:118px"><b>${esc(def.name)}大臣</b><br><span class="mini">${esc(def.desc)}</span><br>${note}</span><span style="flex:1;min-width:200px"><select onchange="setSpecialAssign('${def.id}', this.value)" aria-label="${esc(def.name)}の担当者">${opts}</select></span></div>`;
+    const dedRaw = cabinetDraftSpecialDed[def.id] || null;
+    const ded = (dedRaw && !ministerNames.has(dedRaw.name)) ? dedRaw : null;
+    const picking = specialPickDef===def.id;
+    const mode = ded ? "ded" : (effName ? "dual" : (picking ? "ded" : "none"));
+    const modeOpts = [["none","割り当てない"],["dual","兼任（決めた大臣に付ける）"],["ded","専任（専任の大臣を置く）"]]
+      .map(([v,l])=>`<option value="${v}" ${mode===v?"selected":""}>${l}</option>`).join("");
+    let body = "";
+    if(mode==="dual"){
+      const opts = [`<option value="" ${!effName?"selected":""}>兼任させる大臣を選ぶ</option>`]
+        .concat(ministers.map(x=>`<option value="${esc(x.m.name)}" ${effName===x.m.name?"selected":""}>${esc(x.m.name)}（${esc(x.post.name)}）</option>`)).join("");
+      const match = curEntry ? specialSpecMatch(curEntry.m, def) : false;
+      body = `<select onchange="setSpecialAssign('${def.id}', this.value)" aria-label="${esc(def.name)}の兼任先">${opts}</select>
+      <div class="mini" style="margin-top:4px">${!curEntry ? "兼任させる大臣を選んでください。"
+        : match ? `<span style="color:var(--green);font-weight:700">専門が合っています ― 関連する政策（${esc(def.fields.join("・"))}）の効果に小さな後押し（+5%）が付きます</span>`
+        : "専門外の兼任です（後押しは付きませんが、不利にもなりません）"}</div>`;
+    } else if(mode==="ded"){
+      if(ded){
+        const matchDed = specialSpecMatch(ded, def);
+        body = `<div class="kv" style="align-items:flex-start"><span style="flex:1;min-width:200px"><b>${esc(ded.name)}氏</b> <span class="mini">${ded.civilian ? "民間人" : esc(partyById(ded.party) ? partyById(ded.party).name : "")}／${esc(specPostsLabel(ded) || "専門分野なし")}／${ageOf(ded)}歳／${ded.civilian ? "民間人" : termsLabel(ded)}</span><br><span class="mini">${matchDed ? `<span style="color:var(--green);font-weight:700">専門が合っています ― 関連する政策（${esc(def.fields.join("・"))}）の効果に、兼任と同じ小さな後押し（+5%）が付きます</span>` : "専門外の起用です（後押しは付きませんが、不利にもなりません）"}</span></span><span><button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="openSpecialPick('${def.id}')">変更する</button></span></div>
+        ${picking ? specialPickerHtml(def) : ""}`;
+      } else {
+        body = `<span class="mini">専任の大臣を選んでください（大臣でない議員・民間人も指名できます）。</span>${picking ? specialPickerHtml(def) : `<br><button class="btn sub mt" style="padding:6px 12px;font-size:12.5px" onclick="openSpecialPick('${def.id}')">候補から選ぶ</button>`}`;
+      }
+    } else {
+      body = `<span class="mini">未割り当て（付けなくても不利にはなりません）</span>${dedRaw && !ded ? `<br><span class="mini" style="color:var(--red)">${esc(dedRaw.name)}氏は大臣に選ばれているため、このまま確定すると専任は外れます（兼任に切り替えることもできます）</span>` : ""}`;
+    }
+    return `<div class="kv" style="align-items:flex-start"><span style="min-width:118px"><b>${esc(def.name)}大臣</b><br><span class="mini">${esc(def.desc)}</span></span><span style="flex:1;min-width:200px"><select onchange="setSpecialMode('${def.id}', this.value)" aria-label="${esc(def.name)}の割り当て方法">${modeOpts}</select><div style="margin-top:6px">${body}</div></span></div>`;
   }).join("");
-  const assigned = SPECIAL_ASSIGNMENTS.filter(d=>cabinetDraftSpecial[d.id] && ministers.some(x=>x.m.name===cabinetDraftSpecial[d.id]));
+  const assignedDual = SPECIAL_ASSIGNMENTS.filter(d=>cabinetDraftSpecial[d.id] && ministers.some(x=>x.m.name===cabinetDraftSpecial[d.id]));
+  const assignedDed = SPECIAL_ASSIGNMENTS.filter(d=>{ const p = cabinetDraftSpecialDed[d.id]; return p && !ministerNames.has(p.name); });
+  const summaryParts = assignedDual.map(d=>{ const e = ministers.find(x=>x.m.name===cabinetDraftSpecial[d.id]); return `${esc(d.name)}＝${esc(cabinetDraftSpecial[d.id])}氏（${esc(e?e.post.name:"")}・兼任）`; })
+    .concat(assignedDed.map(d=>`${esc(d.name)}＝${esc(cabinetDraftSpecialDed[d.id].name)}氏（専任）`));
   return `<div class="card mb" style="border-color:var(--navy);border-width:1.5px">
-    <h3 style="font-size:17px">特命担当大臣（兼任）</h3>
-    <p class="mini" style="margin-top:4px">内閣府の特命担当は、新しいポストにはせず、<b>決めた大臣への兼任</b>として割り当てます。各担当は<b>1人まで</b>、1人の大臣が<b>複数の兼任</b>を持つこともできます（民間人閣僚にも付けられます）。すべて任意で、付けなくても従来どおりのバランスです。担当者の専門が担当に合っていると、関連する政策の効果にごく小さな後押しが付きます。</p>
+    <h3 style="font-size:17px">特命担当大臣（兼任・専任）</h3>
+    <p class="mini" style="margin-top:4px">内閣府の特命担当は、現実の内閣と同じく2通りの付け方から選べます。<b>兼任</b>は決めた大臣に付け、<b>専任</b>はその担当だけを務める大臣を別に置きます（大臣でない議員や民間人も指名できます）。各担当につき<b>兼任か専任のどちらか一方だけ</b>で、兼任は各担当<b>1人まで</b>、1人の大臣が<b>複数の兼任</b>を持つこともできます（民間人閣僚にも付けられます）。すべて任意で、付けなくても従来どおりのバランスです。担当者の専門が担当に合っていると、兼任・専任のどちらでも関連する政策の効果にごく小さな後押し（+5%）が付きます（専任だからといって強くなることはありません）。</p>
     <div class="mt">${rows}</div>
-    <p class="mini mt"><b>現在の割り当て：</b>${assigned.length? assigned.map(d=>{ const e = ministers.find(x=>x.m.name===cabinetDraftSpecial[d.id]); return `${esc(d.name)}＝${esc(cabinetDraftSpecial[d.id])}氏（${esc(e?e.post.name:"")}）`; }).join("／") : "なし"}</p>
+    <p class="mini mt"><b>現在の割り当て：</b>${summaryParts.length ? summaryParts.join("／") : "なし"}</p>
   </div>`;
 }
 function reshuffleForced(){ return !!S && (!!S.pendingDismissal || !S.electionChief || POSTS.some(p=>!S.cabinet[p.id])); }
@@ -9258,6 +9649,7 @@ function cabinetStep(first){
   cabinetFocusOfficer = null;
   cabinetNotice = "";
   cabinetAutoNote = "";
+  specialPickDef = null; specialPickQuery = "";
   const dropped = [];
   POSTS.forEach(p=>{
     const cur = S.cabinet[p.id] || null;
@@ -9300,7 +9692,7 @@ function cabinetStep(first){
     cabinetNotice = `${dropped.join("、")}は、連立の枠組みが変わり与党の議員ではなくなったため退任した。後任を選んでください。`;
   }
   renderCabinet(first);
-  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial)});
+  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
   markUndoHere(_cu);
 }
 /* 党役員の就任者カード（組閣画面用）。役職ごとの能力と選挙のうまさ・年齢・当選回数を出す */
@@ -9461,11 +9853,20 @@ function partyBreakdownPartsHtml(counts){
   if(!counts.length) return `<span class="mini">まだ誰も決まっていません</span>`;
   return counts.map(c=>`<span class="pb-item"><span class="party-dot" style="background:${c.color}"></span>${esc(c.label)} <b>${c.count}人</b></span>`).join(`<span class="pb-sep">／</span>`);
 }
-/* 閣僚（大臣17ポスト）の政党別内訳。全タブ共通の全体像を見せる */
+/* 閣僚（大臣17ポスト）の政党別内訳。全タブ共通の全体像を見せる。
+   特命担当の専任大臣がいる場合は、その人数も内訳に含めたうえで、合計欄に
+   「大臣○人＋特命担当専任○人」と内訳が分かる注記を付ける（専任がいなければ
+   従来どおりの表示のまま） */
 function cabinetBreakdownHtml(){
   const persons = POSTS.map(p=>cabinetDraft[p.id]).filter(m=>m && !(S && m.name===S.pmName));
   const decided = persons.length;
-  return `<div class="party-breakdown"><span class="pb-title">閣僚の政党別内訳</span>${partyBreakdownPartsHtml(draftPartyCounts(persons))}<span class="pb-total">決定済み ${decided}／${POSTS.length}人 ・ 未定 ${POSTS.length-decided}人（首相は含みません）</span></div>`;
+  const ministerNameSet = new Set(persons.map(m=>m.name));
+  const dedPersons = SPECIAL_ASSIGNMENTS.map(d=>cabinetDraftSpecialDed[d.id]).filter(m=>m && !(S && m.name===S.pmName) && !ministerNameSet.has(m.name));
+  const all = persons.concat(dedPersons);
+  const totalHtml = dedPersons.length
+    ? `<span class="pb-total">閣僚 ${all.length}人（大臣 ${decided}／${POSTS.length}ポスト＋特命担当専任 ${dedPersons.length}人を含む、首相は含みません）</span>`
+    : `<span class="pb-total">決定済み ${decided}／${POSTS.length}人 ・ 未定 ${POSTS.length-decided}人（首相は含みません）</span>`;
+  return `<div class="party-breakdown"><span class="pb-title">閣僚の政党別内訳</span>${partyBreakdownPartsHtml(draftPartyCounts(all))}${totalHtml}</div>`;
 }
 /* 党役員（5枠）の政党別内訳。候補は自党の議員だけなので通常は1党だけになるが、
    閣僚と同じ集計方法でそのまま見せる */
@@ -9569,7 +9970,7 @@ function renderCabinet(first, keepScroll){
     <button class="btn big" ${(!first && reshuffleBlocked())?"disabled":""} onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
     ${first || S.pendingDismissal ? "" : `<button class="btn ghost big mt" onclick="renderMain()">やめる</button>`}
   `, keepScroll ? {keepScroll:true} : undefined);
-  setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial)});
+  setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
   bindNameSearch("cabinetNameSearch", "cabinetSearchInput");
 }
 /* ---------------- プール全体から選ぶ（ポスト別） ----------------
@@ -9915,7 +10316,7 @@ function confirmCabinet(first){
   const ineligible = POSTS.filter(p=>!isEligibleMinister(cabinetDraft[p.id]));
   if(ineligible.length){ alertInPage(`与党以外の議員は閣僚に選べません：${ineligible.map(p=>p.name).join("、")}を選び直してください`); return; }
   if(!isEligibleChief(cabinetDraft.chief)){ alertInPage("選挙対策委員長は自党の議員から選んでください"); return; }
-  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial)});
+  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
   /* 不祥事歴のある議員を新たに起用した場合の反応（留任は対象外）。必ずではなく確率で起こる。
      風化した記録（4年以上前）だけの議員は対象外：ほとぼりが冷めており、任命責任は問われない */
   const prevNames = {}; POSTS.forEach(p=>{ prevNames[p.id] = S.cabinet[p.id] ? S.cabinet[p.id].name : null; });
@@ -9966,18 +10367,26 @@ function confirmCabinet(first){
   /* 党役員も確定する（空席は空席のまま保存される） */
   ensureOfficerFields();
   ["secgen","somu","seicho","kokutai"].forEach(rid=>{ S.partyOfficers[rid] = cabinetDraft[rid] || null; });
-  /* 特命担当（兼任）も確定する。下書き内閣に残っている大臣への割り当てだけを残し、
-     内閣を離れた人物への割り当てはここで落ちる（セーブにもそのまま保存される） */
+  /* 特命担当（兼任・専任）も確定する。兼任は下書き内閣に残っている大臣への割り当て
+     だけを残し、内閣を離れた人物への割り当てはここで落ちる。専任は、大臣に選ばれて
+     いない適格な人物だけを残す。1つの担当で兼任と専任が重なることはない
+     （専任が残った担当では兼任を必ず外す）。どちらもセーブにそのまま保存される */
   ensureSpecialFields();
   {
     const servingNames = new Set(POSTS.map(p=>S.cabinet[p.id]).filter(Boolean).map(m=>m.name));
     SPECIAL_ASSIGNMENTS.forEach(d=>{ const n = cabinetDraftSpecial[d.id] || null; S.specialAssignments[d.id] = (n && servingNames.has(n)) ? n : null; });
+    SPECIAL_ASSIGNMENTS.forEach(d=>{
+      const p = cabinetDraftSpecialDed[d.id] || null;
+      S.specialDedicated[d.id] = (p && p.name && !servingNames.has(p.name) && p.name!==S.pmName && isEligibleMinister(p)) ? p : null;
+      if(S.specialDedicated[d.id]) S.specialAssignments[d.id] = null;
+    });
   }
   const specialNews = SPECIAL_ASSIGNMENTS.filter(d=>S.specialAssignments[d.id]).map(d=>{
     const post = POSTS.find(p=>S.cabinet[p.id] && S.cabinet[p.id].name===S.specialAssignments[d.id]);
     return `${d.name}は${post?post.name+"の":""}${S.specialAssignments[d.id]}氏`;
   });
-  const specialNewsText = specialNews.length ? `特命担当の兼任は、${specialNews.join("、")}が担う。` : "";
+  const specialDedNews = SPECIAL_ASSIGNMENTS.filter(d=>S.specialDedicated[d.id]).map(d=>`${d.name}担当大臣（特命担当・専任）には${S.specialDedicated[d.id].name}氏`);
+  const specialNewsText = (specialNews.length ? `特命担当の兼任は、${specialNews.join("、")}が担う。` : "") + (specialDedNews.length ? `${specialDedNews.join("、")}が就く。` : "");
   const dismissedInfo = S.pendingDismissal;
   S.pendingDismissal = null;
   if(!first){ ensureCabinetFields(); S.reshuffleCount++; }
@@ -10607,9 +11016,14 @@ function segDeltaSince(snap){
 /* 長期政権の「飽き」の現在の効き具合。endMonth の実適用と世論調査の説明で同じ計算を使う。
    岩盤が固まっていると弱まり、冷めていると強まる。大きな改造や新たな取り組みで生まれた
    刷新感が新しいうちは半分に和らぐ（対抗手段として実際に効かせるため） */
+/* 「飽き」の進み具合を数える政権の月齢。首相交代のたびに、積み上がった月齢の
+   半分ほどが fatigueCut に折り返されて若返る（applySuccession 参照）。
+   交代が無ければ fatigueCut は 0 のままで、月齢は従来どおり S.turn そのものになる */
+function fatigueAgeMonths(){ return Math.max(0, S.turn - (S.fatigueCut||0)); }
 function fatigueNow(){
   ensureIdeo();
-  const base = S.turn > 6 ? Math.min(2.3, (S.turn - 6) * 0.055) * diffCfg().fatigueMul : 0; /* 難易度で「飽き」の強さが変わる（ふつうは等倍で従来どおり） */
+  const fAge = fatigueAgeMonths();
+  const base = fAge > 6 ? Math.min(2.3, (fAge - 6) * 0.055) * diffCfg().fatigueMul : 0; /* 難易度で「飽き」の強さが変わる（ふつうは等倍で従来どおり） */
   const mul = S.ideoCore>=65 ? 0.6 : S.ideoCore<=35 ? 1.25 : 1;
   const fresh = (typeof S.freshnessTurn==="number" && S.turn - S.freshnessTurn <= 2);
   return { base:base, mul:mul, fresh:fresh, total: Math.round(base*mul*(fresh?0.5:1)*100)/100 };
@@ -11273,6 +11687,7 @@ function renderMain(){
     <h3 style="font-size:17px">閣僚名簿</h3>
     <div class="mt">
     ${POSTS.map(p=>{ const m=S.cabinet[p.id]; return m?`<div class="kv"><span>${esc(p.name)}${esc(specialTitleSuffix(p.id))}</span><b>${esc(m.name)}（実務${m.skill}／人気${m.pop}／答弁${m.debate}／${ageOf(m)}歳／${m.civilian?"民間人":termsLabel(m)}）</b></div>`:`<div class="kv"><span>${esc(p.name)}</span><b>空席</b></div>`; }).join("")}
+    ${dedicatedSpecialRowsHtml()}
       <div class="kv"><span>幹事長</span><b>${esc(officerRosterText("secgen"))}</b></div>
       <div class="kv"><span>総務会長</span><b>${esc(officerRosterText("somu"))}</b></div>
       <div class="kv"><span>政務調査会長</span><b>${esc(officerRosterText("seicho"))}</b></div>
@@ -11494,6 +11909,7 @@ function showDiet(){
     <h2 class="section-title">閣僚名簿</h2>
     <div class="card">
       ${POSTS.map(p=>{ const m=S.cabinet[p.id]; return m?`<div class="kv"><span>${esc(p.name)}${esc(specialTitleSuffix(p.id))}</span><b>${esc(m.name)}（実務${m.skill}／人気${m.pop}／答弁${m.debate}／${ageOf(m)}歳／${m.civilian?"民間人":termsLabel(m)}）</b></div>`:(S.started?`<div class="kv"><span>${esc(p.name)}</span><b>空席</b></div>`:""); }).join("")}
+      ${dedicatedSpecialRowsHtml()}
       <div class="kv"><span>幹事長</span><b>${esc(officerRosterText("secgen"))}</b></div>
       <div class="kv"><span>総務会長</span><b>${esc(officerRosterText("somu"))}</b></div>
       <div class="kv"><span>政務調査会長</span><b>${esc(officerRosterText("seicho"))}</b></div>
@@ -13512,7 +13928,7 @@ function showPoll(policyMsg, eventMsg){
       <h3 style="font-size:16px" class="mt">支持率の土台（何が上げて、何が下げるか）</h3>
       ${approvalBaseRows().map(r=>`<div class="kv"><span>${esc(r.label)}<span class="mini"> ― ${esc(r.note)}</span></span><b><span class="delta ${r.val>0?"up":(r.val<0?"down":"")}">${r.val>0?"+":""}${r.val}pt</span></b></div>`).join("")}
       ${(()=>{ const f = fatigueNow(); return f.base>0
-        ? `<p class="mini mt"><b>長期政権への「飽き」：</b>いまは毎月およそ <b>${f.total}pt</b> の下押しになっている（在任が長いほど強まり、上限がある）。和らげる手段は、<b>大きな内閣改造による刷新感</b>（3ポスト以上の入れ替えでしばらく半減）、<b>「新たな取り組み」のような新機軸の政策</b>、そして<b>岩盤支持層が固まる政策の蓄積</b>（結束が強い政権ほど飽きの下げ幅自体が小さい）。逆に、不祥事や判断の先送りは飽きと重なって響きやすい。</p>`
+        ? `<p class="mini mt"><b>長期政権への「飽き」：</b>いまは毎月およそ <b>${f.total}pt</b> の下押しになっている（在任が長いほど強まり、上限がある）。和らげる手段は、<b>大きな内閣改造による刷新感</b>（3ポスト以上の入れ替えでしばらく半減）、<b>「新たな取り組み」のような新機軸の政策</b>、<b>首相交代</b>（積み上がった「飽き」が半分ほどリセットされる）、そして<b>岩盤支持層が固まる政策の蓄積</b>（結束が強い政権ほど飽きの下げ幅自体が小さい）。逆に、不祥事や判断の先送りは飽きと重なって響きやすい。</p>`
         : `<p class="mini mt"><b>長期政権への「飽き」：</b>まだ出ていない。在任7か月目ごろから少しずつ効き始め、長く続くほど強まる。大きな内閣改造の刷新感や新機軸の政策、岩盤支持層の結束が対抗手段になる。</p>`; })()}
     </div>
     <button class="btn big" onclick="afterPoll()">翌月へ進む</button>
@@ -14113,6 +14529,11 @@ function applySuccession(c){
   S.partyRel = clamp(Math.round(52 + (c.pop-55)/3), 38, 78);
   S.lowStreak = 0;
   S.freshnessTurn = S.turn;
+  /* 首相が交代したら「政権への飽き」は半分ほどリセットする。従来は政権の通算月数
+     （S.turn）だけで効いていたため、首相が代わっても長期政権扱いの下押しがそのまま
+     残っていた。全リセットにはしない（残り半分は積み上がり続ける）ので、交代の
+     繰り返しで飽きを消し続けることはできない */
+  S.fatigueCut = (S.fatigueCut||0) + Math.floor(fatigueAgeMonths()/2);
   /* ご祝儀相場：新首相への期待で支持率が小幅に動く（人気に応じて−2〜+5pt） */
   const bonus = clamp(Math.round((c.pop-55)/5), -2, 5);
   if(bonus !== 0){
@@ -14770,7 +15191,7 @@ function electionShares(kind, opts){
      （イデオロギーの選挙効果は結果では runElection の strat に入っており、情勢調査側も
      surveyProjection が共通の campaignStratBase で同じ strat を使うよう揃えた）。
      結果モードの計算式そのものは従来から変更していない */
-  let fatigue = 1 - Math.min(0.45, Math.min(0.30, Math.max(0, S.turn-18) * 0.0035) * diffCfg().fatigueMul); /* 長期政権への飽き（難易度で強さが変わる。ふつうは従来どおり） */
+  let fatigue = 1 - Math.min(0.45, Math.min(0.30, Math.max(0, fatigueAgeMonths()-18) * 0.0035) * diffCfg().fatigueMul); /* 長期政権への飽き（難易度で強さが変わる。ふつうは従来どおり。首相交代で月齢が若返った分はここにも反映される） */
   if(alloc==="base") fatigue = 1 - (1-fatigue)/2; /* 地盤の固め直しは疲れ補正を半減する */
   const aBonus = allocDef(alloc).bonus;
   entries.forEach(e=>{
@@ -15571,10 +15992,9 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
     if(ctx.slateEff.youth || ctx.slateEff.elderly) applySeg({youth:ctx.slateEff.youth, elderly:ctx.slateEff.elderly});
     if(ctx.slateEff.all) applySegAll(ctx.slateEff.all);
   }
-  /* 当選回数の更新：首相・現職閣僚・党役員（選対委員長＋三役）は再選で+1回 */
-  S.termBonus[S.pmName] = (S.termBonus[S.pmName]||0) + 1;
-  POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && !m.civilian) S.termBonus[m.name] = (S.termBonus[m.name]||0) + 1; });
-  officerNames().forEach(n=>{ S.termBonus[n] = (S.termBonus[n]||0) + 1; });
+  /* 当選回数の更新は、落選者の確定後にまとめて行う（この後の「当選回数の更新」ブロック）。
+     ここでは選挙前のプール全員の控えを取る（選挙で新たに加わった新人は今回の対象にしない） */
+  const poolBeforeElection = ministerPoolAll().slice();
   /* 選挙の節目で候補ロスターを入れ替える（新人加入・ベテラン引退・在任者の経験蓄積） */
   const poolNamesBefore = new Set((S.rosterNew||[]).map(r=>r.name));
   rosterTurnover("election");
@@ -15606,6 +16026,32 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
     }
     if(electionLosers.length) S.rosterLog.push(`選挙で${electionLosers.map(l=>l.name).join("、")}が落選し、候補から外れた。`);
   }
+  /* 当選回数の更新：選挙前から在籍し、落選・引退しなかった議員は再選したものとして
+     当選回数を+1する。従来は首相・現職閣僚・党役員だけが対象だったため、それ以外の
+     議員（特に架空議員）は何度選挙を経ても当選1回のままだった。
+     所属院が分かっている議員（選挙で当選した架空議員など）は、その院の選挙でだけ増える。
+     首相本人はプールにいない場合（架空首相など）もあるため、最後に単独で加える */
+  {
+    const retiredNow = new Set(S.rosterRetired||[]);
+    const loserNames = new Set(electionLosers.map(l=>l.name));
+    const counted = new Set();
+    poolBeforeElection.forEach(m=>{
+      if(!m || m.civilian || m.party==="civilian" || counted.has(m.name)) return;
+      if(retiredNow.has(m.name) || loserNames.has(m.name)) return;
+      /* 所属院が選挙の院と違う議員は、その選挙には出ていないので増えない。
+         参院は半数改選のため、参院議員は自分の改選回（名前から決定的に決まる
+         2つのグループの交代制）でだけ増える */
+      const h = memberHouseOf(m);
+      if(h && h!==ctx.kind) return;
+      if(ctx.kind==="hc" && h==="hc" && (hashName(m.name+"#hc") % 2) !== ((S.hcElections||0) % 2)) return;
+      counted.add(m.name);
+      S.termBonus[m.name] = (S.termBonus[m.name]||0) + 1;
+    });
+    if(ctx.kind==="hc") S.hcElections = (S.hcElections||0) + 1; /* 参院選の実施回数（半数改選の交代判定用） */
+    if(!counted.has(S.pmName) && !retiredNow.has(S.pmName)){
+      S.termBonus[S.pmName] = (S.termBonus[S.pmName]||0) + 1;
+    }
+  }
   /* 擁立したタレント候補は当選したものとして記録し、次回は同じ院の選挙でだけ現職（ベテラン側）として再登場する。
      当選した時点で所属院がこの選挙の院に確定する（もう片方の院の候補にはならない） */
   normalizeTalentRoster();
@@ -15630,9 +16076,13 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
     const gov = p.id===S.pmParty || coalitionPartnerIds().includes(p.id);
     return `<tr><td class="${gov?"win":""}">${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""}${gov?"（与党）":""}</td><td>${beforeSeats[p.id]}</td><td class="${gov?"win":""}">${newSeats[p.id]}</td><td>${d>0?"+"+d:d}</td></tr>`;
   }).join("");
+  /* 見出しの判定は「過半数の確保」と「選挙前後の議席増減」の両方で決める。
+     従来は過半数ラインからの距離だけで決めていたため、少数与党から議席を
+     伸ばしても、過半数に届かなければ「大敗」と表現されてしまっていた */
+  const govDelta = afterGov - beforeGov;
   const headline = isHR
-    ? (afterGov>=majority ? (afterGov-beforeGov>=15?"与党が大勝、政権に信任":"与党が過半数を維持") : (afterGov>=majority-40?"与党、過半数を割り込む":"与党が大敗"))
-    : (afterGov>=majority ? "参院選、与党が過半数を維持" : "参院選で与党が敗北 ― ねじれ国会に");
+    ? (afterGov>=majority ? (afterGov-beforeGov>=15?"与党が大勝、政権に信任":"与党が過半数を維持") : (govDelta>0?"与党、議席を伸ばすも過半数に届かず":(afterGov>=majority-40?"与党、過半数を割り込む":"与党が大敗")))
+    : (afterGov>=majority ? "参院選、与党が過半数を維持" : (govDelta>0?"参院選、与党は議席を伸ばすも過半数に届かず":"参院選で与党が敗北 ― ねじれ国会に"));
   electionCtx.result = {isHR, afterGov, beforeGov, majority, tableRows, headline, talentMsg, beforeSeats: beforeSeats, newSeats: Object.assign({}, newSeats), emerged: emergedInfo, dormantMsg: dormantMsg,
     reasons: S.lastElectionReasons, omen: omenOutcomeNow,
     poolJoined: (S.rosterNew||[]).filter(r=>!poolNamesBefore.has(r.name)).map(r=>({name:r.name, fromCandidate:!!r.fromCandidate, party:r.party, spec:r.spec})),
@@ -15724,7 +16174,9 @@ function afterElection(){
       }
       electionDefeatEnd("衆院選で過半数を割り込み、連立の組み替えも成立しなかった。首相は退陣を表明した。");
     } else {
-      electionDefeatEnd("衆院選で大敗し、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。");
+      electionDefeatEnd(r.afterGov > r.beforeGov
+        ? "衆院選で与党は議席を伸ばしたものの、過半数には遠く届かず、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。"
+        : "衆院選で大敗し、政権は維持できなくなった。首相は選挙結果の責任を取り、退陣を表明した。");
     }
   } else {
     S.hcTermLeft = 36;
@@ -16219,6 +16671,7 @@ function migrateSaveData(s){
   if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixMember);
   if(s.electionChief) fixMember(s.electionChief);
   if(s.partyOfficers && typeof s.partyOfficers === "object") Object.values(s.partyOfficers).forEach(fixMember);
+  if(s.specialDedicated && typeof s.specialDedicated === "object") Object.values(s.specialDedicated).forEach(fixMember);
   /* 年齢の実年齢化（2026年基準・BIO_DATA一本化）に合わせ、旧セーブに残っている実在閣僚・
      選対委員長・首相の年齢スナップショットを BIO_DATA の正へそろえる。架空・民間人は対象外で、
      冪等なので「一つ前に戻る」の履歴スナップショットに適用しても安全 */
@@ -16233,6 +16686,7 @@ function migrateSaveData(s){
   if(s.cabinet && typeof s.cabinet === "object") Object.values(s.cabinet).forEach(fixRealAge);
   if(s.electionChief) fixRealAge(s.electionChief);
   if(s.partyOfficers && typeof s.partyOfficers === "object") Object.values(s.partyOfficers).forEach(fixRealAge);
+  if(s.specialDedicated && typeof s.specialDedicated === "object") Object.values(s.specialDedicated).forEach(fixRealAge);
   if(s.pmName){ const b = BIO_DATA[s.pmName]; if(b && b.age!=null) s.pmAge = b.age - (s.scenario==="2024" ? 2 : 0); }
   if(s.pendingOffer && s.pendingOffer.partyId) s.pendingOffer.partyId = migratePartyId(s.pendingOffer.partyId);
   if(s.pendingCoop && s.pendingCoop.partyId) s.pendingCoop.partyId = migratePartyId(s.pendingCoop.partyId);
@@ -16530,7 +16984,7 @@ function restoreCabinet(ctx){
   if(!("chief" in cabinetDraft)) cabinetDraft.chief = S.electionChief || null;
   ensureOfficerFields();
   ["secgen","somu","seicho","kokutai"].forEach(k=>{ if(!(k in cabinetDraft)) cabinetDraft[k] = S.partyOfficers[k] || null; });
-  initDraftSpecial(ctx.special || null); /* 兼任の下書きも復元する（無い旧データでは現在の割り当てから組み直す） */
+  initDraftSpecial(ctx.special || null, ctx.specialDed || null); /* 兼任・専任の下書きも復元する（無い旧データでは現在の割り当てから組み直す） */
   renderCabinet(cabinetFirstFlag);
 }
 
