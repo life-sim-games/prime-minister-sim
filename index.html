@@ -5311,7 +5311,7 @@ function restoreUndo(e){
       cabinetFirstFlag = !!e.ctx.first;
       cabinetDraft = deepCopy(e.ctx.draft) || {};
       cabinetNotice = e.ctx.notice || "";
-      initDraftSpecial(e.ctx.special || null, e.ctx.specialDed || null);
+      initDraftSpecial(e.ctx.special || null, e.ctx.specialDed || null, e.ctx.specialMode || null);
       renderCabinet(cabinetFirstFlag);
     }
     else if(e.tag === "budget"){ budgetDraft = deepCopy(e.ctx.draft) || {}; renderBudget(); }
@@ -9208,6 +9208,7 @@ function officerPoolAll(){
 let cabinetDraft = {};
 let cabinetDraftSpecial = {}; /* 特命担当（兼任）の下書き {兼任ID: 担当者の氏名}。確定するまでは S.specialAssignments には触れない */
 let cabinetDraftSpecialDed = {}; /* 特命担当（専任）の下書き {兼任ID: 人物オブジェクト}。兼任の下書きとは排他。確定するまでは S.specialDedicated には触れない */
+let cabinetDraftSpecialMode = {}; /* 特命担当の割り当て方法の下書き {兼任ID: "none"|"dual"|"ded"}。担当者をまだ選んでいない段階でも「兼任／専任を選んだ」こと自体を保持する。これが無いと、方法を選んだ直後の再描画で割り当て状況からの逆算（未割り当て＝"none"）に戻ってしまい、兼任先のセレクト自体が表示されなくなる */
 let specialPickDef = null; /* 専任の候補一覧を開いている特命担当のID（null=どの担当も開いていない） */
 let specialPickQuery = ""; /* 専任の候補一覧の名前検索（表示だけの絞り込み。セーブには含めない） */
 let specialPickShown = []; /* 専任の候補一覧に現在表示中の人物一覧（候補ボタンのインデックス参照先） */
@@ -9465,9 +9466,12 @@ function draftMinisters(){
 /* 兼任・専任の下書きを初期化する（src／srcDed が無ければ現在の S の割り当てから）。
    下書き内閣にいない人物への兼任と、大臣に選ばれている人物・適格でない人物への
    専任は落とす。専任が残る担当では兼任を持たない（二重割り当て防止） */
-function initDraftSpecial(src, srcDed){
+function initDraftSpecial(src, srcDed, srcMode){
+  const prevMode = cabinetDraftSpecialMode;
+  const selfInit = !!src && src === cabinetDraftSpecial; /* おまかせ編成など、同じ下書きを引き継ぐ再初期化かどうか */
   cabinetDraftSpecial = {};
   cabinetDraftSpecialDed = {};
+  cabinetDraftSpecialMode = {};
   const names = new Set(draftMinisters().map(x=>x.m.name));
   const from = src || (S ? S.specialAssignments : null) || {};
   SPECIAL_ASSIGNMENTS.forEach(d=>{ const n = from[d.id] || null; cabinetDraftSpecial[d.id] = (n && names.has(n)) ? n : null; });
@@ -9479,6 +9483,14 @@ function initDraftSpecial(src, srcDed){
     else if(names.has(p.name) || (S && p.name===S.pmName) || retired.includes(p.name) || !isEligibleMinister(p)) p = null;
     cabinetDraftSpecialDed[d.id] = p;
     if(p) cabinetDraftSpecial[d.id] = null;
+    /* 割り当て方法の下書き：実際の割り当てがあればそれに合わせる。割り当てがまだ
+       無い担当では、復元データ（srcMode）の指定→同じ下書きの再初期化で保持して
+       いた方法、の順で引き継ぎ、どちらも無ければ「割り当てない」にする */
+    if(cabinetDraftSpecialDed[d.id]) cabinetDraftSpecialMode[d.id] = "ded";
+    else if(cabinetDraftSpecial[d.id]) cabinetDraftSpecialMode[d.id] = "dual";
+    else if(srcMode && (srcMode[d.id]==="dual" || srcMode[d.id]==="ded")) cabinetDraftSpecialMode[d.id] = srcMode[d.id];
+    else if(selfInit && (prevMode[d.id]==="dual" || prevMode[d.id]==="ded")) cabinetDraftSpecialMode[d.id] = prevMode[d.id];
+    else cabinetDraftSpecialMode[d.id] = "none";
   });
 }
 /* 下書きでその氏名が持っている兼任（ポスト一覧の行表示用） */
@@ -9490,6 +9502,7 @@ function draftSpecialsOfName(name){
    同じ兼任を2人に付けることは構造的にできない。1人が複数の兼任を持つのは可 */
 function setSpecialAssign(defId, name){
   if(!specialDef(defId)) return;
+  cabinetDraftSpecialMode[defId] = "dual";
   cabinetDraftSpecial[defId] = name || null;
   if(name) cabinetDraftSpecialDed[defId] = null; /* 兼任を選んだら専任は持たない */
   cabinetAutoNote = "";
@@ -9499,6 +9512,7 @@ function setSpecialAssign(defId, name){
    専任に切り替えて担当者がまだいなければ、その場で候補一覧を開く */
 function setSpecialMode(defId, mode){
   if(!specialDef(defId)) return;
+  cabinetDraftSpecialMode[defId] = mode; /* 選んだ方法そのものを保持する（担当者未選択でも再描画で戻らないように） */
   if(mode==="none"){
     cabinetDraftSpecial[defId] = null;
     cabinetDraftSpecialDed[defId] = null;
@@ -9565,6 +9579,7 @@ function setSpecialDedicatedIdx(defId, i){
   /* 念のため、確定直前の候補集合でも同じ人物が適格なままか確認する */
   if(!specialDedicatedCandidates(defId).some(x=>x.name===m.name)) return;
   cabinetDraftSpecialDed[defId] = m;
+  cabinetDraftSpecialMode[defId] = "ded";
   cabinetDraftSpecial[defId] = null; /* 専任を選んだら兼任は持たない */
   specialPickDef = null;
   cabinetAutoNote = "";
@@ -9602,7 +9617,12 @@ function specialAssignCardHtml(){
     const dedRaw = cabinetDraftSpecialDed[def.id] || null;
     const ded = (dedRaw && !ministerNames.has(dedRaw.name)) ? dedRaw : null;
     const picking = specialPickDef===def.id;
-    const mode = ded ? "ded" : (effName ? "dual" : (picking ? "ded" : "none"));
+    /* 割り当て方法は下書き（cabinetDraftSpecialMode）を正とする。割り当て状況からの
+       逆算だけだと「兼任を選んだが担当者はまだ」の状態が "none" に戻ってしまう */
+    let mode = cabinetDraftSpecialMode[def.id] || "none";
+    if(ded) mode = "ded";
+    else if(effName) mode = "dual";
+    else if(mode==="none" && picking) mode = "ded";
     const modeOpts = [["none","割り当てない"],["dual","兼任（決めた大臣に付ける）"],["ded","専任（専任の大臣を置く）"]]
       .map(([v,l])=>`<option value="${v}" ${mode===v?"selected":""}>${l}</option>`).join("");
     let body = "";
@@ -9701,7 +9721,7 @@ function cabinetStep(first){
     cabinetNotice = `${dropped.join("、")}は、連立の枠組みが変わり与党の議員ではなくなったため退任した。後任を選んでください。`;
   }
   renderCabinet(first);
-  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
+  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   markUndoHere(_cu);
 }
 /* 党役員の就任者カード（組閣画面用）。役職ごとの能力と選挙のうまさ・年齢・当選回数を出す */
@@ -9979,7 +9999,7 @@ function renderCabinet(first, keepScroll){
     <button class="btn big" ${(!first && reshuffleBlocked())?"disabled":""} onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
     ${first || S.pendingDismissal ? "" : `<button class="btn ghost big mt" onclick="renderMain()">やめる</button>`}
   `, keepScroll ? {keepScroll:true} : undefined);
-  setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
+  setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   bindNameSearch("cabinetNameSearch", "cabinetSearchInput");
 }
 /* ---------------- プール全体から選ぶ（ポスト別） ----------------
@@ -10325,7 +10345,7 @@ function confirmCabinet(first){
   const ineligible = POSTS.filter(p=>!isEligibleMinister(cabinetDraft[p.id]));
   if(ineligible.length){ alertInPage(`与党以外の議員は閣僚に選べません：${ineligible.map(p=>p.name).join("、")}を選び直してください`); return; }
   if(!isEligibleChief(cabinetDraft.chief)){ alertInPage("選挙対策委員長は自党の議員から選んでください"); return; }
-  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed)});
+  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   /* 不祥事歴のある議員を新たに起用した場合の反応（留任は対象外）。必ずではなく確率で起こる。
      風化した記録（4年以上前）だけの議員は対象外：ほとぼりが冷めており、任命責任は問われない */
   const prevNames = {}; POSTS.forEach(p=>{ prevNames[p.id] = S.cabinet[p.id] ? S.cabinet[p.id].name : null; });
@@ -17010,7 +17030,7 @@ function restoreCabinet(ctx){
   if(!("chief" in cabinetDraft)) cabinetDraft.chief = S.electionChief || null;
   ensureOfficerFields();
   ["secgen","somu","seicho","kokutai"].forEach(k=>{ if(!(k in cabinetDraft)) cabinetDraft[k] = S.partyOfficers[k] || null; });
-  initDraftSpecial(ctx.special || null, ctx.specialDed || null); /* 兼任・専任の下書きも復元する（無い旧データでは現在の割り当てから組み直す） */
+  initDraftSpecial(ctx.special || null, ctx.specialDed || null, ctx.specialMode || null); /* 兼任・専任の下書きも復元する（無い旧データでは現在の割り当てから組み直す） */
   renderCabinet(cabinetFirstFlag);
 }
 
