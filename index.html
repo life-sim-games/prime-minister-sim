@@ -15122,9 +15122,25 @@ function receiveCapOf(pid, support){
    圧縮されたり、浮動票の基礎重みで底上げされたりするため、「支持の低い新党」と
    いう線引きには支持率のほうが安定し、プレイヤーの目にも一致する。
    推定側（compressSeatSwing）と投開票側（resolveElection）の両方で同じラインを
-   使うので、情勢調査・予測と結果が食い違わない */
+   使うので、情勢調査・予測と結果が食い違わない。
+   ただし足切りの対象は「議席の小さい新興党」だけに限る：合併や作成で生まれた党
+   でも、改選前の現有議席が二桁（10議席）以上ある党や与党ブロックの党は大議席の
+   現職党として扱い、支持率が1％未満でも足切りで0にはせず、通常の議席増減
+   ソフトキャップ（減少側の下限）が効くようにする。175議席の与党合併党が支持率
+   1％未満で一括消滅するような結果は出さない */
 const NEW_PARTY_SUPPORT_FLOOR = 1.0; /* 支持率（％）の足切りライン */
+const NEW_PARTY_FLOOR_SEAT_LIMIT = 10; /* 改選前の現有議席がこの数以上なら足切りの対象外（大議席の現職党） */
 function isNewTypeParty(p){ return !!(p && (p.isNewParty || p.isCustomParty || p.isMergedParty)); }
+/* 足切りがその党に適用されるかの共通判定（推定側・投開票側・再圧縮の適格判定で
+   同じ基準を使う）。curSeats は対象の議院における改選前の現有議席 */
+function newPartyFloorApplies(pid, curSeats){
+  const p = partyById(pid);
+  if(!p || !isNewTypeParty(p)) return false;
+  if((S.partySupport[pid] || 0) >= NEW_PARTY_SUPPORT_FLOOR) return false;
+  if((curSeats || 0) >= NEW_PARTY_FLOOR_SEAT_LIMIT) return false;
+  if(govPartyIds().includes(pid)) return false;
+  return true;
+}
 /* 選挙戦略の「重点配分」：自党補正・結果のブレ・情勢調査の予想幅の倍率を持つ */
 const ALLOC_DEFS = {
   focus:{name:"接戦区に集中", bonus:0.030, widthMult:1.8},
@@ -15283,12 +15299,13 @@ function compressSeatSwing(shares, kind){
       const c = cur[pid] || 0;
       const est = keepBase(pid) + (shares[pid] / shTotal) * denom;
       const delta = est - c;
-      /* 新党系の足切り（投開票側の resolveElection と同じライン）：支持率が
-         1％に届かない新党系は議席を得られないため、推定側でもシェアをほぼ0に
-         寄せておく。寄せないと、情勢調査・予測では「議席を取る見込み」と出るのに
-         実際は0議席という食い違いが生じる。余ったシェアは他党へ再配分される */
-      const ntDef = partyById(pid);
-      if(ntDef && isNewTypeParty(ntDef) && (S.partySupport[pid] || 0) < NEW_PARTY_SUPPORT_FLOOR){
+      /* 新党系の足切り（投開票側の resolveElection と同じライン・同じ適用判定
+         newPartyFloorApplies）：支持率が1％に届かない小さい新興党は議席を得られ
+         ないため、推定側でもシェアをほぼ0に寄せておく。寄せないと、情勢調査・
+         予測では「議席を取る見込み」と出るのに実際は0議席という食い違いが生じる。
+         余ったシェアは他党へ再配分される。現有議席が二桁以上ある党や与党ブロック
+         の党は足切りの対象外で、下の通常の増減キャップ（減少側の下限）が効く */
+      if(newPartyFloorApplies(pid, c)){
         capped[pid] = 0.0005;
         added = true;
         return;
@@ -15917,12 +15934,15 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
      現有分（半分）だけが残る。この選挙で初登場したばかりの党は、従来どおり
      船出の議席（1〜4）が保証されるため足切りの対象外。足切りで空いた議席は、
      直後の再調整と再圧縮（どちらも足切りした党を対象から外す）で既存の党へ回り、
-     総議席（衆院465／参院248）は変わらない */
+     総議席（衆院465／参院248）は変わらない。
+     適用範囲は推定側（compressSeatSwing）と同じ共通判定 newPartyFloorApplies：
+     改選前の現有議席が二桁以上ある党と与党ブロックの党は対象外で、通常の配分と
+     減少キャップの下限が効く（大議席の合併党・作成政党が0議席に消えることはない） */
   const zeroedNew = {};
   PARTIES.forEach(p=>{
-    if(!isNewTypeParty(p) || isDormantParty(p.id)) return;
+    if(isDormantParty(p.id)) return;
     if(emergedTpl && p.id===emergedTpl.id) return;
-    if((S.partySupport[p.id]||0) < NEW_PARTY_SUPPORT_FLOOR){
+    if(newPartyFloorApplies(p.id, cur[p.id]||0)){
       zeroedNew[p.id] = true;
       newSeats[p.id] = isHR ? 0 : Math.round((cur[p.id]||0)/2);
     }
