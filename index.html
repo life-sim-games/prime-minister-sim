@@ -5252,8 +5252,10 @@ function markUndoHere(e){ if(e){ currentUndoUid = e.uid; refreshUndoBar(); } }
    チェックポイントとして履歴に積む。「← 一つ前に戻る」を押すと直前の決定ポイントの状態に戻り、
    その画面をやり直せる。履歴は自動保存にも含まれるので、戻った後に再読み込みしても
    巻き戻し後の状態から再開できる。
-   境界：世論調査で「翌月へ進む」とその月は確定し、それ以前には戻れない。
-   選挙は結果が確定した時点で巻き戻し不可になる（準備画面までは戻れる）。 */
+   境界：世論調査の結果を表示した時点でその月は確定し、それ以前には戻れない。
+   選挙も結果が確定した時点で巻き戻し不可になる（準備画面までは戻れる）。
+   結果を見てから戻れると、参院交渉の発生判定や月末処理の乱数が再抽選され、
+   交渉が消えたり結果が変わったりするため、結果表示の時点で境界を切る。 */
 let undoStack = [];
 let undoSeq = 0;
 let currentUndoUid = null; /* 今表示している画面自身のチェックポイントのuid（戻る対象から除く） */
@@ -5338,8 +5340,27 @@ function restoreUndo(e){
   restoringUI = false;
 }
 
+/* ---------------- ブラウザの「戻る」対策 ----------------
+   画面遷移は show() の innerHTML 差し替えで履歴を積まないため、そのままだと
+   ブラウザの戻る／スワイプバックでゲーム外へ出てしまう。ゲーム開始時に
+   番兵（センチネル）の履歴を1つ積み、戻る操作はまずゲーム内の
+   「一つ前に戻る」（undo）に接続する。戻り先が無い画面では番兵を積み直して
+   その場に留まる。タイトル画面とゲーム終了後は通常の離脱を許可する */
+let _histGuardOn = false;
+function armHistoryGuard(){
+  _histGuardOn = true;
+  try{ history.pushState({pmSimGuard:true}, "", location.href); }catch(e){ /* 履歴を積めない環境では従来どおり */ }
+}
+window.addEventListener("popstate", ()=>{
+  if(!_histGuardOn) return;
+  if(typeof S==="undefined" || !S || S.over){ _histGuardOn = false; return; }
+  armHistoryGuard(); /* 番兵を積み直してから、ゲーム内の戻るに接続する */
+  if(undoTarget()) goBack();
+});
+
 /* ---------------- タイトル ---------------- */
 function showTitle(){
+  _histGuardOn = false; /* タイトルではブラウザの戻るによる離脱を許可する */
   currentUndoUid = null;
   const arc = loadArchive();
   const sv = loadSave();
@@ -6147,6 +6168,7 @@ function beginSetup(pm){
   if(pm.customParty) seedCustomPartyMinisters();
   /* 発足方法で「首班指名選挙から始める」を選んだ場合は、連立協議の前に
      首相指名選挙をめぐる政局フェーズを挟む。選ばなければ従来どおり連立協議から */
+  armHistoryGuard(); /* 以後はブラウザの戻るをゲーム内の戻るに接続する */
   if(pendingDesignation) designationStart();
   else coalitionStep();
 }
@@ -13865,6 +13887,10 @@ function markFadedScandalsSilent(){
 }
 function showPollResume(){ if(lastPollMsgs) showPoll(lastPollMsgs.policyMsg, lastPollMsgs.eventMsg); else showPoll("", null); }
 function showPoll(policyMsg, eventMsg){
+  /* 結果が確定した時点で巻き戻し境界を切る（選挙の resolveElection と同じ扱い）。
+     結果を見てから「一つ前に戻る」で政策を選び直せると、参院交渉の発生判定や
+     月末処理の乱数が再抽選され、交渉が消えたり結果が変わったりしてしまう */
+  clearUndo();
   ensureMarketFields();
   ensureDisapprovalFields();
   /* 支持率の急落・急騰（前月比7ポイント以上）は、月に一度の世論調査の前に
@@ -17020,6 +17046,7 @@ function resumeGame(){
     }
   }catch(e){ renderMain(); }
   restoringUI = false;
+  armHistoryGuard(); /* 再開後もブラウザの戻るをゲーム内の戻るに接続する */
 }
 function restoreCabinet(ctx){
   cabinetFirstFlag = !!ctx.first;
