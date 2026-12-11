@@ -8266,6 +8266,19 @@ function mergerMidColor(c1, c2){
   const a = parse(c1), b = parse(c2);
   return "#" + a.map((v,i)=>Math.round((v + b[i]) / 2).toString(16).padStart(2, "0")).join("");
 }
+/* 合併元の2党かどうか：IDの一致だけでなく党名でも照合する。旧セーブの復元では
+   IDがずれたり、同じ党が別IDで二重に登録されていたりすることがあり、その場合でも
+   合併元の党名が「他の政党の名前」として扱われないようにするため */
+function isMergerSourceParty(p, A, B){
+  return !!p && (p.id===A.id || p.id===B.id || p.name===A.name || p.name===B.name);
+}
+/* 重複チェックの対象になる「いま活動中の政党」かどうか：国会に議席を持ち、
+   休眠・消滅していない党だけを対象にする。議席ゼロのまま PARTIES に残っている
+   過去の合併党の記録や候補生成用の一時データは、画面に現れない「活動していない
+   党」なので対象にしない（mergerActiveParties と同じ基準） */
+function mergerPartyBlocksName(p){
+  return !!p && p.id!=="other" && !isDormantParty(p.id) && ((S.hrSeats[p.id]||0)+(S.hcSeats[p.id]||0)) > 0;
+}
 function mergerNameCandidates(A, B){
   /* 候補には合併元の2党の元の名前も含める（規模の大きい方の党の名前をそのまま
      残すのは自然な選択肢のため）。元の名前の候補は、その党の元の略称を引き継ぐ。
@@ -8273,8 +8286,10 @@ function mergerNameCandidates(A, B){
      する。合併元以外の既存の政党（休眠中・過去の合併で生まれた党など、PARTIES に
      残っているすべての党）と重なる名前は、従来どおり候補から外す。システムが
      提示した候補が確定時の重複チェックに引っかかって選べなくなる事態を防ぐためで、
-     合併元の2党だけは重複チェック側でも対象から外してある（confirmMergerName） */
-  const taken = new Set(PARTIES.filter(p=>p.id!==A.id && p.id!==B.id).map(p=>p.name));
+     合併元の2党だけは重複チェック側でも対象から外してある（confirmMergerName）。
+     合併元の判定はIDだけでなく党名でも行う（isMergerSourceParty）：旧セーブの
+     復元で合併元と同名の党が別IDで残っていても、元の名前の候補が消えないように */
+  const taken = new Set(PARTIES.filter(p=>!isMergerSourceParty(p, A, B)).map(p=>p.name));
   const cands = [];
   const usedShorts = new Set();
   const push = (name, short, allowShortDup) => {
@@ -8439,7 +8454,8 @@ function mergerPendingParties(){
 function selectMergerName(i){
   const inp = document.getElementById("mergerCustomName");
   if(inp) mergerCustomDraft = inp.value;
-  mergerNameSel = i;
+  const n = Number(i);
+  mergerNameSel = isFinite(n) && n > 0 ? Math.floor(n) : 0;
   renderMergerName();
 }
 function renderMergerName(){
@@ -8448,6 +8464,10 @@ function renderMergerName(){
   const A = pp.A, B = pp.B;
   const proj = mergerProjected(A.id, B.id);
   const cands = mergerNameCandidates(A, B);
+  /* 選択中インデックス・下書きが欠けたり壊れた型で復元されても画面が壊れないよう、
+     描画の入口で必ず正規化する（旧セーブの復元直後でも候補ボタンが正しく動くため） */
+  if(typeof mergerNameSel!=="number" || !isFinite(mergerNameSel) || mergerNameSel < 0) mergerNameSel = 0;
+  if(typeof mergerCustomDraft!=="string") mergerCustomDraft = "";
   if(mergerNameSel >= cands.length) mergerNameSel = 0;
   const selfInvolved = A.id===S.pmParty || B.id===S.pmParty;
   show(`
@@ -8494,11 +8514,15 @@ function confirmMergerName(){
   if(name.length < 2 || name.length > 20){ alertInPage("党名は2〜20文字で決めてください。"); return; }
   /* 自由入力のときだけNGワードチェック（候補名は対象外）。どの言葉が問題かは伏せる */
   if(fromInput && partyNameNgBlocked(name)){ alertInPage("その名前は使えません。別の名前を選んでください。"); return; }
-  /* 重複チェックの対象は「いま活動中の政党」だけにする。休眠した党・別シナリオ
-     専用で未結党の党・合併で消滅した党など、画面に現れない党の名前まで対象に
-     すると、プレイヤーには理由の見えない重複エラーになるため。エラー時は、
-     どの党と重なっているかを党名・略称つきで明示する */
-  const dupParty = PARTIES.find(p=>p.name===name && p.id!==pp.A.id && p.id!==pp.B.id && !isDormantParty(p.id));
+  /* 重複チェックの対象は「合併元2党を除く、いま活動中の政党」だけにする。
+     休眠した党・別シナリオ専用で未結党の党・合併で消滅した党に加え、議席ゼロの
+     まま PARTIES に残っている過去の合併党の記録や一時データなど、画面に現れない
+     党の名前まで対象にすると、プレイヤーには理由の見えない重複エラーになるため
+     （mergerPartyBlocksName が「活動中」の判定）。合併元の除外はIDだけでなく
+     党名でも照合する（isMergerSourceParty）：旧セーブの復元でIDがずれたり、
+     合併元と同名の党が別IDで残っていたりしても、合併元の党名は使える。
+     エラー時は、どの党と重なっているかを党名・略称つきで明示する */
+  const dupParty = PARTIES.find(p=>p.name===name && !isMergerSourceParty(p, pp.A, pp.B) && mergerPartyBlocksName(p));
   if(dupParty){ alertInPage(`その党名は、活動中の政党「${dupParty.name}」（略称：${dupParty.short}）と重なっています。別の名前を選んでください。`); return; }
   applyMerger(name);
 }
