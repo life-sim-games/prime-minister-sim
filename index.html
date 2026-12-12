@@ -5232,10 +5232,14 @@ function miniHudToTop(){ window.scrollTo({top:0, behavior:"smooth"}); }
 function refreshMiniHud(){
   const bar = document.getElementById("miniHud");
   if(!bar) return;
-  if(!miniHudOnMain || typeof S==="undefined" || !S || !S.started){ bar.classList.remove("on"); return; }
-  const delta = S.approval - S.prevApproval;
+  if(typeof S==="undefined" || !S || !S.started){ bar.classList.remove("on"); bar.innerHTML=""; return; }
+  /* HUDの無い画面（世論調査・新聞など）でも中身は最新化しておく。
+     表示するかどうかは従来どおり .hud の有無とスクロール位置で決めるが、
+     古い年月・支持率がバーに残ったまま見えることがないようにする */
+  const delta = S.approval - (typeof S.approvalMonthStart==="number" ? S.approvalMonthStart : S.prevApproval);
   const low = S.approval < 30;
   bar.innerHTML = `<div class="mini-hud-in"><span class="mh-date">${S.year}年${S.month}月</span><span class="mh-sep">｜</span><span><span class="mh-lab">支持率 </span><span class="mh-appr ${low?"low":""}">${S.approval}%</span> <span class="mh-delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲+":(delta<0?"▼":"±")}${Math.abs(delta)}</span></span><span class="mh-sep">｜</span><span><span class="mh-lab">衆院 </span><b>${totalGovHR()}</b></span><span><span class="mh-lab">参院 </span><b>${totalGovHC()}</b></span><span class="mh-top">▲ 上部へ</span></div>`;
+  if(!miniHudOnMain){ bar.classList.remove("on"); return; }
   const hud = app.querySelector(".hud");
   const hudBottom = hud ? hud.getBoundingClientRect().bottom + (window.scrollY || window.pageYOffset || 0) : 0;
   bar.classList.toggle("on", (window.scrollY || window.pageYOffset || 0) > hudBottom - 8);
@@ -6146,9 +6150,9 @@ function beginSetup(pm){
   /* 首相自身の年齢も世代別の第一印象に効く：若い首相は若年層に、ベテラン首相は高齢層に安心感 */
   if(S.pmAge && S.pmAge<=50){ S.seg.youth = clamp(S.seg.youth+3, 15, 90); S.seg.elderly = clamp(S.seg.elderly-1, 15, 90); }
   else if(S.pmAge && S.pmAge>=65){ S.seg.elderly = clamp(S.seg.elderly+2, 15, 90); S.seg.youth = clamp(S.seg.youth-1, 15, 90); }
-  S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval;
+  S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; S.approvalMonthStart = S.approval;
   /* 難易度「やさしい」は発足時の支持を底上げする（ふつう・むずかしいは加算0で従来どおり） */
-  if(diffCfg().startBonus){ applySegAll(diffCfg().startBonus); S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; }
+  if(diffCfg().startBonus){ applySegAll(diffCfg().startBonus); S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; S.approvalMonthStart = S.approval; }
   S.maxApproval = S.approval; S.minApproval = S.approval;
   S.approvalHist = [S.approval];
   /* 不支持率の初期値：発足時点の野党支持の厚みなどから世論調査らしく算出し、履歴もここから記録を始める */
@@ -11215,11 +11219,11 @@ function recordFisc(delta, reason){
   ensureFiscFields();
   reason = String(reason||"");
   const last = S.fiscLog[S.fiscLog.length-1];
-  /* 同じ理由の変動が続く場合（危険予算の月次ペナルティなど）は1件にまとめて累計で見せる */
-  if(last && last.reason === reason){
+  /* 同じ理由の変動が同じ月に続く場合は1件にまとめて累計で見せる。
+     月をまたいだ統合はしない（古い政策の理由が新しい月の変動に吸着して見えるため。
+     支持率側の recordApproval と同じ条件にそろえる） */
+  if(last && last.reason === reason && last.turn === S.turn){
     last.delta = Math.round((last.delta + delta)*10)/10;
-    last.when = `${S.year}年${S.month}月`;
-    last.turn = S.turn;
     return;
   }
   S.fiscLog.push({turn:S.turn, when:`${S.year}年${S.month}月`, delta:Math.round(delta*10)/10, reason});
@@ -11229,10 +11233,14 @@ function fiscDeltaText(d){
   if(!d) return "±0";
   return (d>0 ? "▲ +" : "▼ ") + Math.abs(Math.round(d*10)/10);
 }
-function fiscLastReason(){
+/* 直近の変動理由。maxAgeTurns より古い記録は「直近」とは言わず、空文字を返す。
+   月末処理で turn が進んだ後に呼ばれる showPoll では、当月分の記録は age=1 になる */
+function fiscLastReason(maxAgeTurns){
   ensureFiscFields();
   const l = S.fiscLog[S.fiscLog.length-1];
-  return l ? l.reason : "";
+  if(!l) return "";
+  if(maxAgeTurns!=null && S.turn - (l.turn||0) > maxAgeTurns) return "";
+  return l.reason;
 }
 /* ---------------- 支持率の変動理由の記録／「飽き」対策／国民・各党の声／野党との関係 ----------------
    財政の健全さに recordFisc があるのと同じ考え方で、支持率に効く経路では recordApproval を呼び、
@@ -11243,6 +11251,8 @@ function fiscLastReason(){
 function ensureApprovalFields(){
   if(!S) return;
   if(!Array.isArray(S.approvalLog)) S.approvalLog = [];
+  /* 前月比の基準（月初の支持率）。旧セーブには無いので prevApproval で代用する */
+  if(typeof S.approvalMonthStart!=="number") S.approvalMonthStart = (typeof S.prevApproval==="number" ? S.prevApproval : S.approval);
   if(typeof S.approvalShown!=="number") S.approvalShown = 0;
   if(S.lastVoices===undefined) S.lastVoices = null;
   if(!S.oppRel || typeof S.oppRel!=="object") S.oppRel = {};
@@ -11807,8 +11817,8 @@ function fiscCardSubHtml(){
   const d = S.fiscPrevDelta || 0;
   const last = S.fiscLog[S.fiscLog.length-1];
   let h = `前月比 <b class="${d>0?"up":(d<0?"down":"")}">${fiscDeltaText(d)}</b>`;
-  if(last) h += `<br>直近：${esc(last.reason)}`;
-  else h += `<br>まだ大きな変動はない`;
+  if(last && S.turn - (last.turn||0) <= 1) h += `<br>直近（${esc(last.when||"")}）：${esc(last.reason)}`;
+  else h += `<br>このところ大きな変動はない`;
   return h;
 }
 let fiscBackToPoll = null; /* 世論調査画面から詳細を開いたときの戻り先 {policyMsg, eventMsg} */
@@ -14242,7 +14252,7 @@ function showPoll(policyMsg, eventMsg){
   }
   currentUndoUid = null;
   lastPollMsgs = {policyMsg: policyMsg, eventMsg: eventMsg};
-  const delta = S.approval - S.prevApproval;
+  const delta = S.approval - (typeof S.approvalMonthStart==="number" ? S.approvalMonthStart : S.prevApproval);
   const segRows = SEGMENTS.map(g=>`
     <div class="seg-row"><span class="sn">${esc(g.name.split("（")[0])}</span>
     <span class="sb"><i style="width:${Math.round(S.seg[g.id])}%"></i></span>
@@ -14276,7 +14286,8 @@ function showPoll(policyMsg, eventMsg){
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
       <div class="kv"><span>この1か月の増減</span><b>${fiscDeltaText(S.fiscPrevDelta||0)}</b></div>
-      ${fiscLastReason()?`<p class="mini mt">直近の変動理由：${esc(fiscLastReason())}</p>`:`<p class="mini mt">このところ財政の健全さに大きな変動はない。</p>`}
+      ${fiscLastReason(1)?`<p class="mini mt">直近の変動理由：${esc(fiscLastReason(1))}</p>`:`<p class="mini mt">このところ財政の健全さに大きな変動はない。</p>`}
+      ${(()=>{ ensureFiscFields(); const items = S.fiscLog.filter(l=>l.turn===S.turn-1); if(items.length<2) return ""; return `<p class="mini mt">この1か月の主な内訳：${items.map(l=>`${esc(l.reason)}（${fiscDeltaText(l.delta)}）`).join("／")}</p>`; })()}
       ${fiscZoneOf(S.fisc)==="danger"?`<p class="mini" style="color:var(--red);font-weight:700">財政は危険ゾーンに入っている。放っておくと金利や景気を通じて支持にも響いてくる。立て直し方は詳細で確認できる。</p>`:""}
       <button class="btn ghost big mt" onclick="fiscBackToPoll=lastPollMsgs;showFiscalDetail()">財政の健全さの詳細を見る（意味・理由・上げる方法）</button>
       <h3 style="font-size:16px" class="mt">政権の色と支持の地盤</h3>
@@ -14297,6 +14308,9 @@ function showPoll(policyMsg, eventMsg){
 function afterPoll(){
   /* 「翌月へ進む」でこの月は確定する。ここから先は先月以前の決定には戻れない */
   clearUndo();
+  /* 次の月の前月比の基準は、いま表示した世論調査の支持率に固定する。
+     月の途中で recalcApproval が prevApproval を上書きしても基準はずれない */
+  S.approvalMonthStart = S.approval;
   /* 今月表示した支持率の変動理由は「表示済み」にする（次回は新しい分だけが出る） */
   ensureApprovalFields();
   S.approvalShown = S.approvalLog.length;
