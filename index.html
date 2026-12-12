@@ -5372,6 +5372,7 @@ function restoreUndo(e){
     else if(e.tag === "coalRemove"){ if(e.ctx.partyId) renderCoalitionRemove(e.ctx.partyId); else renderCoalitionReview(); }
     else if(e.tag === "cabinet"){
       cabinetFirstFlag = !!e.ctx.first;
+      cabinetReform = !!e.ctx.reform;
       cabinetDraft = deepCopy(e.ctx.draft) || {};
       cabinetNotice = e.ctx.notice || "";
       initDraftSpecial(e.ctx.special || null, e.ctx.specialDed || null, e.ctx.specialMode || null);
@@ -10009,10 +10010,15 @@ function reshuffleForced(){ return !!S && (!!S.pendingDismissal || !S.electionCh
 function reshuffleBlocked(){ return !!S && !!S.started && reshuffleDoneThisMonth() && !reshuffleForced(); }
 function cabinetStep(first){
   ensureCabinetFields();
+  /* 選挙後の組閣し直しかどうかは、入口（startPostElectionCabinet）が立てた印で判定する。
+     通常の組閣・改造では必ず false に戻る */
+  cabinetReform = !!pendingReformCabinet;
+  pendingReformCabinet = false;
   if(!first && reshuffleBlocked()){ alertInPage(RESHUFFLE_LIMIT_MSG); return; }
   /* 発足時（first）に、与党が衆院過半数を割った少数与党スタートだったかを記録する。
-     1回目の衆院選敗北時の立て直しの対象判定に使う（途中からの判定には使わない） */
-  if(first) S.startedMinority = totalGovHR() < Math.floor(HR_TOTAL/2)+1;
+     1回目の衆院選敗北時の立て直しの対象判定に使う（途中からの判定には使わない）。
+     選挙後の組閣し直しは「発足時」ではないので、この記録は書き換えない */
+  if(first && !cabinetReform) S.startedMinority = totalGovHR() < Math.floor(HR_TOTAL/2)+1;
   cabinetFirstFlag = first;
   cabinetDraft = {};
   cabinetExpanded = {};
@@ -10068,7 +10074,7 @@ function cabinetStep(first){
     cabinetNotice = `${dropped.join("、")}は、連立の枠組みが変わり与党の議員ではなくなったため退任した。後任を選んでください。`;
   }
   renderCabinet(first);
-  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
+  const _cu = pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, reform: cabinetReform, draft: deepCopy(cabinetDraft), notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   markUndoHere(_cu);
 }
 /* 党役員の就任者カード（組閣画面用）。役職ごとの能力と選挙のうまさ・年齢・当選回数を出す */
@@ -10298,6 +10304,7 @@ function renderCabinet(first, keepScroll){
   show(`
     <h2 class="section-title">${first?"組閣":"内閣改造"} <small>各ポストの担当者を選ぶ</small></h2>
     ${(!first && reshuffleBlocked())?`<div class="card mb" style="border-color:var(--red);border-width:1.5px"><b>今月は内閣改造を行えません：</b>${RESHUFFLE_LIMIT_MSG}</div>`:""}
+    ${cabinetReform?`<div class="card mb" style="border-color:var(--navy);border-width:1.5px"><b>選挙後の組閣：</b>総選挙を経ての新内閣の組閣です。現在の閣僚があらかじめ選ばれた状態で開いているので、そのまま確定すれば全員再任になります。これは内閣改造ではないため、今月の内閣改造の回数には数えられません。</div>`:""}
     ${nameSearchBoxHtml("cabinetNameSearch", cabinetNameQuery, "cabinetSearchInput", cabinetSearchNoteText(), "cabinetSearchNote")}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:16px">党役員の任命は「党役員（任命）」タブから</h3>
@@ -10346,7 +10353,7 @@ function renderCabinet(first, keepScroll){
     <button class="btn big" ${(!first && reshuffleBlocked())?"disabled":""} onclick="confirmCabinet(${first})">${first?"内閣を発足させる":"内閣改造を完了する"}</button>
     ${first || S.pendingDismissal ? "" : `<button class="btn ghost big mt" onclick="renderMain()">やめる</button>`}
   `, keepScroll ? {keepScroll:true} : undefined);
-  setResume("cabinet", {first: cabinetFirstFlag, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
+  setResume("cabinet", {first: cabinetFirstFlag, reform: cabinetReform, draft: cabinetDraft, notice: cabinetNotice, special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   bindNameSearch("cabinetNameSearch", "cabinetSearchInput");
 }
 /* ---------------- プール全体から選ぶ（ポスト別） ----------------
@@ -10649,6 +10656,17 @@ function clearOfficer(roleId){ cabinetDraft[roleId] = null; cabinetAutoNote = ""
 function setChief(i){ setOfficer("chief", i); }
 function clearChief(){ clearOfficer("chief"); }
 let cabinetFirstFlag = true;
+/* 選挙後の組閣し直し（衆院選勝利での続投・連立組み替え）かどうか。
+   発足時の組閣（first=true）と同じフロー・同じ約束判定を通すが、「内閣改造」では
+   ないため改造の月1回制限には数えず、確定後は補正予算フローではなく政権運営へ戻る。
+   画面を開く入口が立てる pending 印を cabinetStep が取り込んで保持する */
+let cabinetReform = false;
+let pendingReformCabinet = false;
+/* 選挙後の続投時に、発足時と同じ組閣フローを現職プリセットで開く入口 */
+function startPostElectionCabinet(){
+  pendingReformCabinet = true;
+  cabinetStep(true);
+}
 function renderCabinetKeep(){ renderCabinet(cabinetFirstFlag, true); }
 /* 組閣画面の候補リスト展開／折りたたみ（スクロール位置は維持する） */
 function toggleCabinetList(key){ cabinetExpanded[key] = !cabinetExpanded[key]; renderCabinetKeep(); }
@@ -10692,7 +10710,7 @@ function confirmCabinet(first){
   const ineligible = POSTS.filter(p=>!isEligibleMinister(cabinetDraft[p.id]));
   if(ineligible.length){ alertInPage(`与党以外の議員は閣僚に選べません：${ineligible.map(p=>p.name).join("、")}を選び直してください`); return; }
   if(!isEligibleChief(cabinetDraft.chief)){ alertInPage("選挙対策委員長は自党の議員から選んでください"); return; }
-  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
+  pushUndo("cabinet", first ? "組閣" : "内閣改造", {first: !!first, reform: cabinetReform, draft: deepCopy(cabinetDraft), notice: "", special: deepCopy(cabinetDraftSpecial), specialDed: deepCopy(cabinetDraftSpecialDed), specialMode: deepCopy(cabinetDraftSpecialMode)});
   /* 不祥事歴のある議員を新たに起用した場合の反応（留任は対象外）。必ずではなく確率で起こる。
      風化した記録（4年以上前）だけの議員は対象外：ほとぼりが冷めており、任命責任は問われない */
   const prevNames = {}; POSTS.forEach(p=>{ prevNames[p.id] = S.cabinet[p.id] ? S.cabinet[p.id].name : null; });
@@ -10766,18 +10784,39 @@ function confirmCabinet(first){
   const dismissedInfo = S.pendingDismissal;
   S.pendingDismissal = null;
   if(!first){ ensureCabinetFields(); S.reshuffleCount++; }
-  S.lastReshuffleTurn = S.turn; /* 組閣・改造の確定を記録する（月1回制限）。初回組閣も「今月は実施済み」として数える */
+  /* 組閣・改造の確定を記録する（月1回制限）。初回組閣も「今月は実施済み」として数える。
+     ただし選挙後の組閣し直しは内閣改造ではないため、この記録には数えない
+     （今月の改造枠は組閣前と同じ状態のまま残る） */
+  if(!(first && cabinetReform)) S.lastReshuffleTurn = S.turn;
   /* 顔ぶれが実際に変わったかどうか（空席の補充も変更に数える）。
      変わっていない改造では、人気・世代構成による支持率効果を発生させない */
   const lineupChanged = POSTS.some(p=> (prevNames[p.id]||null) !== (S.cabinet[p.id] ? S.cabinet[p.id].name : null));
   /* 顔ぶれの年齢構成が世代別支持に小さく影響する */
   const genFx = cabinetGenEffect();
-  if(first || lineupChanged){
+  if((first && !cabinetReform) || lineupChanged){
     if(Object.keys(genFx.eff).length) applySeg(genFx.eff);
   } else {
-    genFx.note = ""; /* 無変更の改造では、世代構成の反応文も出さない（効果自体が発生していないため） */
+    genFx.note = ""; /* 無変更の改造・全員再任の組閣し直しでは、世代構成の反応文も出さない（効果自体が発生していないため） */
   }
-  if(first){
+  if(first && cabinetReform){
+    /* 選挙後の組閣し直しの確定：内閣改造ではないので改造回数は増やさず（内閣名は
+       「第○次○○内閣」のまま）、引き抜き時の約束の履行判定は発足時の組閣と同じに
+       行う。確定後は補正予算フローではなく政権運営へ戻る（両院の選挙が同月に
+       重なっていれば returnFromElection が次の選挙へ引き継ぐ） */
+    const recruitPromiseNotes = settleRecruitPromises();
+    const kanboName = S.cabinet.kanbo ? S.cabinet.kanbo.name : "（空席）";
+    const zaimuName = S.cabinet.zaimu ? S.cabinet.zaimu.name : "（空席）";
+    cabinetReform = false;
+    setResume("main", {});
+    showPaper({
+      kicker:"号外",
+      title:`${esc(cabinetName())}が発足`,
+      sub:`総選挙を経て新内閣が船出 ― 支持率${S.approval}%`,
+      body:`${esc(S.pmName)}首相は総選挙後の総辞職と再指名を経て、新たに組閣を行い、${esc(cabinetName())}が発足した。${lineupChanged?"顔ぶれを改めた新体制で、選挙後の政権運営に臨む。":"閣僚は全員が再任され、継続性を重んじた布陣となった。"}
+      官房長官には${esc(kanboName)}氏、財務大臣には${esc(zaimuName)}氏を起用。${genFx.note?" "+genFx.note:""}${scandalNote?" "+scandalNote:""}${newcomerNote?" "+newcomerNote:""}${offSpecNote?" "+offSpecNote:""}${specialNewsText?" "+specialNewsText:""}${recruitPromiseNotes?" "+recruitPromiseNotes:""}`,
+      btn:"政権運営に戻る", fn:"returnFromElection()"
+    });
+  } else if(first){
     S.started = true;
     /* 引き抜き時の約束の判定（通常は発足時には約束は存在しないが、判定は組閣確定の
        共通処理としてここでも行う）。離党でポストが空く場合に備え、本文で使う
@@ -16586,8 +16625,8 @@ function afterElection(){
       S.reshuffleCount = 0;
       setResume("main", {});
       showPaper({kicker:"速報", title:"政権継続が決定", sub:`内閣支持率は${S.approval}%`,
-        body:`選挙を乗り切った政権は、改めて政策運営に臨む。総選挙後の総辞職と再指名を経て、新たに${esc(cabinetName())}が発足した。勝った選挙の勢いを、どこまで数字に変えられるか。`,
-        btn:"政権運営に戻る", fn:"returnFromElection()"});
+        body:`選挙を乗り切った政権は、改めて政策運営に臨む。総選挙後の総辞職と再指名を経て、${esc(cabinetName())}を新たに組み直すことになった。顔ぶれを改めるか、全員再任で臨むかは首相の判断に委ねられる。勝った選挙の勢いを、どこまで数字に変えられるか。`,
+        btn:"組閣へ進む", fn:"startPostElectionCabinet()"});
     } else if(r.afterGov >= r.majority - 45 && S.pmParty){
       /* 連立組み替えの選択肢 */
       const partners = PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && !coalitionPartnerIds().includes(p.id) && coalitionPartnerIds().length<COALITION_MAX_PARTNERS && coalitionInvitable(p))
@@ -16645,8 +16684,8 @@ function regroupCoalition(partyId){
   electionCtx = null;
   setResume("main", {});
   showPaper({kicker:"速報", title:"連立政権が再スタート", sub:`${esc(partyById(partyId).name)}が政権に参画`,
-    body:`新しい連立の枠組みで政権は存続することになった。${esc(cabinetName())}の発足となる。パートナーの意向への配慮が、これまで以上に政権運営の鍵になる。${esc(partyById(partyId).name)}の議員は、これからの組閣・内閣改造で閣僚候補に加わる。`,
-    btn:"政権運営に戻る", fn:"returnFromElection()"});
+    body:`新しい連立の枠組みで政権は存続することになった。総辞職と再指名を経て、${esc(cabinetName())}を新たに組み直すことになる。パートナーの意向への配慮が、これまで以上に政権運営の鍵になる。${esc(partyById(partyId).name)}の議員は、この組閣から閣僚候補に加わる。`,
+    btn:"組閣へ進む", fn:"startPostElectionCabinet()"});
 }
 
 /* ---------------- 少数与党スタートの立て直し（1回目の衆院選敗北時） ----------------
@@ -17427,6 +17466,7 @@ function resumeGame(){
 }
 function restoreCabinet(ctx){
   cabinetFirstFlag = !!ctx.first;
+  cabinetReform = !!ctx.reform;
   cabinetDraft = ctx.draft || {};
   cabinetNotice = ctx.notice || "";
   cabinetAutoNote = "";
