@@ -7068,7 +7068,7 @@ function ensureBirthFields(){
   if(!S) return;
   if(typeof S.birthRate!=="number") S.birthRate = 1.00;
   if(S.birthRate < 0.80) S.birthRate = 0.80;
-  if(S.birthRate > 1.60) S.birthRate = 1.60; /* 出生率の現実的な上限。これ以上は上がらない */
+  if(S.birthRate > 2.00) S.birthRate = 2.00; /* 出生率の上限。これ以上は上がらない */
   if(typeof S.birthStart!=="number") S.birthStart = S.birthRate;
   if(typeof S.birthNewsMark!=="number") S.birthNewsMark = S.birthStart;
   if(typeof S.birthMaturedCount!=="number") S.birthMaturedCount = 0; /* 実を結んだ少子化対策の数（相乗効果の判定用） */
@@ -11767,10 +11767,10 @@ function resolveNegotiate(choice){
 /* 出生率の改善を適用する：少子化対策のストック政策が実を結んだときだけ呼ばれる。
    一定の改善幅（+0.01相当）に達したら、ニュース待ちに積んで支持率を押し上げる「ご褒美」にする。
    逆方向（悪化）では絶対に呼ばれない ― 悪化は endMonth の自然減で数字が静かに下がるだけ。
-   改善しても上限1.60で頭打ちになる（現実的な天井） */
+   改善しても上限2.00で頭打ちになる */
 function applyBirthGain(gain){
   ensureBirthFields();
-  S.birthRate = Math.min(1.60, Math.round((S.birthRate + gain)*1000)/1000);
+  S.birthRate = Math.min(2.00, Math.round((S.birthRate + gain)*1000)/1000);
   if(S.birthRate - S.birthNewsMark >= 0.0095){
     const from = S.birthNewsMark, to = S.birthRate;
     const boost = (to - from) >= 0.0195 ? 3 : 2;
