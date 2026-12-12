@@ -7097,8 +7097,8 @@ function ensureMarketFields(){
   S.market.nikkei = clamp(Math.round(S.market.nikkei), 10000, 120000);
   S.market.fx = clamp(Math.round(S.market.fx*10)/10, 100, 220);
   S.market.gdp = clamp(Math.round(S.market.gdp*10)/10, -6, 7);
-  S.market.gdpNom = clamp(Math.round(S.market.gdpNom*10)/10, 100, 3000);
-  S.market.gdpNomPrev = clamp(Math.round(S.market.gdpNomPrev*10)/10, 100, 3000);
+  S.market.gdpNom = Math.max(100, Math.round(S.market.gdpNom*10)/10);
+  S.market.gdpNomPrev = Math.max(100, Math.round(S.market.gdpNomPrev*10)/10);
   /* 物価水準・物価上昇率：物価より前のセーブには無いので、開始時基準
      （物価水準＝100）で初期化して読み込む。過去12か月分の水準の履歴も、
      直近の上昇率から逆算して種をまいておくため、読み込んだ直後から
@@ -7228,7 +7228,7 @@ function updateMarketMonthly(econDrift){
      成長率が年+2%で続けば、名目GDPも1年で約+2%増える。予算の土台はこの水準の
      開始時からの変化率（gdpScale）に連動する */
   mk.gdpNomPrev = (typeof mk.gdpNom==="number" && isFinite(mk.gdpNom)) ? mk.gdpNom : mk.gdpNomStart;
-  mk.gdpNom = clamp(Math.round(mk.gdpNomPrev * (1 + mk.gdp/100/12) * 10)/10, 100, 3000);
+  mk.gdpNom = Math.max(100, Math.round(mk.gdpNomPrev * (1 + mk.gdp/100/12) * 10)/10);
   /* 物価水準の月次更新：その年の物価上昇率（年率％）を組み立てて12分の1ずつ効かせる。
      財政出動（経済対策の規模・基礎的財政収支の赤字）が大きいほど上がりやすく、
      財政の健全さが高い・景気が冷えているほど下がりやすい。極端な値にならないよう
