@@ -2724,6 +2724,52 @@ function ensureDynamicParties(){
   ensureMergedParties();
   /* 合併で党名を維持した党の色・立ち位置も、セーブの上書きから復元する */
   if(typeof ensurePartyAppearance==="function") ensurePartyAppearance();
+  /* 同名政党の増殖で壊れたセーブの修復（全党の復元が済んだこの時点で判定する） */
+  repairDuplicatePartyNames();
+}
+/* 同名の政党が複数同時に存在する壊れたセーブの修復：合併の党名入力で既存の
+   政党と同じ名前を付けられると、同名の党が勢力図に何行も並んだまま保存されて
+   しまうことがあった（重複チェックが議席のある党しか見ていなかった頃のセーブ）。
+   休眠していない政党の中に同名の党が複数ある場合は1つだけを残し、残りは休眠
+   （S.dormantParties へ追加）にして一覧から消す。残す党の優先順位は「プレイヤー
+   の自党（S.pmParty）→議席の多い順→支持率の高い順」。休眠にするのは両院とも
+   議席0の党だけに限る（議席のある党同士が同名の場合は壊さない）。寄せ集めの
+   「その他・無所属」は自党と同様に休眠化の対象から外す（議席・支持の受け皿
+   として常に必要なため）。休眠にした党の支持率は、支持率プールの正規化
+   （normalizeSupportState）に任せて無党派側へ寄せる。修復が済めば同名の活動中
+   政党は1つだけになるため冪等で、正常なセーブでは何も起きない */
+function repairDuplicatePartyNames(){
+  if(!S) return;
+  if(!Array.isArray(S.dormantParties)) S.dormantParties = [];
+  const seatsOf = id => ((S.hrSeats && S.hrSeats[id]) || 0) + ((S.hcSeats && S.hcSeats[id]) || 0);
+  const supportOf = id => (S.partySupport && S.partySupport[id]) || 0;
+  const byName = {};
+  PARTIES.forEach(p=>{
+    if(!p || !p.name) return;
+    if(isDormantParty(p.id)) return;
+    if(!byName[p.name]) byName[p.name] = [];
+    byName[p.name].push(p);
+  });
+  let changed = false;
+  Object.keys(byName).forEach(name=>{
+    const group = byName[name];
+    if(group.length < 2) return;
+    const sorted = group.slice().sort((a, b)=>{
+      const aSelf = a.id===S.pmParty ? 0 : 1, bSelf = b.id===S.pmParty ? 0 : 1;
+      if(aSelf !== bSelf) return aSelf - bSelf;
+      const aOther = a.id==="other" ? 0 : 1, bOther = b.id==="other" ? 0 : 1;
+      if(aOther !== bOther) return aOther - bOther;
+      const ds = seatsOf(b.id) - seatsOf(a.id);
+      if(ds) return ds;
+      return supportOf(b.id) - supportOf(a.id);
+    });
+    sorted.slice(1).forEach(p=>{
+      if(p.id===S.pmParty || p.id==="other") return;
+      if(seatsOf(p.id) > 0) return;
+      if(S.dormantParties.indexOf(p.id) < 0){ S.dormantParties.push(p.id); changed = true; }
+    });
+  });
+  if(changed && S.partySupport && typeof normalizeSupportState==="function") normalizeSupportState(S);
 }
 function isMergedAwayParty(id){ return !!(S && Array.isArray(S.mergedAwayParties) && S.mergedAwayParties.includes(id)); }
 function isDormantParty(id){ return isNotFoundedParty(id) || isMergedAwayParty(id) || !!(S && Array.isArray(S.dormantParties) && S.dormantParties.includes(id)); }
@@ -8539,12 +8585,15 @@ function mergerMidColor(c1, c2){
 function isMergerSourceParty(p, A, B){
   return !!p && (p.id===A.id || p.id===B.id || p.name===A.name || p.name===B.name);
 }
-/* 重複チェックの対象になる「いま活動中の政党」かどうか：国会に議席を持ち、
-   休眠・消滅していない党だけを対象にする。議席ゼロのまま PARTIES に残っている
-   過去の合併党の記録や候補生成用の一時データは、画面に現れない「活動していない
-   党」なので対象にしない（mergerActiveParties と同じ基準） */
+/* 重複チェックの対象になる「いま活動中の政党」かどうか：休眠・消滅していない
+   党は、議席の有無にかかわらず対象にする。選挙で両院とも議席を失った党も休眠
+   扱いにはならず活動中のまま勢力図に表示され続けるため、議席ゼロを理由に対象
+   から外すと、その党と同じ名前の合併新党を作れてしまい、元の党が残ったまま
+   同名の党が増殖する不具合があった。一方、合併で消滅した党（mergedAwayParties）
+   や休眠中の党など、画面のどこにも現れない党の名前は対象にせず、従来どおり
+   再利用できる（プレイヤーに理由の見えないエラーを増やさないため） */
 function mergerPartyBlocksName(p){
-  return !!p && p.id!=="other" && !isDormantParty(p.id) && ((S.hrSeats[p.id]||0)+(S.hcSeats[p.id]||0)) > 0;
+  return !!p && p.id!=="other" && !isDormantParty(p.id);
 }
 function mergerNameCandidates(A, B){
   /* 候補には合併元の2党の元の名前も含める（規模の大きい方の党の名前をそのまま
@@ -8883,13 +8932,15 @@ function confirmMergerName(){
   if(name.length < 2 || name.length > 20){ alertInPage("党名は2〜20文字で決めてください。"); return; }
   /* 自由入力のときだけNGワードチェック（候補名は対象外）。どの言葉が問題かは伏せる */
   if(fromInput && partyNameNgBlocked(name)){ alertInPage("その名前は使えません。別の名前を選んでください。"); return; }
-  /* 重複チェックの対象は「合併元2党を除く、いま活動中の政党」だけにする。
-     休眠した党・別シナリオ専用で未結党の党・合併で消滅した党に加え、議席ゼロの
-     まま PARTIES に残っている過去の合併党の記録や一時データなど、画面に現れない
-     党の名前まで対象にすると、プレイヤーには理由の見えない重複エラーになるため
-     （mergerPartyBlocksName が「活動中」の判定）。合併元の除外はIDだけでなく
-     党名でも照合する（isMergerSourceParty）：旧セーブの復元でIDがずれたり、
-     合併元と同名の党が別IDで残っていたりしても、合併元の党名は使える。
+  /* 重複チェックの対象は「合併元2党を除く、休眠していない政党」すべてにする。
+     議席の有無は問わない：両院とも議席を失った党も活動中のまま勢力図に残る
+     ため、議席ゼロの党を対象から外すと同名の合併新党を何度も作れてしまう。
+     逆に、休眠した党・別シナリオ専用で未結党の党・合併で消滅した党など、
+     画面のどこにも現れない党の名前まで対象にすると、プレイヤーには理由の
+     見えない重複エラーになるため対象にしない（mergerPartyBlocksName が判定）。
+     合併元の除外はIDだけでなく党名でも照合する（isMergerSourceParty）：
+     旧セーブの復元でIDがずれたり、合併元と同名の党が別IDで残っていたり
+     しても、合併元の党名は使える。
      エラー時は、どの党と重なっているかを党名・略称つきで明示する */
   const dupParty = PARTIES.find(p=>p.name===name && !isMergerSourceParty(p, pp.A, pp.B) && mergerPartyBlocksName(p));
   if(dupParty){ alertInPage(`その党名は、活動中の政党「${dupParty.name}」（略称：${dupParty.short}）と重なっています。別の名前を選んでください。`); return; }
