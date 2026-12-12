@@ -7094,7 +7094,7 @@ function ensureMarketFields(){
   if(typeof S.market.gdpNom!=="number" || !isFinite(S.market.gdpNom)) S.market.gdpNom = d.gdpNom;
   if(typeof S.market.gdpNomStart!=="number" || !isFinite(S.market.gdpNomStart) || S.market.gdpNomStart<=0) S.market.gdpNomStart = d.gdpNom;
   if(typeof S.market.gdpNomPrev!=="number" || !isFinite(S.market.gdpNomPrev)) S.market.gdpNomPrev = S.market.gdpNom;
-  S.market.nikkei = clamp(Math.round(S.market.nikkei), 10000, 120000);
+  S.market.nikkei = Math.max(10000, Math.round(S.market.nikkei));
   S.market.fx = clamp(Math.round(S.market.fx*10)/10, 100, 220);
   S.market.gdp = clamp(Math.round(S.market.gdp*10)/10, -6, 7);
   S.market.gdpNom = Math.max(100, Math.round(S.market.gdpNom*10)/10);
@@ -7113,8 +7113,8 @@ function ensureMarketFields(){
   }
   mk2.priceHist = mk2.priceHist.filter(v=>typeof v==="number" && isFinite(v) && v>0).slice(-36);
   if(!mk2.priceHist.length) mk2.priceHist = [mk2.priceLevel];
-  mk2.priceLevel = clamp(Math.round(mk2.priceLevel*1000)/1000, 60, 500);
-  mk2.pricePrev = clamp(Math.round(mk2.pricePrev*1000)/1000, 60, 500);
+  mk2.priceLevel = Math.max(60, Math.round(mk2.priceLevel*1000)/1000);
+  mk2.pricePrev = Math.max(60, Math.round(mk2.pricePrev*1000)/1000);
   mk2.inflation = clamp(Math.round(mk2.inflation*10)/10, -3, 12);
 }
 /* ---------------- 物価水準と実質GDP ----------------
@@ -7166,7 +7166,7 @@ function ensureDebtFields(){
   /* 国債残高より前のセーブには残高が無いので、開始時残高で補う。開始時比は±0から始まり、
      読み込んだ直後の表示が崩れない（セーブ互換） */
   if(typeof S.debt!=="number" || !isFinite(S.debt)) S.debt = S.debtStart;
-  S.debt = clamp(Math.round(S.debt*10)/10, 0, 5000);
+  S.debt = Math.max(0, Math.round(S.debt*10)/10);
 }
 /* ---------------- 消費税率 ----------------
    予算編成のタイミング（年1回）だけ変更できる税制パラメータ。10%を基準に
@@ -7187,7 +7187,7 @@ function ensureVatFields(){
 function vatAdjFor(rate){ return Math.round(((rate - VAT_BASE_RATE) * VAT_PER_POINT)*10)/10; } /* その税率での税収の増減（兆円）。0%で−25兆円、30%で+50兆円 */
 function addDebt(delta){
   ensureDebtFields();
-  S.debt = clamp(Math.round((S.debt + delta)*10)/10, 0, 5000);
+  S.debt = Math.max(0, Math.round((S.debt + delta)*10)/10);
 }
 function fmtDebt(v){ const r = Math.round(v*10)/10; return (r%1===0 ? Math.round(r).toLocaleString() : r.toFixed(1)) + "兆円"; } /* 名目GDPの表示（カンマ区切り）とそろえた残高の表記 */
 function debtDiff(){ ensureDebtFields(); return Math.round((S.debt - S.debtStart)*10)/10; } /* 政権開始時比（兆円）。プラス＝借金が増えた */
@@ -7219,7 +7219,7 @@ function updateMarketMonthly(econDrift){
   mk.nikkeiPrev = mk.nikkei;
   mk.fxPrev = mk.fx;
   const nkPct = clamp(econDrift*0.85 + rnd(-1.1, 1.1), -7.5, 7.5);
-  mk.nikkei = clamp(Math.round(mk.nikkei * (1 + nkPct/100)), 10000, 120000);
+  mk.nikkei = Math.max(10000, Math.round(mk.nikkei * (1 + nkPct/100)));
   const fxChg = clamp(-econDrift*0.30 + rnd(-0.7, 0.7) + (150 - mk.fx)*0.03, -4.5, 4.5);
   mk.fx = clamp(Math.round((mk.fx + fxChg)*10)/10, 120, 185);
   const gdpTgt = clamp((S.econ-50)/11 + econDrift*0.12 + rnd(-0.4, 0.4), -4.5, 5.5);
@@ -7249,7 +7249,7 @@ function updateMarketMonthly(econDrift){
   _infAnnual += rnd(-0.3, 0.3);
   _infAnnual = clamp(_infAnnual, -2, 8);
   mk.pricePrev = mk.priceLevel;
-  mk.priceLevel = clamp(Math.round(mk.priceLevel * (1 + _infAnnual/100/12) * 1000)/1000, 60, 500);
+  mk.priceLevel = Math.max(60, Math.round(mk.priceLevel * (1 + _infAnnual/100/12) * 1000)/1000);
   if(!Array.isArray(mk.priceHist)) mk.priceHist = [];
   mk.priceHist.push(mk.priceLevel);
   if(mk.priceHist.length > 36) mk.priceHist = mk.priceHist.slice(-36);
