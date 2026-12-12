@@ -101,6 +101,7 @@ h1,h2,h3{font-family:"Shippori Mincho",serif;margin:0}
 }
 .pick:hover{border-color:var(--navy)}
 .pick.sel{border-color:var(--red);background:var(--card2)}
+.card.custom-active{border-color:var(--red);background:var(--card2)}
 .pick .avatar{
   flex:0 0 46px;width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-family:"Shippori Mincho",serif;font-weight:800;font-size:19px;color:#fff;background:var(--navy);
@@ -8401,7 +8402,7 @@ function executeMeetingOwn(i){
 const MERGER_COOLDOWN_MONTHS = 12; /* 合併成立後の間隔 */
 const MERGER_FAIL_COOLDOWN_MONTHS = 6; /* 失敗した組み合わせの再提案禁止期間 */
 let mergerNameSel = 0; /* 党名候補の選択中インデックス（表示だけの状態） */
-let mergerCustomDraft = ""; /* 党名の自由入力の下書き（候補を選び直しても消えないように保持） */
+let mergerCustomDraft = ""; /* 党名の自由入力の下書き（候補を選ぶとクリアされ、入力中は候補より優先される） */
 function ensureMergerFields(){
   if(!S) return;
   if(!S.mergedPartyDefs || typeof S.mergedPartyDefs!=="object") S.mergedPartyDefs = {};
@@ -8848,11 +8849,33 @@ function mergerPendingParties(){
   return {A:A, B:B};
 }
 function selectMergerName(i){
+  /* 候補を選んだら自由入力はその場でクリアし、候補の選択を優先させる。
+     以前は入力欄の内容を下書きに保持し続けていたため、重複・NGワード・
+     文字数エラーになる名前を一度入力すると、候補を選び直しても入力欄の
+     内容が優先され続けて毎回エラーになり、合併を確定できなくなっていた */
   const inp = document.getElementById("mergerCustomName");
-  if(inp) mergerCustomDraft = inp.value;
+  if(inp) inp.value = "";
+  mergerCustomDraft = "";
   const n = Number(i);
   mergerNameSel = isFinite(n) && n > 0 ? Math.floor(n) : 0;
   renderMergerName();
+}
+/* 自由入力欄への入力：入力があれば候補の選択状態を外し、入力が優先される
+   ことを画面上でも分かるようにする。入力をすべて消せば候補の選択が戻る。
+   再描画はしない（入力中のフォーカス・カーソル位置を保つため） */
+function mergerCustomInput(el){
+  mergerCustomDraft = el ? el.value : "";
+  const has = String(mergerCustomDraft || "").replace(/\s+/g, "") !== "";
+  document.querySelectorAll(".merger-cand").forEach((b, idx)=>{
+    b.classList.toggle("sel", !has && idx === mergerNameSel);
+  });
+  const card = document.getElementById("mergerCustomCard");
+  if(card) card.classList.toggle("custom-active", has);
+  const note = document.getElementById("mergerCustomActive");
+  if(note){
+    note.style.display = has ? "" : "none";
+    if(has) note.textContent = `入力中の名前「${String(mergerCustomDraft).replace(/\s+/g, "")}」が優先されています（候補の選択は外れています）。候補に戻すには、候補をクリックするか、入力をすべて消してください。`;
+  }
 }
 function renderMergerName(){
   const pp = mergerPendingParties();
@@ -8893,11 +8916,12 @@ function renderMergerName(){
     </div>
     <h2 class="section-title">合併後の党名 <small>候補から選ぶか、自分で決める</small></h2>
     <div class="pick-list mb">
-      ${cands.map((c,i)=>`<button class="pick ${mergerNameSel===i?"sel":""}" onclick="selectMergerName(${i})"><div class="grow"><h4>${esc(c.name)}</h4><div class="desc">${candDesc(c)}</div></div></button>`).join("")}
+      ${cands.map((c,i)=>`<button class="pick merger-cand ${mergerNameSel===i && !draftName?"sel":""}" onclick="selectMergerName(${i})"><div class="grow"><h4>${esc(c.name)}</h4><div class="desc">${candDesc(c)}</div></div></button>`).join("")}
     </div>
-    <div class="card mb">
+    <div class="card mb ${draftName?"custom-active":""}" id="mergerCustomCard">
       <label class="fl" for="mergerCustomName">自分で名前を付ける（入力した場合はこちらが優先されます）</label>
-      <input type="text" id="mergerCustomName" maxlength="20" placeholder="例：中道改革連合" value="${esc(mergerCustomDraft||"")}" oninput="mergerCustomDraft=this.value">
+      <input type="text" id="mergerCustomName" maxlength="20" placeholder="例：中道改革連合" value="${esc(mergerCustomDraft||"")}" oninput="mergerCustomInput(this)">
+      <p class="mini mt" id="mergerCustomActive" style="color:var(--red);font-weight:700;${draftName?"":"display:none"}">入力中の名前「${esc(draftName)}」が優先されています（候補の選択は外れています）。候補に戻すには、候補をクリックするか、入力をすべて消してください。</p>
       <p class="tiny mt">2〜20文字。合併する2党以外の政党と同じ名前は使えません。合併元のどちらかとまったく同じ名前を入力した場合も、その党の継続として扱われます。</p>
     </div>
     <h2 class="section-title">合併後の党の色 <small>勢力図・議席表示などに使われます</small></h2>
