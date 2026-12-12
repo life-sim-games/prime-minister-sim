@@ -5279,10 +5279,15 @@ function miniHudToTop(){ window.scrollTo({top:0, behavior:"smooth"}); }
 function refreshMiniHud(){
   const bar = document.getElementById("miniHud");
   if(!bar) return;
-  if(!miniHudOnMain || typeof S==="undefined" || !S || !S.started){ bar.classList.remove("on"); return; }
-  const delta = S.approval - S.prevApproval;
+  if(typeof S==="undefined" || !S || !S.started){ bar.classList.remove("on"); bar.innerHTML=""; return; }
+  /* HUDの無い画面（世論調査・新聞など）でも中身は最新化しておく。
+     表示するかどうかは従来どおり .hud の有無とスクロール位置で決めるが、
+     古い年月・支持率がバーに残ったまま見えることがないようにする。
+     前月比の基準は月初の支持率（approvalMonthStart。旧セーブでは prevApproval で代用） */
+  const delta = S.approval - (typeof S.approvalMonthStart==="number" ? S.approvalMonthStart : S.prevApproval);
   const low = S.approval < 30;
   bar.innerHTML = `<div class="mini-hud-in"><span class="mh-date">${S.year}年${S.month}月</span><span class="mh-sep">｜</span><span><span class="mh-lab">支持率 </span><span class="mh-appr ${low?"low":""}">${S.approval}%</span> <span class="mh-delta ${delta>0?"up":(delta<0?"down":"")}">${delta>0?"▲+":(delta<0?"▼":"±")}${Math.abs(delta)}</span></span><span class="mh-sep">｜</span><span><span class="mh-lab">衆院 </span><b>${totalGovHR()}</b></span><span><span class="mh-lab">参院 </span><b>${totalGovHC()}</b></span><span class="mh-top">▲ 上部へ</span></div>`;
+  if(!miniHudOnMain){ bar.classList.remove("on"); return; }
   const hud = app.querySelector(".hud");
   const hudBottom = hud ? hud.getBoundingClientRect().bottom + (window.scrollY || window.pageYOffset || 0) : 0;
   bar.classList.toggle("on", (window.scrollY || window.pageYOffset || 0) > hudBottom - 8);
@@ -5295,8 +5300,16 @@ function undoBarHtml(){
   if(!t) return "";
   return `<div class="undo-bar"><button class="btn ghost" onclick="goBack()">← 一つ前に戻る（${esc(t.label)}へ）</button></div>`;
 }
+/* 先月以前のチェックポイントは戻り先にしない。月が確定した時点で履歴は消える設計だが、
+   セーブに残った履歴の復元など経路によっては古いチェックポイント（発足直後の
+   「補正予算」など）が残ることがあり、そのまま出すと「今月の政策判断」の画面に
+   「補正予算へ戻る」と表示されるような、実際の遷移と合わない案内になってしまう */
+function isStaleUndo(e){
+  if(!e || !e.S || typeof S==="undefined" || !S) return false;
+  return typeof e.S.turn==="number" && typeof S.turn==="number" && e.S.turn < S.turn;
+}
 function undoTarget(){
-  for(let i=undoStack.length-1;i>=0;i--){ if(undoStack[i].uid !== currentUndoUid) return undoStack[i]; }
+  for(let i=undoStack.length-1;i>=0;i--){ if(undoStack[i].uid !== currentUndoUid && !isStaleUndo(undoStack[i])) return undoStack[i]; }
   return null;
 }
 /* 画面表示後にチェックポイントを積んだ場合、表示済みのバーの行き先表示を最新に直す */
@@ -5336,8 +5349,9 @@ function pushUndo(tag, label, ctx){
 }
 function clearUndo(){ undoStack = []; currentUndoUid = null; }
 function goBack(){
-  /* 表示中の画面自身のチェックポイントは読み飛ばし、その前の決定ポイントに戻る */
-  while(undoStack.length && undoStack[undoStack.length-1].uid === currentUndoUid) undoStack.pop();
+  /* 表示中の画面自身のチェックポイントは読み飛ばし、その前の決定ポイントに戻る。
+     先月以前のチェックポイントも、月をまたいでは戻れないため読み飛ばす */
+  while(undoStack.length && (undoStack[undoStack.length-1].uid === currentUndoUid || isStaleUndo(undoStack[undoStack.length-1]))) undoStack.pop();
   const e = undoStack.pop();
   if(!e) return;
   restoreUndo(e);
@@ -5689,7 +5703,7 @@ function pmCardHtml(c){
   const careerDup = !!(c.fromPool && c.career && c.career === rawProfileOf(c).bg + "。" + rawProfileOf(c).trait + "。");
   return `<button class="pick" onclick="chooseRealPM(${PM_PICK_INDEX[c.name]})">
         <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
-        <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span></h4>
+        <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span>${houseChipHtml(c)}</h4>
         ${careerDup ? "" : `<div class="desc">${esc(adjustBioText(c.career, c))}</div>`}
         <div class="desc">${esc(profileLine(c))}</div>
         <div class="desc">所属政党の立ち位置：<b>${esc(describeIdeo(p.ideo))}</b> ― この党の色に合う政策は岩盤が固まりやすく、離れた政策は中間層に届く代わりに身内の熱が冷めやすい</div>
@@ -6194,9 +6208,9 @@ function beginSetup(pm){
   /* 首相自身の年齢も世代別の第一印象に効く：若い首相は若年層に、ベテラン首相は高齢層に安心感 */
   if(S.pmAge && S.pmAge<=50){ S.seg.youth = clamp(S.seg.youth+3, 15, 90); S.seg.elderly = clamp(S.seg.elderly-1, 15, 90); }
   else if(S.pmAge && S.pmAge>=65){ S.seg.elderly = clamp(S.seg.elderly+2, 15, 90); S.seg.youth = clamp(S.seg.youth-1, 15, 90); }
-  S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval;
+  S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; S.approvalMonthStart = S.approval;
   /* 難易度「やさしい」は発足時の支持を底上げする（ふつう・むずかしいは加算0で従来どおり） */
-  if(diffCfg().startBonus){ applySegAll(diffCfg().startBonus); S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; }
+  if(diffCfg().startBonus){ applySegAll(diffCfg().startBonus); S.approval = Math.round(overallFromSeg()); S.prevApproval = S.approval; S.approvalMonthStart = S.approval; }
   S.maxApproval = S.approval; S.minApproval = S.approval;
   S.approvalHist = [S.approval];
   /* 不支持率の初期値：発足時点の野党支持の厚みなどから世論調査らしく算出し、履歴もここから記録を始める */
@@ -6232,16 +6246,18 @@ function coalitionStep(){
    連立協議で「相手を選ぶのが面倒」な人向けに、組み方（モード）を選んでボタンを
    押すだけでパートナーの組み合わせを提案し、選択状態（coalitionDraft）にする機能。
    判断基準は既存のゲームデータだけを使う：①与党合計（衆院）が過半数に届くか
-   （届く組み合わせが無い場合は最も近づくもの）②自党とのイデオロギー距離
-   （4軸：coalitionDistTo）。候補の母集団は手動選択と完全に同じ
+   （届く組み合わせが無い場合は最も近づくもの）②参院でも過半数に届くか
+   （連立協議の画面で「参院対策」として掲げている目的と採点をそろえるための
+   副次基準）③自党とのイデオロギー距離（4軸：coalitionDistTo）。
+   候補の母集団は手動選択と完全に同じ
    （coalitionInvitable を満たす党）で、上限も同じ COALITION_MAX_PARTNERS。
    あくまで下書きを書き換えるだけなので、提案後は各党を個別に追加・除外でき、
    押し直せば別の組み合わせも提案される。相手の条件・約束は従来どおり
    カードと確認フロー（confirmCoalitionSelection）に表示され、セーブ形式にも影響しない。
    自党が単独過半数でも「連立しない」は提案しない（必ず1党以上を提案する） */
 const COALITION_AUTO_MODES = [
-  {id:"balance", name:"バランス", desc:"過半数の確保を優先しつつ、自党と政策の近い党から組む"},
-  {id:"minimal", name:"最小構成", desc:"過半数に届く範囲で、パートナーの党数をなるべく少なくする"},
+  {id:"balance", name:"バランス", desc:"衆参の過半数確保を優先しつつ、自党と政策の近い党から組む"},
+  {id:"minimal", name:"最小構成", desc:"衆参の過半数に届く範囲で、パートナーの党数をなるべく少なくする"},
   {id:"close", name:"政策の近さ優先", desc:"イデオロギー（4軸）が自党に近い党を優先して組む"},
   {id:"random", name:"ランダム", desc:"過半数を狙いながら、候補からランダムに組む"},
 ];
@@ -6253,10 +6269,12 @@ function autoPickCoalition(){
   const modeDef = coalitionAutoModeDef();
   const mode = modeDef.id;
   const own = S.hrSeats[S.pmParty]||0;
+  const ownHC = S.hcSeats[S.pmParty]||0;
   const need = Math.floor(HR_TOTAL/2)+1;
+  const needHC = Math.floor(HC_TOTAL/2)+1;
   const cands = PARTIES.filter(p=>p.id!==S.pmParty && p.id!=="other" && !isDormantParty(p.id) && coalitionInvitable(p));
   if(!cands.length){ alertInPage("連立に誘える政党がありません"); return; }
-  const info = cands.map(p=>({id:p.id, seats:S.hrSeats[p.id]||0, dist:coalitionDistTo(p.id)}));
+  const info = cands.map(p=>({id:p.id, seats:S.hrSeats[p.id]||0, seatsHC:S.hcSeats[p.id]||0, dist:coalitionDistTo(p.id)}));
   /* 候補が最大でも十数党なので、1〜上限党数の全組み合わせを列挙して採点する */
   const combos = [];
   const rec = (start, cur)=>{
@@ -6267,30 +6285,39 @@ function autoPickCoalition(){
   rec(0, []);
   const scored = combos.map(c=>{
     const seats = own + c.reduce((s,x)=>s+x.seats,0);
+    const seatsHC = ownHC + c.reduce((s,x)=>s+x.seatsHC,0);
     const avgDist = c.reduce((s,x)=>s+x.dist,0)/c.length;
-    return {members:c, seats, avgDist, n:c.length, reaches: seats>=need};
+    return {members:c, seats, seatsHC, avgDist, n:c.length,
+      reaches: seats>=need, reachesHC: seatsHC>=needHC,
+      short: Math.max(0, need-seats), shortHC: Math.max(0, needHC-seatsHC)};
   });
   const reachers = scored.filter(c=>c.reaches);
   let chosen = null;
   if(mode==="random"){
-    const pool = reachers.length ? reachers : scored.slice().sort((a,b)=>b.seats-a.seats).slice(0,20);
+    const both = reachers.filter(c=>c.reachesHC);
+    const pool = both.length ? both : (reachers.length ? reachers : scored.slice().sort((a,b)=>(b.seats+b.seatsHC)-(a.seats+a.seatsHC)).slice(0,20));
     chosen = pool[Math.floor(Math.random()*pool.length)];
   } else {
-    /* 押し直したときに、同程度に良い別の組み合わせも出るよう小さな揺らぎを加える */
+    /* 押し直したときに、同程度に良い別の組み合わせも出るよう小さな揺らぎを加える。
+       衆院の過半数を最優先し、参院の過半数は副次基準として組み込む
+       （政策の近さ優先モードでは距離を主基準のままにし、参院は同程度の際の手がかりに留める） */
     const jit = ()=>Math.random()*0.12;
     let key;
-    if(mode==="minimal") key = c => (c.reaches?0:1)*100000 - (c.reaches?0:c.seats) + c.n*100 + c.avgDist + jit();
-    else if(mode==="close") key = c => c.avgDist*10 + (c.reaches?0:6) + c.n*0.2 + jit();
-    else key = c => (c.reaches?0:1)*100000 - (c.reaches?0:c.seats) + c.avgDist + c.n*0.35 + jit();
+    if(mode==="minimal") key = c => (c.reaches?0:1)*1000000 + (c.reachesHC?0:1)*100000 + c.short*100 + c.shortHC*10 + c.n*100 + c.avgDist + jit();
+    else if(mode==="close") key = c => c.avgDist*10 + (c.reaches?0:6) + (c.reachesHC?0:1.5) + c.n*0.2 + jit();
+    else key = c => (c.reaches?0:1)*1000000 + (c.reachesHC?0:1)*100000 + c.short*100 + c.shortHC*10 + c.avgDist + c.n*0.35 + jit();
     chosen = scored.slice().sort((a,b)=>key(a)-key(b))[0];
   }
   if(!chosen) return;
   /* メインパートナー（先頭）は自党に最も近い党にする */
   coalitionDraft = chosen.members.slice().sort((a,b)=>a.dist-b.dist).map(x=>x.id);
   const names = coalitionDraft.map(id=>partyById(id).name).join("・");
+  const hcNote = chosen.reachesHC
+    ? `参院も与党合計${chosen.seatsHC}議席で過半数（${needHC}）を確保します。`
+    : `参院は与党合計${chosen.seatsHC}議席で、過半数（${needHC}）まであと${needHC-chosen.seatsHC}議席です。`;
   coalitionAutoNote = chosen.reaches
-    ? `おまかせ（${modeDef.name}）で「${names}」を提案しました。与党合計${chosen.seats}議席で過半数（${need}）を確保します。気に入らなければ、押し直したり、下の一覧で各党を個別に追加・除外したりできます。確定は下の「この枠組みで政権を発足する」ボタンです。`
-    : `おまかせ（${modeDef.name}）で「${names}」を提案しました。与党合計${chosen.seats}議席で、過半数（${need}）まであと${need-chosen.seats}議席と最も近づく組み合わせです。気に入らなければ、押し直したり、下の一覧で各党を個別に追加・除外したりできます。`;
+    ? `おまかせ（${modeDef.name}）で「${names}」を提案しました。衆院は与党合計${chosen.seats}議席で過半数（${need}）を確保します。${hcNote}気に入らなければ、押し直したり、下の一覧で各党を個別に追加・除外したりできます。確定は下の「この枠組みで政権を発足する」ボタンです。`
+    : `おまかせ（${modeDef.name}）で「${names}」を提案しました。衆院は与党合計${chosen.seats}議席で、過半数（${need}）まであと${need-chosen.seats}議席と最も近づく組み合わせです。${hcNote}気に入らなければ、押し直したり、下の一覧で各党を個別に追加・除外したりできます。`;
   renderCoalitionPicker(false, true);
 }
 function renderCoalitionPicker(push, keepScroll){
@@ -6301,6 +6328,7 @@ function renderCoalitionPicker(push, keepScroll){
     .sort((a,b)=>((S.hrSeats[b.id]||0)+(S.hcSeats[b.id]||0))-((S.hrSeats[a.id]||0)+(S.hcSeats[a.id]||0)));
   const selSeats = coalitionDraft.reduce((s,id)=>s+(S.hrSeats[id]||0),0);
   const tot = own + selSeats;
+  const selSeatsHC = coalitionDraft.reduce((s,id)=>s+(S.hcSeats[id]||0),0);
   const selNames = coalitionDraft.map(id=>partyById(id).name).join("・");
   const hasMajority = own >= need;
   const hcNeed = Math.floor(HC_TOTAL/2)+1;
@@ -6312,7 +6340,7 @@ function renderCoalitionPicker(push, keepScroll){
       : `<p class="mini mb">政権を発足させるには連立相手が必要だ。<b>パートナーは最大4党まで</b>選べる（自党と合わせて五党連立まで。党数が多い大連立は1993年の非自民連立など前例もある形だ）。相手には「協力の条件」があり、重視する政策を無視し続けると関係が悪化し、連立離脱の危機になる。相手に渡す閣僚ポストも安定度に影響する。パートナーを増やすほど議席は安定するが、調整相手が増えて政策の自由度は下がる。</p>`}
     <div class="card mb" style="border-color:var(--navy);border-width:1.5px">
       <h3 style="font-size:17px">連立もおまかせ</h3>
-      <p class="mini" style="margin-top:4px">連立相手を選ぶのが面倒なときは、組み方を選んでボタンを押すだけで、パートナーの組み合わせを提案して選択状態にします。判断基準は、与党合計で過半数に届くこと（届かなければ最も近づくこと）と、自党との政策・イデオロギー（4軸）の近さです。提案はあくまで下書きで、確定は下の「この枠組みで政権を発足する」ボタンです。各党は下の一覧で個別に追加・除外でき、ボタンを押し直せば別の組み合わせも提案されます。相手の「協力の条件」や提示条件・約束は、従来どおり各党のカードと選択中の枠組みに表示されます。</p>
+      <p class="mini" style="margin-top:4px">連立相手を選ぶのが面倒なときは、組み方を選んでボタンを押すだけで、パートナーの組み合わせを提案して選択状態にします。判断基準は、衆院の与党合計で過半数に届くこと（届かなければ最も近づくこと）を最優先に、参院の過半数と、自党との政策・イデオロギー（4軸）の近さです。提案はあくまで下書きで、確定は下の「この枠組みで政権を発足する」ボタンです。各党は下の一覧で個別に追加・除外でき、ボタンを押し直せば別の組み合わせも提案されます。相手の「協力の条件」や提示条件・約束は、従来どおり各党のカードと選択中の枠組みに表示されます。</p>
       <label class="fl" for="coalitionAutoModeSel">組み方</label>
       <select id="coalitionAutoModeSel" onchange="setCoalitionAutoMode(this.value)">
         ${COALITION_AUTO_MODES.map(mo=>`<option value="${mo.id}" ${coalitionAutoMode===mo.id?"selected":""}>${esc(mo.name)} ― ${esc(mo.desc)}</option>`).join("")}
@@ -6322,6 +6350,7 @@ function renderCoalitionPicker(push, keepScroll){
     </div>
     <div class="card mb"><b>選択中の枠組み：</b>${coalitionDraft.length? esc(selNames) + esc(coalitionFrameLabel(coalitionDraft.length)) : "まだ選んでいない"}
       <div class="kv"><span>連立後の衆院議席</span><b>${tot}議席（${tot>=need?"過半数を確保":"過半数まであと"+(need-tot)+"議席"}）</b></div>
+      <div class="kv"><span>連立後の参院議席</span><b>${ownHC + selSeatsHC}議席（${ownHC + selSeatsHC>=hcNeed?"過半数を確保":"過半数まであと"+(hcNeed-ownHC-selSeatsHC)+"議席"}）</b></div>
       ${coalitionDraft.map(id=>{ const c = coalitionCondition(id); return `<div class="kv"><span>${esc(partyById(id).name)}の協力の条件</span><b>${esc(c.label)}</b></div>`; }).join("")}
     </div>
     <div class="pick-list">
@@ -6332,7 +6361,7 @@ function renderCoalitionPicker(push, keepScroll){
         <div class="avatar" style="background:${p.color}">${esc(p.short[0])}</div>
         <div class="grow"><h4>${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""} ${sel?'<span class="tag red">選択中</span>':""}</h4>
         ${p.isNewParty?`<div class="desc">ゲーム中に登場した新党（${esc(p.kindLabel||"")}／党首：${esc(p.leader||"")}${p.leaderTitle?`＝${esc(p.leaderTitle)}`:""}）</div>`:""}
-        <div class="desc">衆院${S.hrSeats[p.id]}議席・参院${S.hcSeats[p.id]||0}議席 ／ この党を加えると衆院合計 ${own + selSeats + (sel?0:(S.hrSeats[p.id]||0))}議席</div>
+        <div class="desc">衆院${S.hrSeats[p.id]}議席・参院${S.hcSeats[p.id]||0}議席 ／ この党を加えると衆院合計 ${own + selSeats + (sel?0:(S.hrSeats[p.id]||0))}議席・参院合計 ${ownHC + selSeatsHC + (sel?0:(S.hcSeats[p.id]||0))}議席</div>
         <div class="desc">協力の条件：<b>${cond.label}</b> ― ${cond.desc}</div>
         <div class="desc">提示条件：<b>${esc(coalitionOfferTerms(p.id).want)}</b>／<b>${esc(coalitionOfferTerms(p.id).avoid)}</b>。ポスト面では${esc(coalitionOfferTerms(p.id).postAsk)}。受け入れると「約束」として記録され、履行状況が見直し画面で追える</div>
         <div class="desc">立ち位置：<b>${esc(describeIdeo(p.ideo))}</b> ／ 自党とのイデオロギー距離：<b>${ideoDistLabel(p.id)}</b></div>
@@ -7695,6 +7724,16 @@ function memberHouseOf(m){
   }
   return null;
 }
+/* 人物カード用の所属院チップ（常時表示）。判定は memberHouseOf に任せ、
+   民間人は従来どおり「民間人」の表示に任せるため付けない。所属院が特定できない
+   人物にも無理には付けない */
+function houseChipHtml(m){
+  if(!m || m.civilian || m.party==="civilian") return "";
+  const h = memberHouseOf(m);
+  if(h==="hr") return '<span class="tag navy">衆院</span>';
+  if(h==="hc") return '<span class="tag">参院</span>';
+  return "";
+}
 /* 移籍の実処理：所属の書き換え、議席の移動、党歴への「ゲーム内移籍」追加、ニュース待ちへの登録 */
 function doTransfer(m, to, viaOffer){
   const from = partyById(m.party);
@@ -7872,7 +7911,7 @@ function recruitMemberHtml(m){
   const used = recruitUsedThisMonth();
   return `<div class="pick" style="cursor:default">
     <div class="avatar" style="background:${p?p.color:"#666"}">${esc(m.name[0])}</div>
-    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(p?p.short:"")}</span><span class="tag ${cat==="coalition"?"red":(cat==="independent"?"navy":"")}">${cat==="independent"?"無所属":(cat==="coalition"?"連立パートナー":"野党")}</span>${m.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}${partyLeaderName(m.party)===m.name?'<span class="tag red">党首級</span>':""}</h4>
+    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(p?p.short:"")}</span>${houseChipHtml(m)}<span class="tag ${cat==="coalition"?"red":(cat==="independent"?"navy":"")}">${cat==="independent"?"無所属":(cat==="coalition"?"連立パートナー":"野党")}</span>${m.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}${partyLeaderName(m.party)===m.name?'<span class="tag red">党首級</span>':""}</h4>
     <div class="desc">${esc(specPostsLabel(m))||"専門：―"}${m.note?"／"+esc(m.note):""}</div>
     <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
     ${scandalHtml(m)}
@@ -7925,7 +7964,7 @@ function recruitListHtml(){
     return `<p class="mini">勧誘できる対象議員がいません。</p>`;
   }
   return groups.map(g=>`
-    <h2 class="section-title"><span class="party-dot" style="background:${g.p?g.p.color:"#666"};display:inline-block;vertical-align:middle"></span> ${esc(g.p?g.p.name:g.pid)} <small>${esc(recruitCategoryLabel(recruitCategory(g.pid)))}／${g.members.length}人</small></h2>
+    <h2 class="section-title"><span class="party-dot" style="background:${g.p?g.p.color:"#666"};display:inline-block;vertical-align:middle"></span> ${esc(g.p?g.p.name:g.pid)} <small>${esc(recruitCategoryLabel(recruitCategory(g.pid)))}／対象${g.members.length}人／議席 衆${S.hrSeats[g.pid]||0}・参${S.hcSeats[g.pid]||0}</small></h2>
     <div class="pick-list mb">${g.members.map(recruitMemberHtml).join("")}</div>
   `).join("");
 }
@@ -8259,7 +8298,7 @@ function meetingOwnCardHtml(t, i){
     : `<span class="chip">実務 <b>${effSkill(t.person)}</b></span><span class="chip">人気 <b>${t.person.pop}</b></span><span class="chip">${esc(termsLabel(t.person))}</span>`;
   return `<div class="pick" style="cursor:default">
     <div class="avatar" style="background:${myP?myP.color:"#666"}">${esc((t.name||"")[0]||"")}</div>
-    <div class="grow"><h4 style="font-size:15px">${esc(t.name)} <span class="tag navy">${esc(t.roleName)}</span>${t.person.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}</h4>
+    <div class="grow"><h4 style="font-size:15px">${esc(t.name)} <span class="tag navy">${esc(t.roleName)}</span>${houseChipHtml(t.person)}${t.person.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}</h4>
     <div class="desc">${t.kind==="officer"?esc(officerRoleDef(t.roleId).desc):esc(profileLine(t.person))}</div>
     <div class="stat-chips">${chips}</div>
     <button class="btn sub mt" ${used?"disabled":""} onclick="executeMeetingOwn(${i})">会談する</button>
@@ -9663,13 +9702,14 @@ function cabinetTabOfPost(postId){
   return t ? t.id : "core";
 }
 function cabinetTabDef(){ return CABINET_TABS.find(t=>t.id===cabinetTab) || CABINET_TABS[0]; }
-/* タブバーのHTML。各タブには、その区分でまだ決まっていないポスト数（党役員タブは
-   必須の選対委員長が未定のとき1）をバッジで出し、隠れたタブに未定が残っていても
-   気づけるようにする */
+/* タブバーのHTML。各タブには、その区分でまだ決まっていないポスト数をバッジで出し、
+   隠れたタブに未定が残っていても気づけるようにする。党役員タブは全役職ぶんの
+   未定・空席数を数える（以前は必須の選対委員長だけを見て「未定1」と出していたため、
+   実際は複数枠が空いていても1と表示されて食い違っていた） */
 function cabinetTabBarHtml(searching){
   if(searching) return `<p class="mini mb">名前検索中は、タブ分けをせず全ポスト・全役職の候補を表示しています。</p>`;
   return `<div class="tabbar" role="tablist">${CABINET_TABS.map(t=>{
-    const missing = t.id==="officers" ? (cabinetDraft.chief ? 0 : 1) : t.posts.filter(pid=>!cabinetDraft[pid]).length;
+    const missing = t.id==="officers" ? OFFICER_ROLES.filter(r=>!cabinetDraft[r.id]).length : t.posts.filter(pid=>!cabinetDraft[pid]).length;
     return `<button class="tabbtn ${cabinetTab===t.id?"on":""}" role="tab" aria-selected="${cabinetTab===t.id}" onclick="setCabinetTab('${t.id}')">${esc(t.name)}${missing?`<span class="tab-badge">未定${missing}</span>`:""}</button>`;
   }).join("")}</div>
   <p class="mini mb">まずポストの一覧から決めたいポストをタップすると、そのポストの候補だけが開きます。タブやポストを切り替えても、選んだ内容はそのまま残ります（確定は全タブ分をまとめて行われます）。</p>`;
@@ -9706,13 +9746,18 @@ function cabinetSearchInput(v){
    （各ポスト最大2人）から選び、isEligibleMinister で再確認する。首相本人と
    更迭対象者は除外し、同一人物は複数ポスト（選対委員長を含む）に重複させない。
    あくまで下書き（cabinetDraft）を書き換えるだけなので、編成後は各ポストを
-   個別に手動変更でき、押し直せば再抽選・並べ直しができる。セーブ形式には影響しない */
+   個別に手動変更でき、押し直せば再抽選・並べ直しができる。セーブ形式には影響しない。
+   党別の配分は「連立配慮」モードでのみ行い、他のモードの並び方は変えない。
+   ただし連立合意で約束した閣僚ポスト数（postDemand）と、連立相手・自党の閣僚が
+   0人にならないことだけは、破ると関係悪化のペナルティがある約束なので、
+   どのモードでも制約として守る */
 const CABINET_AUTO_MODES = [
   {id:"fit", name:"適材適所", desc:"各ポストと専門分野の相性が良い人を優先して配置する"},
   {id:"skill", name:"実力順", desc:"実務能力が高い順に配置する"},
   {id:"pop", name:"人気順", desc:"人気・知名度が高い順に配置する"},
   {id:"exp", name:"経験順", desc:"当選回数や年齢など、経験の深い順に配置する"},
   {id:"random", name:"ランダム", desc:"適格な候補から完全にランダムに配置する。意外な顔ぶれになる"},
+  {id:"coalition", name:"連立配慮", desc:"与党各党への配分（議席比を緩めた枠）と約束ポスト数を守りつつ、適材適所で配置する"},
 ];
 let cabinetAutoMode = "fit";
 let cabinetAutoNote = "";
@@ -9741,7 +9786,7 @@ function cabinetAutoComparator(mode, post){
   if(mode==="pop") return (a,b)=> ((b.pop||0)-(a.pop||0)) || (effSkill(b)-effSkill(a)) || ((b.debate||0)-(a.debate||0));
   if(mode==="exp") return (a,b)=> (termsOf(b)-termsOf(a)) || ((ageOf(b)||0)-(ageOf(a)||0)) || ((b.ped||0)-(a.ped||0)) || (effSkill(b)-effSkill(a));
   if(mode==="skill") return (a,b)=> (effSkill(b)-effSkill(a)) || ((b.debate||0)-(a.debate||0)) || ((b.pop||0)-(a.pop||0));
-  if(mode==="fit") return (a,b)=> (cabinetAutoFitScore(post,b)-cabinetAutoFitScore(post,a)) || ((b.ped||0)-(a.ped||0)) || (effSkill(b)-effSkill(a)) || ((b.pop||0)-(a.pop||0));
+  if(mode==="fit" || mode==="coalition") return (a,b)=> (cabinetAutoFitScore(post,b)-cabinetAutoFitScore(post,a)) || ((b.ped||0)-(a.ped||0)) || (effSkill(b)-effSkill(a)) || ((b.pop||0)-(a.pop||0));
   return null; /* ランダムは呼び出し側でシャッフルする */
 }
 /* そのポストに自動編成で配置できる候補の一覧（適格判定は既存ルールをそのまま使う） */
@@ -9752,13 +9797,36 @@ function cabinetAutoCandidates(post){
   civilianCandidates(post).forEach(m=>{ if(isEligibleMinister(m) && m.name!==dismissed && !byName.has(m.name)) byName.set(m.name, m); });
   return [...byName.values()];
 }
+/* 「連立配慮」モード用の党別目標枠：衆院議席比を sqrt で緩めた配分を土台に、
+   連立相手は約束ポスト数（postDemand）と最低1枠、自党も最低1枠を保証する。
+   合計はポスト数に合わせる（削るのは下限を超えている党のうち枠の大きい党から） */
+function cabinetAutoQuota(){
+  const ids = govPartyIds();
+  const posts = POSTS.length;
+  const floorOf = id => Math.max(1, (S.coalitionTerms && S.coalitionTerms[id]) ? (S.coalitionTerms[id].postDemand||0) : 0);
+  const w = {}; let wSum = 0;
+  ids.forEach(id=>{ w[id] = Math.sqrt(Math.max(1, S.hrSeats[id]||0)); wSum += w[id]; });
+  const quota = {}; let assigned = 0;
+  ids.forEach(id=>{
+    quota[id] = Math.max(Math.round(posts * w[id] / wSum), floorOf(id));
+    assigned += quota[id];
+  });
+  let guard = 0;
+  while(assigned > posts && guard++ < 100){
+    const cand = ids.filter(id=>quota[id] > floorOf(id)).sort((a,b)=>quota[b]-quota[a])[0];
+    if(!cand) break; /* 全党が下限ちょうどなら合計超過のまま（割り当て側で吸収する） */
+    quota[cand]--; assigned--;
+  }
+  if(assigned < posts) quota[S.pmParty] = (quota[S.pmParty]||0) + (posts - assigned);
+  return quota;
+}
 function autoFillCabinet(){
   const modeDef = cabinetAutoModeDef();
   const mode = modeDef.id;
   /* 適材適所では、専門家の少ないポストから先に決めると全体の一致が取りやすい。
      ランダムではポストの順番自体もシャッフルし、毎回違う顔ぶれになりやすくする */
   let postOrder = POSTS.slice();
-  if(mode==="fit"){
+  if(mode==="fit" || mode==="coalition"){
     const scarcity = {};
     POSTS.forEach(p=>{ scarcity[p.id] = cabinetAutoCandidates(p).filter(m=>cabinetAutoFitScore(p,m)>0).length; });
     postOrder.sort((p1,p2)=> scarcity[p1.id]-scarcity[p2.id]);
@@ -9767,13 +9835,34 @@ function autoFillCabinet(){
   }
   const used = new Set();
   const nextDraft = {};
-  postOrder.forEach(post=>{
+  /* 約束ポスト数（postDemand）は全モード共通の制約。あわせて連立相手と自党は
+     最低1ポストを確保する。連立配慮モードでは党別目標枠も使う */
+  const demandOf = id => (S.coalitionTerms && S.coalitionTerms[id]) ? (S.coalitionTerms[id].postDemand||0) : 0;
+  const minOf = id => id===S.pmParty ? 1 : Math.max(1, demandOf(id));
+  const quota = mode==="coalition" ? cabinetAutoQuota() : null;
+  const partyCount = {};
+  postOrder.forEach((post, idx)=>{
     let cands = cabinetAutoCandidates(post).filter(m=>!used.has(m.name));
     if(!cands.length) return;
     if(mode==="random") cands = shuffle(cands);
     else cands.sort(cabinetAutoComparator(mode, post));
-    nextDraft[post.id] = cands[0];
-    used.add(cands[0].name);
+    /* 下限（約束ポスト数・最低1枠）が未達の党があり、残りポストでちょうど埋めるしかない
+       段階になったら、その党の候補を優先する（候補がいる場合のみ。いなければ従来どおり埋める） */
+    const remaining = postOrder.length - idx;
+    const unmet = govPartyIds().filter(id=>(partyCount[id]||0) < minOf(id));
+    const unmetTotal = unmet.reduce((s,id)=>s + (minOf(id) - (partyCount[id]||0)), 0);
+    let pickM = null;
+    if(unmetTotal > 0 && remaining <= unmetTotal){
+      pickM = cands.find(m=>unmet.includes(m.party)) || null;
+    }
+    if(!pickM && quota){
+      /* 目標枠に届いていない与党の候補を優先する（民間人は枠外として最後の手段） */
+      pickM = cands.find(m=> quota[m.party]!=null && (partyCount[m.party]||0) < quota[m.party]) || null;
+    }
+    if(!pickM) pickM = cands[0];
+    nextDraft[post.id] = pickM;
+    used.add(pickM.name);
+    if(pickM.party) partyCount[pickM.party] = (partyCount[pickM.party]||0) + 1;
   });
   /* 万一、全ポストが埋まらない場合（適格候補がポスト数より少ない異常ケース）は、
      半端な編成で下書きを上書きせず、不足しているポストを伝える */
@@ -9810,7 +9899,12 @@ function autoFillCabinet(){
      大臣に選ばれた人物への専任割り当ては下書きから落とす */
   initDraftSpecial(cabinetDraftSpecial, cabinetDraftSpecialDed);
   cabinetFocusPost = null; cabinetFocusOfficer = null;
-  cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました。気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
+  const _breakdown = govPartyIds().map(id=>`${partyById(id) ? partyById(id).short : id}${partyCount[id]||0}`).join("・");
+  const _civ = POSTS.filter(p=>nextDraft[p.id] && (nextDraft[p.id].civilian || nextDraft[p.id].party==="civilian")).length;
+  const _unmet = coalitionPartnerIds().filter(id=>(partyCount[id]||0) < Math.max(1, demandOf(id)));
+  cabinetAutoNote = `おまかせ自動編成（${modeDef.name}）で全ポストを埋めました（党別内訳：${_breakdown}${_civ?`・民間人${_civ}`:""}）。`
+    + (_unmet.length ? `ただし${_unmet.map(id=>partyById(id).name).join("・")}への約束ポスト数が候補不足などで満たせていません。手動で調整してください。` : "")
+    + `気に入らなければ、選び方を変えて押し直したり、各ポストを個別に変更したりできます。`;
   renderCabinetKeep();
 }
 /* ---------------- 内閣改造の月1回制限 ----------------
@@ -9935,7 +10029,7 @@ function specialPickListHtml(defId){
     const specLabel = specPostsLabel(m);
     return `<button class="pick" onclick="setSpecialDedicatedIdx('${defId}',${i})">
       <div class="avatar" style="background:${m.civilian ? "#6b6250" : (partyById(m.party) ? partyById(m.party).color : "#555")}">${esc(m.name.replace("架空：","")[0])}</div>
-      <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyLabel)}</span>${m.fic?'<span class="tag">架空</span>':""}${match?'<span class="tag navy">専門が合っています</span>':""}</h4>
+      <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyLabel)}</span>${houseChipHtml(m)}${m.fic?'<span class="tag">架空</span>':""}${match?'<span class="tag navy">専門が合っています</span>':""}</h4>
       <div class="desc">${esc(m.note || profileLine(m))}</div>
       <div class="stat-chips"><span class="chip">実務 <b>${effSkill(m)}</b></span><span class="chip">人気 <b>${m.pop}</b></span><span class="chip">答弁 <b>${m.debate}</b></span>${bioChips(m)}${specLabel?`<span class="chip">${esc(specLabel)}</span>`:""}</div></div></button>`;
   }).join("");
@@ -10108,7 +10202,7 @@ function officerPersonCard(person, role){
     ? `選挙のうまさ${ab}／${ageOf(person)}歳／${termsLabel(person)}`
     : `${esc(role.abLabel)}${ab}／選挙のうまさ${person.skill}／${ageOf(person)}歳／${termsLabel(person)}`;
   return `<div><div class="flex" style="align-items:center;justify-content:space-between">
-    <div><b>${esc(person.name)}</b> <span class="mini">${stats}</span></div>
+    <div><b>${esc(person.name)}</b>${houseChipHtml(person)} <span class="mini">${stats}</span></div>
     <button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="clearOfficer('${role.id}')">変更する</button></div>
     <div class="mini" style="margin-top:3px">${esc(profileLine(person))}／${esc(profileOf(person).group)}／選挙：${esc(profileOf(person).elec)}</div>${partyHistHtml(person)}${scandalHtml(person)}</div>`;
 }
@@ -10117,7 +10211,7 @@ function officerPickHtml(c, i, role, cur){
   const ab = officerAbility(c, role.id);
   return `<button class="pick ${cur&&cur.name===c.name?"sel":""}" onclick="setOfficer('${role.id}',${i})">
     <div class="avatar" style="background:${partyById(c.party)?partyById(c.party).color:"#555"}">${esc(c.name.replace("架空：","")[0])}</div>
-    <div class="grow"><h4 style="font-size:15px">${esc(c.name)} <span class="tag">${esc(partyById(c.party)?partyById(c.party).short:"")}</span>${c.fic?'<span class="tag">架空</span>':""}</h4><div class="desc">${esc(c.note)}</div>
+    <div class="grow"><h4 style="font-size:15px">${esc(c.name)} <span class="tag">${esc(partyById(c.party)?partyById(c.party).short:"")}</span>${houseChipHtml(c)}${c.fic?'<span class="tag">架空</span>':""}</h4><div class="desc">${esc(c.note)}</div>
     <div class="desc">${esc(profileLine(c))}</div>
     ${scandalHtml(c)}
     <div class="stat-chips"><span class="chip">${esc(role.abLabel)} <b>${ab}</b></span>${role.id!=="chief"?`<span class="chip">選挙のうまさ <b>${c.skill}</b></span>`:""}${scandalChip(c)}${bioChips(c)}${profileChips(c)}</div></div></button>`;
@@ -10439,7 +10533,7 @@ function poolPickListHtml(){
       const taken = usedElsewhere.has(m.name);
       return `<button class="pick ${cur&&cur.name===m.name?"sel":""}" ${taken?"disabled":""} onclick="pickFromPool('${esc(m.name)}')">
         <div class="avatar" style="background:${partyById(m.party)?partyById(m.party).color:"#666"}">${esc(m.name[0])}</div>
-        <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${newcomerTag(m)}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新顔</span>':""}${poolJoinTag(m)}${taken?'<span class="tag red">他のポストで起用済み</span>':""}</h4>
+        <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${houseChipHtml(m)}${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${newcomerTag(m)}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新顔</span>':""}${poolJoinTag(m)}${taken?'<span class="tag red">他のポストで起用済み</span>':""}</h4>
         <div class="desc">${fitLabel(post,m)}／${esc(specPostsLabel(m))}${m.note?"／"+esc(m.note):""}</div>
         <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
         ${scandalHtml(m)}
@@ -10540,7 +10634,7 @@ function ministerPickHtml(post, m, cur){
   const prm = (S && S.recruitPromises||[]).find(x=>x.kind==="post" && x.postId===post.id && x.name===m.name);
   return `<button class="pick ${cur&&cur.name===m.name?"sel":""}" onclick="setPost('${post.id}','${esc(m.name)}')">
     <div class="avatar" style="background:${partyById(m.party)?partyById(m.party).color:"#666"}">${esc(m.name[0])}</div>
-    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${prm?'<span class="tag" style="background:var(--gold);color:#fff;border-color:var(--gold)">約束した相手</span>':""}${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新人</span>':""}${poolJoinTag(m)}</h4>
+    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${houseChipHtml(m)}${prm?'<span class="tag" style="background:var(--gold);color:#fff;border-color:var(--gold)">約束した相手</span>':""}${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${m.fic?'<span class="tag">架空</span>':""}${m.fresh?'<span class="tag navy">新人</span>':""}${poolJoinTag(m)}</h4>
     <div class="desc">${fitLabel(post,m)}${m.note?"／"+esc(m.note):""}</div>
     <div class="desc">${esc(specPostsLabel(m))}</div>
     <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
@@ -10557,7 +10651,7 @@ function personCard(m, onclickFn, label){
     ? `<button class="btn sub" style="padding:6px 12px;font-size:12.5px" onclick="${onclickFn}">${label}</button>`
     : "";
   return `<div><div class="flex" style="align-items:center;justify-content:space-between">
-    <div><b>${esc(m.name)}</b> <span class="mini">${stats}</span></div>
+    <div><b>${esc(m.name)}</b>${houseChipHtml(m)} <span class="mini">${stats}</span></div>
     ${btnHtml}</div>
     <div class="mini" style="margin-top:3px">${specPostsLabel(m)?esc(specPostsLabel(m))+"／":""}${esc(profileLine(m))}／${esc(profileOf(m).group)}／選挙：${esc(profileOf(m).elec)}</div>${partyHistHtml(m)}${scandalHtml(m)}</div>`;
 }
@@ -11329,11 +11423,11 @@ function recordFisc(delta, reason){
   ensureFiscFields();
   reason = String(reason||"");
   const last = S.fiscLog[S.fiscLog.length-1];
-  /* 同じ理由の変動が続く場合（危険予算の月次ペナルティなど）は1件にまとめて累計で見せる */
-  if(last && last.reason === reason){
+  /* 同じ理由の変動が同じ月に続く場合は1件にまとめて累計で見せる。
+     月をまたいだ統合はしない（古い政策の理由が新しい月の変動に吸着して見えるため。
+     支持率側の recordApproval と同じ条件にそろえる） */
+  if(last && last.reason === reason && last.turn === S.turn){
     last.delta = Math.round((last.delta + delta)*10)/10;
-    last.when = `${S.year}年${S.month}月`;
-    last.turn = S.turn;
     return;
   }
   S.fiscLog.push({turn:S.turn, when:`${S.year}年${S.month}月`, delta:Math.round(delta*10)/10, reason});
@@ -11343,10 +11437,14 @@ function fiscDeltaText(d){
   if(!d) return "±0";
   return (d>0 ? "▲ +" : "▼ ") + Math.abs(Math.round(d*10)/10);
 }
-function fiscLastReason(){
+/* 直近の変動理由。maxAgeTurns より古い記録は「直近」とは言わず、空文字を返す。
+   月末処理で turn が進んだ後に呼ばれる showPoll では、当月分の記録は age=1 になる */
+function fiscLastReason(maxAgeTurns){
   ensureFiscFields();
   const l = S.fiscLog[S.fiscLog.length-1];
-  return l ? l.reason : "";
+  if(!l) return "";
+  if(maxAgeTurns!=null && S.turn - (l.turn||0) > maxAgeTurns) return "";
+  return l.reason;
 }
 /* ---------------- 支持率の変動理由の記録／「飽き」対策／国民・各党の声／野党との関係 ----------------
    財政の健全さに recordFisc があるのと同じ考え方で、支持率に効く経路では recordApproval を呼び、
@@ -11357,6 +11455,8 @@ function fiscLastReason(){
 function ensureApprovalFields(){
   if(!S) return;
   if(!Array.isArray(S.approvalLog)) S.approvalLog = [];
+  /* 前月比の基準（月初の支持率）。旧セーブには無いので prevApproval で代用する */
+  if(typeof S.approvalMonthStart!=="number") S.approvalMonthStart = (typeof S.prevApproval==="number" ? S.prevApproval : S.approval);
   if(typeof S.approvalShown!=="number") S.approvalShown = 0;
   if(S.lastVoices===undefined) S.lastVoices = null;
   if(!S.oppRel || typeof S.oppRel!=="object") S.oppRel = {};
@@ -11921,8 +12021,8 @@ function fiscCardSubHtml(){
   const d = S.fiscPrevDelta || 0;
   const last = S.fiscLog[S.fiscLog.length-1];
   let h = `前月比 <b class="${d>0?"up":(d<0?"down":"")}">${fiscDeltaText(d)}</b>`;
-  if(last) h += `<br>直近：${esc(last.reason)}`;
-  else h += `<br>まだ大きな変動はない`;
+  if(last && S.turn - (last.turn||0) <= 1) h += `<br>直近（${esc(last.when||"")}）：${esc(last.reason)}`;
+  else h += `<br>このところ大きな変動はない`;
   return h;
 }
 let fiscBackToPoll = null; /* 世論調査画面から詳細を開いたときの戻り先 {policyMsg, eventMsg} */
@@ -12245,7 +12345,7 @@ let poolBackTo = "main";
 function poolMemberHtml(m, servingPost){
   return `<div class="pick" style="cursor:default">
     <div class="avatar" style="background:${partyById(m.party)?partyById(m.party).color:"#666"}">${esc(m.name[0])}</div>
-    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${servingPost?`<span class="tag navy">現職：${esc(servingPost)}</span>`:""}${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${m.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}${termsOf(m)<=1?'<span class="tag navy">新人・当選'+Math.max(1,termsOf(m))+'回</span>':(m.fresh?'<span class="tag navy">新顔</span>':"")}${poolJoinTag(m)}</h4>
+    <div class="grow"><h4 style="font-size:15px">${esc(m.name)} <span class="tag">${esc(partyById(m.party)?partyById(m.party).short:"")}</span>${houseChipHtml(m)}${servingPost?`<span class="tag navy">現職：${esc(servingPost)}</span>`:""}${(m.ped||0)>=3?'<span class="tag navy">実績豊富</span>':(m.ped||0)===2?'<span class="tag">実績あり</span>':""}${m.fic?'<span class="tag">架空</span>':'<span class="tag navy">実在</span>'}${termsOf(m)<=1?'<span class="tag navy">新人・当選'+Math.max(1,termsOf(m))+'回</span>':(m.fresh?'<span class="tag navy">新顔</span>':"")}${poolJoinTag(m)}</h4>
     <div class="desc">${esc(specPostsLabel(m))||"専門：―"}${m.note?"／"+esc(m.note):""}</div>
     <div class="desc">${esc(profileLine(m))}</div>${partyHistHtml(m)}
     ${scandalHtml(m)}
@@ -12281,10 +12381,11 @@ function renderPool(from){
       <p class="mini">大臣候補プールとは、組閣・内閣改造のときに大臣候補として名前が挙がる<b>与党（自党＋連立パートナー）の議員全員</b>の一覧です。組閣画面ではポストごとに抜粋表示（自党は最大10人、連立は党ごとに最大6人）になるため、ここで全員を確認できます。</p>
       <p class="mini mt">組閣・内閣改造では、各ポストのおすすめ候補だけでなく、<b>「プール全体から選ぶ」からこのプールの全員を直接任命できます</b>。専門外の人や、当選したばかりの新人をあえて大臣に抜擢する起用も可能です（適性は組閣画面のカードに表示されます）。</p>
       <p class="mini mt">顔ぶれは固定ではありません。<b>選挙で擁立して当選した候補</b>（タグ「選挙で当選・プール入り」）、選挙や年次で加わる<b>新人</b>（タグ「途中加入」）、ゲーム中に登場した<b>新党の議員</b>（タグ「新党メンバー」）が順次加わり、高齢・多選の議員は引退して外れることもあります。議員ではない専門家（民間人閣僚）はこのプールとは別枠で、組閣画面の各ポストから選べます。</p>
+      <p class="mini mt">各党の見出しの人数はこの名簿に載っている人数で、議席数とは別に数えています。名簿には落選中などで現在は現職議員でない人物も含まれるため、人数が議席数（衆院・参院）を上回ることがあります。各カードの「衆院」「参院」の印が、その人物の所属院です。</p>
       ${S.rosterLog && S.rosterLog.length?`<p class="mini mt"><b>最近の顔ぶれの変化：</b>${esc(S.rosterLog[S.rosterLog.length-1])}</p>`:""}
     </div>
     ${groups.map(g=>`
-      <h2 class="section-title"><span class="party-dot" style="background:${g.p?g.p.color:"#666"};display:inline-block;vertical-align:middle"></span> ${esc(g.p?g.p.name:g.pid)} <small>${g.role}／${g.members.length}人${g.p&&g.p.isNewParty?'／<span class="newparty-badge">新党</span>':""}</small></h2>
+      <h2 class="section-title"><span class="party-dot" style="background:${g.p?g.p.color:"#666"};display:inline-block;vertical-align:middle"></span> ${esc(g.p?g.p.name:g.pid)} <small>${g.role}／${g.members.length}人／議席 衆${S.hrSeats[g.pid]||0}・参${S.hcSeats[g.pid]||0}${g.p&&g.p.isNewParty?'／<span class="newparty-badge">新党</span>':""}</small></h2>
       <div class="pick-list mb">${g.members.map(m=>poolMemberHtml(m, servingMap[m.name])).join("") || '<p class="mini">候補がいません</p>'}</div>
     `).join("")}
     <button class="btn big mt" onclick="backFromPool()">${poolBackTo==="cabinet"?"組閣・内閣改造に戻る":(poolBackTo==="diet"?"国会勢力図に戻る":"政権運営に戻る")}</button>
@@ -14313,7 +14414,7 @@ function showPoll(policyMsg, eventMsg){
   ensureDisapprovalFields();
   /* 支持率の急落・急騰（前月比7ポイント以上）は、月に一度の世論調査の前に
      テレビニュースの速報でも報じられる。同じ月には一度だけ（再開時は出さない） */
-  const _swing = S.approval - S.prevApproval;
+  const _swing = S.approval - (typeof S.approvalMonthStart==="number" ? S.approvalMonthStart : S.prevApproval);
   if(Math.abs(_swing) >= 7 && showPoll._tvTurn !== S.turn){
     showPoll._tvTurn = S.turn;
     lastPollMsgs = {policyMsg: policyMsg, eventMsg: eventMsg};
@@ -14356,7 +14457,7 @@ function showPoll(policyMsg, eventMsg){
   }
   currentUndoUid = null;
   lastPollMsgs = {policyMsg: policyMsg, eventMsg: eventMsg};
-  const delta = S.approval - S.prevApproval;
+  const delta = S.approval - (typeof S.approvalMonthStart==="number" ? S.approvalMonthStart : S.prevApproval);
   const segRows = SEGMENTS.map(g=>`
     <div class="seg-row"><span class="sn">${esc(g.name.split("（")[0])}</span>
     <span class="sb"><i style="width:${Math.round(S.seg[g.id])}%"></i></span>
@@ -14390,7 +14491,8 @@ function showPoll(policyMsg, eventMsg){
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
       <div class="kv"><span>この1か月の増減</span><b>${fiscDeltaText(S.fiscPrevDelta||0)}</b></div>
-      ${fiscLastReason()?`<p class="mini mt">直近の変動理由：${esc(fiscLastReason())}</p>`:`<p class="mini mt">このところ財政の健全さに大きな変動はない。</p>`}
+      ${fiscLastReason(1)?`<p class="mini mt">直近の変動理由：${esc(fiscLastReason(1))}</p>`:`<p class="mini mt">このところ財政の健全さに大きな変動はない。</p>`}
+      ${(()=>{ ensureFiscFields(); const items = S.fiscLog.filter(l=>l.turn===S.turn-1); if(items.length<2) return ""; return `<p class="mini mt">この1か月の主な内訳：${items.map(l=>`${esc(l.reason)}（${fiscDeltaText(l.delta)}）`).join("／")}</p>`; })()}
       ${fiscZoneOf(S.fisc)==="danger"?`<p class="mini" style="color:var(--red);font-weight:700">財政は危険ゾーンに入っている。放っておくと金利や景気を通じて支持にも響いてくる。立て直し方は詳細で確認できる。</p>`:""}
       <button class="btn ghost big mt" onclick="fiscBackToPoll=lastPollMsgs;showFiscalDetail()">財政の健全さの詳細を見る（意味・理由・上げる方法）</button>
       <h3 style="font-size:16px" class="mt">政権の色と支持の地盤</h3>
@@ -14411,6 +14513,9 @@ function showPoll(policyMsg, eventMsg){
 function afterPoll(){
   /* 「翌月へ進む」でこの月は確定する。ここから先は先月以前の決定には戻れない */
   clearUndo();
+  /* 次の月の前月比の基準は、いま表示した世論調査の支持率に固定する。
+     月の途中で recalcApproval が prevApproval を上書きしても基準はずれない */
+  S.approvalMonthStart = S.approval;
   /* 今月表示した支持率の変動理由は「表示済み」にする（次回は新しい分だけが出る） */
   ensureApprovalFields();
   S.approvalShown = S.approvalLog.length;
@@ -14881,7 +14986,7 @@ function succCardHtml(c, idx){
   const p = partyById(c.party);
   return `<button class="pick" onclick="chooseSuccessor(${idx})">
     <div class="avatar" style="background:${p.color}">${esc(c.name[0])}</div>
-    <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span>${c.party===S.pmParty?"":' <span class="tag navy">連立パートナー</span>'}</h4>
+    <div class="grow"><h4>${esc(c.name)} <span class="tag">${esc(p.name)}</span>${houseChipHtml(c)}${c.party===S.pmParty?"":' <span class="tag navy">連立パートナー</span>'}</h4>
     <div class="desc">${esc(adjustBioText(c.career||"", c))}</div>
     <div class="stat-chips">
       <span class="chip">実務 <b>${c.skill}</b></span><span class="chip">人気 <b>${c.pop}</b></span>
@@ -14901,7 +15006,7 @@ function succResultsHtml(){
   return (searching ? "" : (succTabParty==="all"
     ? `<p class="mini mb">与党の議員 全${succListCache.length}人の中から、有力な顔ぶれを表示しています。政党タブで党ごとに絞り込めます。名前検索で全員から探せます。</p>`
     : `<p class="mini mb">${esc(partyById(succTabParty)?partyById(succTabParty).name:"")}の後継候補を表示しています。名前検索で全員から探せます。</p>`))
-    + groups.map(p=>`<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>${membersOf[p.id].length}人</small></h3>
+    + groups.map(p=>`<h3 class="pm-group-head"><span class="party-dot" style="background:${p.color}"></span>${esc(p.name)} <small>候補${membersOf[p.id].length}人 ／ 衆院${S.hrSeats[p.id]||0}議席・参院${S.hcSeats[p.id]||0}議席</small></h3>
     <div class="pick-list">${membersOf[p.id].map(x=>succCardHtml(x.c, x.i)).join("")}</div>`).join("");
 }
 function succSearchInput(v){
