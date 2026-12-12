@@ -562,6 +562,19 @@ const PARTIES = [
 ];
 const HR_TOTAL = 465, HC_TOTAL = 248;
 function partyById(id){ return PARTIES.find(p=>p.id===id); }
+/* 既存政党の本来の色・立ち位置の控え。合併で党名を維持した党（継続扱い）は色や
+   立ち位置が書き換わるため、新規ゲームの開始時に本来の姿へ戻せるよう、
+   スクリプト読み込み直後（何も書き換わる前）の値をここに控えておく */
+const PRISTINE_PARTY_STYLE = {};
+PARTIES.forEach(p=>{ PRISTINE_PARTY_STYLE[p.id] = {color:p.color, ideo:JSON.parse(JSON.stringify(p.ideo||{}))}; });
+function restorePristinePartyStyles(){
+  PARTIES.forEach(p=>{
+    const pr = PRISTINE_PARTY_STYLE[p.id];
+    if(!pr) return;
+    p.color = pr.color;
+    p.ideo = JSON.parse(JSON.stringify(pr.ideo));
+  });
+}
 
 /* ---------------- 首相候補（実在） ---------------- */
 /* 能力値は公開された経歴・専門分野をもとにしたゲーム内パラメータ */
@@ -2709,6 +2722,8 @@ function ensureDynamicParties(){
   ensureCustomParty();
   /* 合併で生まれた新党も同じタイミングで復元する（合併より前のセーブでは定義が無いので何も起きない） */
   ensureMergedParties();
+  /* 合併で党名を維持した党の色・立ち位置も、セーブの上書きから復元する */
+  if(typeof ensurePartyAppearance==="function") ensurePartyAppearance();
 }
 function isMergedAwayParty(id){ return !!(S && Array.isArray(S.mergedAwayParties) && S.mergedAwayParties.includes(id)); }
 function isDormantParty(id){ return isNotFoundedParty(id) || isMergedAwayParty(id) || !!(S && Array.isArray(S.dormantParties) && S.dormantParties.includes(id)); }
@@ -4787,7 +4802,7 @@ function newState(){
     disapproval:30, prevDisapproval:30, disapprovalHist:[], /* 不支持率（世論調査の3分割：支持／不支持／わからない・その他 のうち「支持しない」）。支持率の計算には一切使わない表示・記録専用の指標で、毎月 updateDisapproval が更新する。不支持率より前のセーブには無いので、読み込み側は ensureDisapprovalFields で現在値から補い、履歴は途中から記録する */
     maxApproval:0, minApproval:100, lowStreak:0,
     econ:52, fisc:46, infl:50, /* 0-100指標: 高いほど良い（inflは高いほど物価安定） */
-    market:{nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640, gdpNomStart:640, gdpNomPrev:640, nikkeiPrev:48500, fxPrev:152.0}, /* 市場の指標（日経平均株価・ドル円・GDP成長率年率・名目GDP）。月ごとに S.econ の動きとゆるく連動して変動する。名目GDP（gdpNom、兆円）は現行シナリオで約640兆円から始まり、GDP成長率に応じて毎月増減する。開始時の水準（gdpNomStart）からの変化率が、予算の土台（配分枠・税収）に連動する（gdpScale）。2024年シナリオでは beginSetup で当時の水準に差し替える。経済指標より前のセーブには無いので、読み込み側は ensureMarketFields でシナリオ別の初期値を補う */
+    market:{nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640, gdpNomStart:640, gdpNomPrev:640, nikkeiPrev:48500, fxPrev:152.0, priceLevel:100, pricePrev:100, inflation:1.2, priceHist:[]}, /* 市場の指標（日経平均株価・ドル円・GDP成長率年率・名目GDP）。物価水準（priceLevel、政権開始時＝100）と物価上昇率（inflation、前年比％）は実質GDPの計算に使う。実質GDP＝名目GDP÷（物価水準／100）。物価より前のセーブには無いので、読み込み側は ensureMarketFields で開始時基準（100）で補う。名目GDPは月ごとに S.econ の動きとゆるく連動して変動し、開始時の水準（gdpNomStart）からの変化率が予算の土台（配分枠・税収）に連動する（gdpScale）。2024年シナリオでは beginSetup で当時の水準に差し替える */
     debt:1100, debtStart:1100, /* 国債残高（兆円）と、政権開始時点の残高。年度予算の確定時に、その年の財政収支（歳入−歳出総額）の赤字ぶん増え、黒字ぶん減る。補正予算では実質の財政負担（新規国債−歳出見直し）ぶん増減する。予算の国債費（利払い・返済）はこの残高に連動して決まる（政権開始時の残高で従来どおり約25.5兆円、残高が減れば比例して減り、残高0で0。詳細は budgetMetrics を参照）。税収の計算には使わない。また残高が実際に減る年や、残高が政権開始時を下回っている間は、財政の健全さの回復に小さく反映される（編成時・月次回復の上乗せ。詳細は confirmBudget と endMonth の財政まわりを参照）。現行シナリオの初期値は約1,100兆円、2024年シナリオでは beginSetup で約1,060兆円に差し替える。国債残高より前のセーブには無いので、読み込み側は ensureDebtFields でシナリオ別の初期値で補う（残高＝開始時残高となり、開始時比は±0から始まる） */
     fiscLog:[], /* 財政の健全さの変動記録 [{turn, when, delta, reason}]。なぜ増減したかを後から追えるようにする */
     fiscMonthStart:46, /* 今月の初め時点の財政の健全さ（前月比の計算用） */
@@ -4906,6 +4921,8 @@ function newState(){
     mergerCooldownUntil:-999, /* 合併が最後に成立した後のクールダウン期限（ターン）。このターンまでは新たな合併は成立しない */
     mergerFailCooldowns:{}, /* 合併が不調に終わった組み合わせの再提案禁止期限 {"党ID|党ID": 期限ターン}。キーは2党のIDをソートして結合したもの */
     pendingMerger:null, /* 合併の合意が取れて党名の決定待ちの組み合わせ {a, b, turn}。名前を決めるまでは何も確定しない */
+    partyAppearance:{}, /* 合併で党名を維持した党（継続扱い）の見た目の上書き {党ID: {color, ideo}}。既存政党は PARTIES の初期定義が読み込み時に戻ってしまうため、継続で変わった色・立ち位置をここに保持して復元する（ensurePartyAppearance）。旧セーブには無いので読み込み側は空として補う */
+    continuedPartyIds:[], /* 合併で「継続」として扱われた党IDの一覧。継続した党は新党系の足切り（支持率1%未満で議席0）の対象にしない。旧セーブには無いので読み込み側は空として補う */
   };
 }
 /* ---------------- 難易度 ----------------
@@ -6074,6 +6091,7 @@ function chooseFictionPM(){
 function beginSetup(pm){
   /* 前の周回で登場した新党・作成政党はグローバルの党リストから外し、素の顔ぶれで始める */
   for(let i=PARTIES.length-1;i>=0;i--){ if(PARTIES[i].isNewParty || PARTIES[i].isCustomParty || PARTIES[i].isMergedParty) PARTIES.splice(i,1); }
+  restorePristinePartyStyles(); /* 前の周回で合併の継続扱いにより書き換わった既存政党の色・立ち位置を本来の姿に戻す */
   S = newState();
   resumeScreen = null;
   /* シナリオの確定：2024年総選挙シナリオでは、発足時点を2024年11月（総選挙直後）に置き、
@@ -6084,7 +6102,7 @@ function beginSetup(pm){
     S.year = 2024; S.month = 11;
     S.birthRate = 1.15; S.birthStart = 1.15; S.birthNewsMark = 1.15;
     /* 市場の指標も2024年秋の水準から始める（日経平均は3万8千円前後、ドル円は150円前後） */
-    S.market = {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609, gdpNomStart:609, gdpNomPrev:609, nikkeiPrev:38200, fxPrev:150.3}; /* 名目GDPは2024年の実績水準（約609兆円）から始める */
+    S.market = {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609, gdpNomStart:609, gdpNomPrev:609, nikkeiPrev:38200, fxPrev:150.3, priceLevel:100, pricePrev:100, inflation:2.7, priceHist:[]}; /* 名目GDPは2024年の実績水準（約609兆円）から始める。物価水準は開始時＝100、物価上昇率は2024年の実績（約2.7%）から始める */
     S.debt = 1060; S.debtStart = 1060; /* 国債残高も2024年時点の水準（約1,060兆円）から始める */
   }
   /* 架空モードで政党を作った場合は、その党を通常の政党として登録してから議席を配る。
@@ -7014,8 +7032,8 @@ function ensureBirthFields(){
    何度呼んでも安全（冪等）で、値の範囲も現実的な範囲に丸める */
 function marketDefaults(){
   return (S && S.scenario==="2024")
-    ? {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609}
-    : {nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640};
+    ? {nikkei:38200, fx:150.3, gdp:0.5, gdpNom:609, inflation:2.7}
+    : {nikkei:48500, fx:152.0, gdp:0.8, gdpNom:640, inflation:1.2};
 }
 function ensureMarketFields(){
   if(!S) return;
@@ -7035,6 +7053,45 @@ function ensureMarketFields(){
   S.market.gdp = clamp(Math.round(S.market.gdp*10)/10, -6, 7);
   S.market.gdpNom = clamp(Math.round(S.market.gdpNom*10)/10, 100, 3000);
   S.market.gdpNomPrev = clamp(Math.round(S.market.gdpNomPrev*10)/10, 100, 3000);
+  /* 物価水準・物価上昇率：物価より前のセーブには無いので、開始時基準
+     （物価水準＝100）で初期化して読み込む。過去12か月分の水準の履歴も、
+     直近の上昇率から逆算して種をまいておくため、読み込んだ直後から
+     前年比の物価上昇率と実質GDPがそのまま表示できる（セーブ互換） */
+  const mk2 = S.market;
+  if(typeof mk2.inflation!=="number" || !isFinite(mk2.inflation)) mk2.inflation = d.inflation;
+  if(typeof mk2.priceLevel!=="number" || !isFinite(mk2.priceLevel) || mk2.priceLevel<=0) mk2.priceLevel = 100;
+  if(typeof mk2.pricePrev!=="number" || !isFinite(mk2.pricePrev) || mk2.pricePrev<=0) mk2.pricePrev = mk2.priceLevel;
+  if(!Array.isArray(mk2.priceHist) || !mk2.priceHist.length){
+    mk2.priceHist = [];
+    for(let k=12;k>=0;k--) mk2.priceHist.push(Math.round(mk2.priceLevel * Math.pow(1 + mk2.inflation/100, -k/12) * 1000)/1000);
+  }
+  mk2.priceHist = mk2.priceHist.filter(v=>typeof v==="number" && isFinite(v) && v>0).slice(-36);
+  if(!mk2.priceHist.length) mk2.priceHist = [mk2.priceLevel];
+  mk2.priceLevel = clamp(Math.round(mk2.priceLevel*1000)/1000, 60, 500);
+  mk2.pricePrev = clamp(Math.round(mk2.pricePrev*1000)/1000, 60, 500);
+  mk2.inflation = clamp(Math.round(mk2.inflation*10)/10, -3, 12);
+}
+/* ---------------- 物価水準と実質GDP ----------------
+   物価水準は政権開始時を100とする指数。毎月、財政出動（経済対策の規模と
+   財政赤字の大きさ）・景気の熱・財政の健全さから計算した物価上昇率で動く。
+   実質GDP＝名目GDP÷（物価水準／100）で、開始時点では物価水準が100のため
+   名目GDPと一致する。「名目だけ膨らんだ成長（インフレ主導）」と「実質の
+   成長」の違いは、名目GDPと実質GDPの開始時比の差として見える */
+function priceLevelNow(){ ensureMarketFields(); return S.market.priceLevel; }
+function inflationRate(){ ensureMarketFields(); return S.market.inflation; } /* 物価上昇率（前年比％） */
+function realGdp(){ ensureMarketFields(); const pl = S.market.priceLevel; return (pl>0) ? Math.round(S.market.gdpNom / (pl/100) * 10)/10 : S.market.gdpNom; }
+function realGdpStart(){ ensureMarketFields(); return S.market.gdpNomStart; } /* 開始時の実質GDP＝開始時の名目GDP（物価水準100） */
+function realGdpPct(){ const st = realGdpStart(); return st>0 ? (realGdp()/st - 1)*100 : 0; }
+function nomGdpPct(){ ensureMarketFields(); const st = S.market.gdpNomStart; return st>0 ? (S.market.gdpNom/st - 1)*100 : 0; }
+function realGrowthRate(){ ensureMarketFields(); return Math.round((S.market.gdp - S.market.inflation)*10)/10; } /* 実質成長率の目安（年率％）＝名目成長率−物価上昇率 */
+function debtRealGdpPctText(){
+  if(!S || !S.market) return "";
+  const rg = realGdp();
+  return rg>0 ? (S.debt / rg * 100).toFixed(1) + "%" : "";
+}
+function inflationLabel(){
+  const r = inflationRate();
+  return r>=4 ? "高インフレ" : r>=2.5 ? "インフレ気味" : r>=0.5 ? "緩やかな物価上昇" : r>=-0.1 ? "物価は横ばい" : "デフレ（物価下落）";
 }
 /* 名目GDPの予算連動係数：政権開始時の名目GDPの水準を1.0として、現在の名目GDPが
    どれだけ増減したかを返す。予算の土台（配分枠の範囲・既定配分・税収）はこの係数に
@@ -7126,6 +7183,41 @@ function updateMarketMonthly(econDrift){
      開始時からの変化率（gdpScale）に連動する */
   mk.gdpNomPrev = (typeof mk.gdpNom==="number" && isFinite(mk.gdpNom)) ? mk.gdpNom : mk.gdpNomStart;
   mk.gdpNom = clamp(Math.round(mk.gdpNomPrev * (1 + mk.gdp/100/12) * 10)/10, 100, 3000);
+  /* 物価水準の月次更新：その年の物価上昇率（年率％）を組み立てて12分の1ずつ効かせる。
+     財政出動（経済対策の規模・基礎的財政収支の赤字）が大きいほど上がりやすく、
+     財政の健全さが高い・景気が冷えているほど下がりやすい。極端な値にならないよう
+     年率は−2%〜+8%に抑え、物価水準そのものも現実的な範囲に丸める。
+     あわせて「物価の落ち着き」指標（S.infl）も、実際の物価の動きに寄せて少しずつ動かす */
+  let _infAnnual = 1.2; /* 基準：緩やかな物価上昇 */
+  if(S.budget){
+    try{
+      const _bmP = S.budgetMetrics || budgetMetrics(S.budget);
+      const _eBase = budgetBaseAmt(S.budget.econ);
+      _infAnnual += (_eBase - 5) * 0.16; /* 経済対策：既定5兆円を超える分が需要を押し上げ物価を上げる（18兆円で約+2.1pt、1兆円では約−0.6pt） */
+      if(_bmP && isFinite(_bmP.pb)) _infAnnual += clamp(-_bmP.pb, -12, 30) * 0.045; /* 財政赤字：基礎的財政収支の赤字が大きいほど上振れ（赤字20兆円で約+0.9pt、黒字では下押し） */
+    }catch(e){ /* 予算まわりの試算が使えない月は基準値だけで進める */ }
+  }
+  _infAnnual += (45 - S.fisc) * 0.012; /* 財政の健全さ：低いほど市場の信認が揺らぎ物価が上がりやすく、高いほど下がりやすい */
+  _infAnnual += (S.econ - 50) * 0.02; /* 景気の熱：好景気は物価を押し上げ、不景気は冷やす */
+  _infAnnual += (50 - S.infl) * 0.012; /* 物価の落ち着き指標との連動（値上がりが続いている空気は上振れ要因） */
+  _infAnnual += rnd(-0.3, 0.3);
+  _infAnnual = clamp(_infAnnual, -2, 8);
+  mk.pricePrev = mk.priceLevel;
+  mk.priceLevel = clamp(Math.round(mk.priceLevel * (1 + _infAnnual/100/12) * 1000)/1000, 60, 500);
+  if(!Array.isArray(mk.priceHist)) mk.priceHist = [];
+  mk.priceHist.push(mk.priceLevel);
+  if(mk.priceHist.length > 36) mk.priceHist = mk.priceHist.slice(-36);
+  const _yrAgo = mk.priceHist.length >= 13 ? mk.priceHist[mk.priceHist.length - 13] : null;
+  mk.inflation = (_yrAgo && _yrAgo > 0) ? clamp(Math.round((mk.priceLevel/_yrAgo - 1)*1000)/10, -3, 12) : clamp(Math.round(_infAnnual*10)/10, -3, 12);
+  if(mk.inflation >= 3) S.infl = clamp(S.infl - (mk.inflation - 3) * 0.7, 5, 97);
+  else if(mk.inflation < 0) S.infl = clamp(S.infl - 0.4, 5, 97);
+  else if(mk.inflation >= 0.8 && mk.inflation <= 2.5) S.infl = clamp(S.infl + 0.3, 5, 97);
+  /* 物価の節目は政権の記録に残す（高インフレ／デフレ入りは12か月に1回まで） */
+  if((mk.inflation >= 4 || mk.inflation < 0) && S.turn - (mk.inflNewsTurn||-999) >= 12){
+    mk.inflNewsTurn = S.turn;
+    if(mk.inflation >= 4) S.policyLog.push({title:"物価上昇が家計を圧迫", text:`物価上昇率は前年比${mk.inflation.toFixed(1)}%まで高まった。名目GDPは膨らんで見えても、物価の上昇分を差し引いた実質GDPの伸びは小さく、「インフレ主導の見かけの成長」との指摘が出ている。実質GDPは${Math.round(realGdp()).toLocaleString()}兆円（政権開始時比${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%）。`});
+    else S.policyLog.push({title:"物価下落とデフレへの懸念", text:`物価上昇率は前年比${mk.inflation.toFixed(1)}%とマイナス圏に入った。物価が下がっても、買い控えと賃金の伸び悩みで景気の実感は悪化しやすい。実質GDPは${Math.round(realGdp()).toLocaleString()}兆円（政権開始時比${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%）。`});
+  }
   /* 大きく動いた月は政権の記録に残し、メイン画面の記録欄で市場の動きとして読めるようにする */
   if(Math.abs(nkPct) >= 3.2){
     S.policyLog.push({title:"株式市場の大きな動き", text:`日経平均株価は前月比${nkPct>0?"+":""}${nkPct.toFixed(1)}%と大きく${nkPct>0?"上昇":"下落"}し、${mk.nikkei.toLocaleString()}円で月を終えた。${nkPct>0?"市場には政権の経済運営への期待感が広がっている。":"市場には先行きへの警戒感が広がっている。"}ドル円は1ドル＝${mk.fx.toFixed(1)}円、GDP成長率（年率）は${mk.gdp>0?"+":""}${mk.gdp.toFixed(1)}%。`});
@@ -8272,6 +8364,23 @@ function ensureMergerFields(){
   if(typeof S.mergerCooldownUntil!=="number") S.mergerCooldownUntil = -999;
   if(!S.mergerFailCooldowns || typeof S.mergerFailCooldowns!=="object") S.mergerFailCooldowns = {};
   if(S.pendingMerger===undefined) S.pendingMerger = null;
+  if(!S.partyAppearance || typeof S.partyAppearance!=="object") S.partyAppearance = {};
+  if(!Array.isArray(S.continuedPartyIds)) S.continuedPartyIds = [];
+}
+/* 合併で党名を維持した党（継続扱い）の色・立ち位置の復元：既存政党の PARTIES
+   エントリはページ読み込み時に初期定義へ戻るため、セーブに保持した上書き
+   （S.partyAppearance）を毎回かけ直す。作成政党・新党・合併党については、
+   それぞれの定義（customPartyDef／newPartyDefs／mergedPartyDefs）側も
+   applyMergerInner で同時に更新してあるので、二重に効いても結果は同じ */
+function ensurePartyAppearance(){
+  if(!S) return;
+  ensureMergerFields();
+  Object.keys(S.partyAppearance).forEach(pid=>{
+    const p = partyById(pid), ov = S.partyAppearance[pid];
+    if(!p || !ov || typeof ov!=="object") return;
+    if(ov.color) p.color = ov.color;
+    if(ov.ideo && typeof ov.ideo==="object") p.ideo = JSON.parse(JSON.stringify(ov.ideo));
+  });
 }
 /* 合併新党の定義を PARTIES へ登録する（何度呼んでも安全。新党・作成政党と同じ扱い） */
 function registerMergedPartyDef(def){
@@ -8499,6 +8608,69 @@ function mergerNewPartyShort(A, B, newName){
   if(!s) s = String(newName||"");
   return s.slice(0, 3) || (A.short + B.short).slice(0, 4);
 }
+/* ---------------- 合併後の党の色 ----------------
+   従来は2党の中間色に自動決定されていたが、合併後の党名を決める画面で
+   選べるようにする。候補は「合併元2党それぞれの色」「中間色」に加え、
+   いま活動中の政党と色が被らないカラーパレット。選択は pendingMerger に
+   保存して使い回し（党名候補と同じ作法）、確定時に applyMerger へ渡す */
+const MERGER_COLOR_PALETTE = ["#4a4e69","#6a4c93","#1982c4","#386641","#00a896","#bc4749","#b07d10","#5f0f40","#0b6e4f","#7f4f24","#355070","#9d0208","#4361ee","#2a9d8f","#e76f51","#606c38"];
+let mergerColorSel = -1; /* 党カラー候補の選択中インデックス（-1＝未選択。中間色を既定にする） */
+function mergerColorCandidates(A, B){
+  const list = [];
+  const seen = new Set();
+  const push = (color, label) => {
+    const c = String(color||"").toLowerCase();
+    if(!c || seen.has(c)) return;
+    seen.add(c);
+    list.push({color:color, label:label});
+  };
+  push(A.color, `${A.name}の色`);
+  push(B.color, `${B.name}の色`);
+  push(mergerMidColor(A.color, B.color), "2党の中間色");
+  /* パレットは、合併元2党を除く既存の政党（活動中でない過去の合併党の記録も含む）と
+     色が被らないものだけを候補にする */
+  const used = new Set(PARTIES.filter(p=>p.id!==A.id && p.id!==B.id).map(p=>String(p.color||"").toLowerCase()));
+  MERGER_COLOR_PALETTE.forEach(c=>{ if(!used.has(c.toLowerCase())) push(c, "カラーパレット"); });
+  return list;
+}
+/* 色候補の確定リストと選択中インデックス：合意の時点で一度だけ作って
+   pendingMerger に保存し、画面を開くたびに同じリスト・同じ選択が出るようにする */
+function mergerColorList(A, B){
+  const pm = S && S.pendingMerger;
+  const cached = pm && Array.isArray(pm.colors) ? pm.colors : null;
+  if(cached && cached.length>=2 && cached[0] && String(cached[0].color||"").toLowerCase()===String(A.color||"").toLowerCase()) return cached;
+  const list = mergerColorCandidates(A, B);
+  if(pm) pm.colors = list;
+  return list;
+}
+function mergerColorSelIdx(A, B){
+  const list = mergerColorList(A, B);
+  const pm = S && S.pendingMerger;
+  let idx = (pm && typeof pm.colorSel==="number") ? pm.colorSel : mergerColorSel;
+  if(typeof idx!=="number" || !isFinite(idx) || idx < 0 || idx >= list.length){
+    idx = list.findIndex(c=>c.label==="2党の中間色");
+    if(idx < 0) idx = 0;
+  }
+  mergerColorSel = idx;
+  if(pm) pm.colorSel = idx;
+  return idx;
+}
+function selectMergerColor(i){
+  const inp = document.getElementById("mergerCustomName");
+  if(inp) mergerCustomDraft = inp.value;
+  const n = Number(i);
+  mergerColorSel = isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  if(S && S.pendingMerger) S.pendingMerger.colorSel = mergerColorSel;
+  renderMergerName();
+}
+/* 合併後の党名が「継続」になるかどうか：合併元のどちらか一方の党名を
+   そのまま使う場合は、その党の継続（もう一方が吸収された形）として扱う。
+   新しい名前を付ける場合は従来どおり新党の結成になる */
+function mergerSurvivorFor(A, B, newName){
+  if(newName === A.name) return A;
+  if(newName === B.name) return B;
+  return null;
+}
 /* ---------------- 合併の持ちかけ画面 ---------------- */
 function mergerSelfCardHtml(p){
   const ch = mergerChance(S.pmParty, p.id);
@@ -8532,7 +8704,7 @@ function renderMerger(){
     <div class="card mb">
       <p class="mini">2つの党が1つになる「合併」を持ちかけられます。自党と他党の合併のほか、他党同士の合併を仲介することもできます。</p>
       <p class="mini mt"><b>成否を分けるもの：</b>2党の考え（4軸）の近さが最も大きく効きます。支持率が低迷している党ほど「このままでは埋没する」と前向きになり、党首同士の関係（会談や連立で積んだ関係）も後押しします。考えが大きく離れた党同士は、ほぼまとまりません。</p>
-      <p class="mini mt"><b>まとまった場合：</b>両党の議員はそのまま新党へ移り、議席は合算されます。党首は規模の大きい方の党の党首、党の色は2党の中間色、考え（4軸）は規模で重み付けした平均になります。支持率は単純な合計にはならず、合算の約8割を新党が引き継ぎ、残り約2割は無党派や考えの近い党へ流れます。新党の名前は、合意の後に候補から選ぶか、自分で決められます。</p>
+      <p class="mini mt"><b>まとまった場合：</b>両党の議員はそのまま合併後の党へ移り、議席は合算されます。党首は規模の大きい方の党の党首、考え（4軸）は規模で重み付けした平均になります。支持率は単純な合計にはならず、合算の約8割を引き継ぎ、残り約2割は無党派や考えの近い党へ流れます。合併後の名前は、合意の後に候補から選ぶか、自分で決められます。<b>合併元のどちらかの党名をそのまま使うと、その党の継続として扱われ</b>（もう一方が吸収される形になり、新党扱いにはなりません）。党の色も同じ画面で、合併元2党の色・中間色・パレットから選べます。</p>
       <p class="mini mt"><b>間隔：</b>協議がまとまらなかった組み合わせには${MERGER_FAIL_COOLDOWN_MONTHS}か月間は再び持ちかけられません。合併が成立した後は、政界の落ち着きのため${MERGER_COOLDOWN_MONTHS}か月間は次の合併は成立しません。</p>
       ${gLeft>0?`<p class="mini mt" style="color:var(--red);font-weight:700">前回の合併から間がなく、あと${gLeft}か月は新たな合併は成立しません。</p>`:""}
       ${S.mergerLog && S.mergerLog.length?`<p class="mini mt"><b>これまでの合併：</b>${S.mergerLog.map(l=>`${esc(l.aName)}＋${esc(l.bName)}→「${esc(l.newName)}」`).join("、")}</p>`:""}
@@ -8598,8 +8770,9 @@ function proposeMerger(aId, bId){
   if(!A || !B || isDormantParty(aId) || isDormantParty(bId)){ renderMerger(); return; }
   const ch = mergerChance(aId, bId);
   if(Math.random() < ch.prob){
-    S.pendingMerger = {a:aId, b:bId, turn:S.turn, names: mergerNameCandidates(A, B)};
+    S.pendingMerger = {a:aId, b:bId, turn:S.turn, names: mergerNameCandidates(A, B), colors: mergerColorCandidates(A, B), colorSel:-1};
     mergerNameSel = 0;
+    mergerColorSel = -1;
     mergerCustomDraft = "";
     setResume("mergerName", {});
     renderMergerName();
@@ -8643,27 +8816,49 @@ function renderMergerName(){
   if(typeof mergerCustomDraft!=="string") mergerCustomDraft = "";
   if(mergerNameSel >= cands.length) mergerNameSel = 0;
   const selfInvolved = A.id===S.pmParty || B.id===S.pmParty;
+  const colors = mergerColorList(A, B);
+  const colorIdx = mergerColorSelIdx(A, B);
+  const selColor = colors[colorIdx] || {color:proj.color, label:"2党の中間色"};
+  /* いま選ばれている名前（自由入力が優先）で「継続」になるかの見込み。
+     合併元の党名をそのまま使えば、その党の継続として扱われる */
+  const draftName = String(mergerCustomDraft||"").replace(/\s+/g, "");
+  const effName = draftName || (cands[mergerNameSel] && cands[mergerNameSel].name) || "";
+  const effSurvivor = mergerSurvivorFor(A, B, effName);
+  const candDesc = c => {
+    if(c.name===A.name) return `略称：${esc(c.short)} ― この名前を選ぶと、${esc(A.name)}の<strong>継続</strong>として扱われます（${esc(B.name)}が吸収される形。党の同一性・支持率の開始記録や履歴はそのまま引き継がれ、新党扱いにはなりません）`;
+    if(c.name===B.name) return `略称：${esc(c.short)} ― この名前を選ぶと、${esc(B.name)}の<strong>継続</strong>として扱われます（${esc(A.name)}が吸収される形。党の同一性・支持率の開始記録や履歴はそのまま引き継がれ、新党扱いにはなりません）`;
+    return `略称：${esc(c.short)} ― 新しい名前のため、新党の結成として扱われます`;
+  };
   show(`
     <div class="newsflash mb"><div class="nf-k">速報</div><div class="nf-t">${esc(A.name)}と${esc(B.name)}、合併で合意</div></div>
     <div class="card mb">
-      <p style="font-size:14.5px">${esc(A.name)}と${esc(B.name)}の合併が合意に達しました。あとは新党の名前を決めれば、正式に発足します。</p>
-      <div class="kv"><span>新党の党首</span><b>${esc(proj.leader)}氏（${esc(proj.leaderParty.name)}党首・規模の大きい方）</b></div>
+      <p style="font-size:14.5px">${esc(A.name)}と${esc(B.name)}の合併が合意に達しました。あとは合併後の党名と党の色を決めれば、正式に発足します。</p>
+      <div class="kv"><span>合併後の党首</span><b>${esc(proj.leader)}氏（${esc(proj.leaderParty.name)}党首・規模の大きい方）</b></div>
       <div class="kv"><span>議席</span><b>衆院 ${proj.hr} ／ 参院 ${proj.hc}（両党の合算をそのまま引き継ぐ）</b></div>
       <div class="kv"><span>支持率</span><b>両党の合算 ${(proj.combined).toFixed(1)}% の約8割 ＝ 約${proj.kept.toFixed(1)}% を引き継ぐ（残り約${proj.lost.toFixed(1)}% は無党派や考えの近い党へ流れる）</b></div>
-      <div class="kv"><span>党の色</span><b><span class="party-dot" style="background:${proj.color};display:inline-block;vertical-align:middle"></span> 2党の中間色</b></div>
-      ${selfInvolved?`<div class="kv"><span>政権への影響</span><b>自党が合併するため、所属は新党に移ります${coalitionPartnerIds().includes(A.id===S.pmParty?B.id:A.id)?"（合併相手が連立パートナーのため、連立は新党に一本化されます）":""}</b></div>`:""}
-      <div class="mt">${ideoBarHtml(proj.ideo, false)}<div class="ideo-legend">新党の立ち位置（両党を規模で重み付けした平均）：${esc(describeIdeo(proj.ideo))}</div></div>
+      <div class="kv"><span>党の色</span><b><span class="party-dot" style="background:${selColor.color};display:inline-block;vertical-align:middle"></span> ${esc(selColor.label)}（下で変更できます）</b></div>
+      <div class="kv"><span>扱い</span><b>${effSurvivor?`「${esc(effSurvivor.name)}」の継続（もう一方は吸収合併）`:"新党の結成"}</b></div>
+      ${selfInvolved?`<div class="kv"><span>政権への影響</span><b>自党が合併の当事者です${effSurvivor && effSurvivor.id===S.pmParty?"（自党の名前をそのまま使うため、自党の継続として扱われます）":effSurvivor?"（合併相手の名前をそのまま使うため、自党はその党に吸収される形になります）":"（所属は新しい党に移ります）"}${coalitionPartnerIds().includes(A.id===S.pmParty?B.id:A.id)?"／合併相手が連立パートナーのため、連立は合併後の党に一本化されます":""}</b></div>`:""}
+      <div class="mt">${ideoBarHtml(proj.ideo, false)}<div class="ideo-legend">合併後の立ち位置（両党を規模で重み付けした平均）：${esc(describeIdeo(proj.ideo))}</div></div>
     </div>
-    <h2 class="section-title">新党の名前 <small>候補から選ぶか、自分で決める</small></h2>
+    <h2 class="section-title">合併後の党名 <small>候補から選ぶか、自分で決める</small></h2>
     <div class="pick-list mb">
-      ${cands.map((c,i)=>`<button class="pick ${mergerNameSel===i?"sel":""}" onclick="selectMergerName(${i})"><div class="grow"><h4>${esc(c.name)}</h4><div class="desc">略称：${esc(c.short)}</div></div></button>`).join("")}
+      ${cands.map((c,i)=>`<button class="pick ${mergerNameSel===i?"sel":""}" onclick="selectMergerName(${i})"><div class="grow"><h4>${esc(c.name)}</h4><div class="desc">${candDesc(c)}</div></div></button>`).join("")}
     </div>
     <div class="card mb">
       <label class="fl" for="mergerCustomName">自分で名前を付ける（入力した場合はこちらが優先されます）</label>
       <input type="text" id="mergerCustomName" maxlength="20" placeholder="例：中道改革連合" value="${esc(mergerCustomDraft||"")}" oninput="mergerCustomDraft=this.value">
-      <p class="tiny mt">2〜20文字。合併する2党以外の政党と同じ名前は使えません。</p>
+      <p class="tiny mt">2〜20文字。合併する2党以外の政党と同じ名前は使えません。合併元のどちらかとまったく同じ名前を入力した場合も、その党の継続として扱われます。</p>
     </div>
-    <button class="btn big" onclick="confirmMergerName()">この名前で新党を発足させる</button>
+    <h2 class="section-title">合併後の党の色 <small>勢力図・議席表示などに使われます</small></h2>
+    <div class="card mb">
+      <div class="cp-colors">
+        ${colors.map((c,i)=>`<button class="cp-color ${colorIdx===i?"sel":""}" style="background:${c.color}" onclick="selectMergerColor(${i})" aria-label="${esc(c.label)} ${c.color}"></button>`).join("")}
+      </div>
+      <p class="mini mt">選択中：<span class="party-dot" style="background:${selColor.color};display:inline-block;vertical-align:middle"></span> <b>${esc(selColor.label)}</b>（${esc(selColor.color)}）</p>
+      <p class="tiny mt">候補は、合併元2党それぞれの色と中間色、それに既存の政党と被らない色のパレットです。</p>
+    </div>
+    <button class="btn big" onclick="confirmMergerName()">この名前と色で合併を確定する</button>
     <button class="btn ghost big mt" onclick="cancelMergerName()">合併を見送る</button>
     <p class="mini mt">見送った場合、合意は白紙に戻り、同じ組み合わせには3か月間は持ちかけられません。</p>
   `);
@@ -8673,6 +8868,7 @@ function cancelMergerName(){
   if(pp) S.mergerFailCooldowns[mergerKey(pp.A.id, pp.B.id)] = S.turn + 3;
   if(S) S.pendingMerger = null;
   mergerCustomDraft = "";
+  mergerColorSel = -1;
   setResume("main", {});
   renderMain();
 }
@@ -8697,7 +8893,9 @@ function confirmMergerName(){
      エラー時は、どの党と重なっているかを党名・略称つきで明示する */
   const dupParty = PARTIES.find(p=>p.name===name && !isMergerSourceParty(p, pp.A, pp.B) && mergerPartyBlocksName(p));
   if(dupParty){ alertInPage(`その党名は、活動中の政党「${dupParty.name}」（略称：${dupParty.short}）と重なっています。別の名前を選んでください。`); return; }
-  applyMerger(name);
+  const colors = mergerColorList(pp.A, pp.B);
+  const selC = colors[mergerColorSelIdx(pp.A, pp.B)];
+  applyMerger(name, selC ? selC.color : mergerProjected(pp.A.id, pp.B.id).color);
 }
 /* 合併発足の原子性：発足処理の途中で例外が起きても「新党だけが登録された」
    中途半端な状態を残さないよう、実行前に状態のスナップショットを取り、
@@ -8725,6 +8923,12 @@ function snapshotMergerState(){
     oppRel: copyObj(S.oppRel), meetPromises: copyObj(S.meetPromises), coopHist: copyObj(S.coopHist),
     mergerSeq: S.mergerSeq, mergerCooldownUntil: S.mergerCooldownUntil,
     defKeys: Object.keys(S.mergedPartyDefs||{}),
+    mergedDefsCopy: JSON.parse(JSON.stringify(S.mergedPartyDefs||{})),
+    partyAppearance: JSON.parse(JSON.stringify(S.partyAppearance||{})),
+    continuedPartyIds: (S.continuedPartyIds||[]).slice(),
+    customPartyDef: S.customPartyDef ? JSON.parse(JSON.stringify(S.customPartyDef)) : S.customPartyDef,
+    newPartyDefs: JSON.parse(JSON.stringify(S.newPartyDefs||{})),
+    partyStyles: PARTIES.map(p=>({id:p.id, color:p.color, ideo:JSON.parse(JSON.stringify(p.ideo||{}))})),
     pendingMerger: S.pendingMerger, pendingCoop: S.pendingCoop, pendingOffer: S.pendingOffer, pendingNegotiate: S.pendingNegotiate,
     lens: { mergerLog:(S.mergerLog||[]).length, mergedAwayParties:(S.mergedAwayParties||[]).length,
       policyLog:(S.policyLog||[]).length, coalitionHist:(S.coalitionHist||[]).length },
@@ -8753,6 +8957,12 @@ function rollbackMergerState(snap){
   S.mergerSeq = snap.mergerSeq;
   S.mergerCooldownUntil = snap.mergerCooldownUntil;
   Object.keys(S.mergedPartyDefs||{}).forEach(id=>{ if(snap.defKeys.indexOf(id)<0) delete S.mergedPartyDefs[id]; });
+  if(snap.mergedDefsCopy) Object.keys(snap.mergedDefsCopy).forEach(id=>{ S.mergedPartyDefs[id] = JSON.parse(JSON.stringify(snap.mergedDefsCopy[id])); });
+  if(snap.partyAppearance) S.partyAppearance = snap.partyAppearance;
+  if(snap.continuedPartyIds) S.continuedPartyIds = snap.continuedPartyIds;
+  if("customPartyDef" in snap) S.customPartyDef = snap.customPartyDef;
+  if(snap.newPartyDefs) S.newPartyDefs = snap.newPartyDefs;
+  if(snap.partyStyles) snap.partyStyles.forEach(ps=>{ const p = partyById(ps.id); if(p){ p.color = ps.color; p.ideo = JSON.parse(JSON.stringify(ps.ideo)); } });
   const trunc = (arr, n) => { if(Array.isArray(arr) && arr.length > n) arr.length = n; };
   trunc(S.mergerLog, snap.lens.mergerLog);
   trunc(S.mergedAwayParties, snap.lens.mergedAwayParties);
@@ -8767,7 +8977,7 @@ function rollbackMergerState(snap){
   undoSeq = snap.undoSeq;
   currentUndoUid = snap.currentUndoUid;
 }
-function applyMerger(newName){
+function applyMerger(newName, chosenColor){
   const pp = mergerPendingParties();
   if(!pp){ renderMain(); return; }
   ensureRecruitFields();
@@ -8775,7 +8985,7 @@ function applyMerger(newName){
   ensureMeetingFields();
   const snap = snapshotMergerState();
   try {
-    applyMergerInner(newName);
+    applyMergerInner(newName, chosenColor);
   } catch(e) {
     rollbackMergerState(snap);
     alertInPage("合併の発足処理で問題が発生したため、合併は取り消されました。党名の選択からやり直してください。");
@@ -8783,120 +8993,206 @@ function applyMerger(newName){
     renderMergerName();
   }
 }
-/* 合併の実行：議員・議席・支持率・党首・連立などを新党へ引き継ぎ、旧党を閉じる */
-function applyMergerInner(newName){
+/* 合併の実行：議員・議席・支持率・党首・連立などを合併後の党へ引き継ぎ、吸収される党を閉じる。
+   合併後の党名が合併元のどちらかと同じ場合は「新党の結成」ではなく、その党の継続として
+   扱う：党IDそのものを引き継ぎ（支持率の開始記録・政権の記録などの同一性が保たれる）、
+   もう一方だけが吸収されて消える。新しい名前の場合は従来どおり新党（mg_*）を作る */
+function applyMergerInner(newName, chosenColor){
   const pp = mergerPendingParties();
   if(!pp){ renderMain(); return; }
   const A = pp.A, B = pp.B, aId = A.id, bId = B.id;
   const proj = mergerProjected(aId, bId);
+  const color = chosenColor || proj.color;
+  const survivor = mergerSurvivorFor(A, B, newName);
+  const continued = !!survivor;
+  const absorbed = continued ? (survivor.id===aId ? B : A) : null;
+  const absorbedId = absorbed ? absorbed.id : null;
   const involvesSelf = aId===S.pmParty || bId===S.pmParty;
-  const otherId = involvesSelf ? (aId===S.pmParty ? bId : aId) : null;
-  S.mergerSeq = (S.mergerSeq||0) + 1;
-  const newId = "mg_" + S.mergerSeq;
-  const short = mergerNewPartyShort(A, B, newName);
-  const cond = coalitionCondition(proj.leaderParty.id);
-  const def = { id:newId, name:newName, short:short, color:proj.color, ideo:proj.ideo,
-    stance: JSON.parse(JSON.stringify(proj.leaderParty.stance || customPartyStance(proj.ideo))),
-    leader: proj.leader, mergedFrom:[aId, bId], baseSupport: Math.round(proj.kept*10)/10,
-    condField:cond.field, condLabel:cond.label, condDesc:cond.desc };
-  S.mergedPartyDefs[newId] = def;
-  registerMergedPartyDef(def);
+  const selfBefore = S.pmParty;
+  let newId, targetId;
+  if(continued){
+    targetId = survivor.id;
+  } else {
+    S.mergerSeq = (S.mergerSeq||0) + 1;
+    newId = "mg_" + S.mergerSeq;
+    targetId = newId;
+    const short = mergerNewPartyShort(A, B, newName);
+    const cond = coalitionCondition(proj.leaderParty.id);
+    const def = { id:newId, name:newName, short:short, color:color, ideo:proj.ideo,
+      stance: JSON.parse(JSON.stringify(proj.leaderParty.stance || customPartyStance(proj.ideo))),
+      leader: proj.leader, mergedFrom:[aId, bId], baseSupport: Math.round(proj.kept*10)/10,
+      condField:cond.field, condLabel:cond.label, condDesc:cond.desc };
+    S.mergedPartyDefs[newId] = def;
+    registerMergedPartyDef(def);
+  }
+  if(continued){
+    /* 継続する党の色・立ち位置を合併後の姿に更新する。合併党なら定義を、
+       それ以外の党は PARTIES エントリとセーブ側の上書き（partyAppearance）を更新し、
+       作成政党・新党はそれぞれの定義にも反映して読み込み後も保たれるようにする */
+    const sp = partyById(targetId);
+    if(sp){ sp.color = color; sp.ideo = JSON.parse(JSON.stringify(proj.ideo)); }
+    ensureMergerFields();
+    S.partyAppearance[targetId] = {color:color, ideo:JSON.parse(JSON.stringify(proj.ideo))};
+    if(!S.continuedPartyIds.includes(targetId)) S.continuedPartyIds.push(targetId);
+    if(S.mergedPartyDefs[targetId]){
+      const d = S.mergedPartyDefs[targetId];
+      d.color = color;
+      d.ideo = JSON.parse(JSON.stringify(proj.ideo));
+      d.leader = proj.leader;
+      d.baseSupport = Math.round(proj.kept*10)/10;
+      if(!Array.isArray(d.mergedFrom)) d.mergedFrom = [targetId];
+      if(d.mergedFrom.indexOf(absorbedId) < 0) d.mergedFrom.push(absorbedId);
+    }
+    if(targetId===CUSTOM_PARTY_ID && S.customPartyDef){ S.customPartyDef.color = color; S.customPartyDef.ideo = JSON.parse(JSON.stringify(proj.ideo)); }
+    if(S.newPartyDefs && S.newPartyDefs[targetId]){ S.newPartyDefs[targetId].color = color; S.newPartyDefs[targetId].ideo = JSON.parse(JSON.stringify(proj.ideo)); }
+  }
   /* 議席：両党の合計をそのまま引き継ぐ（衆参の総数は変わらない） */
-  S.hrSeats[newId] = proj.hr; S.hcSeats[newId] = proj.hc;
   S.hrSeats[aId] = 0; S.hcSeats[aId] = 0;
   S.hrSeats[bId] = 0; S.hcSeats[bId] = 0;
-  /* 支持率：合算の約8割を新党へ。残り約2割は無党派へ6割、考えの近い党へ4割を流す。
+  S.hrSeats[targetId] = proj.hr; S.hcSeats[targetId] = proj.hc;
+  /* 支持率：合算の約8割を合併後の党へ。残り約2割は無党派へ6割、考えの近い党へ4割を流す。
      旧党を先に活動終了としてから正規化し、合計100％を崩さない */
   ensureSupportPool();
   const toIndep = proj.lost * 0.6, toParties = proj.lost - toIndep;
-  const recipients = PARTIES.filter(p=> p.id!==aId && p.id!==bId && p.id!==newId && p.id!=="other" && !isDormantParty(p.id))
+  const recipients = PARTIES.filter(p=> p.id!==aId && p.id!==bId && p.id!==targetId && p.id!=="other" && !isDormantParty(p.id))
     .map(p=>{ const d = ideoDist(partyIdeo(p.id), proj.ideo); const k = d/1.4; return {id:p.id, w: 0.05 + Math.exp(-(k*k))}; });
   const wSum = recipients.reduce((s,x)=>s+x.w, 0) || 1;
   S.partySupport[aId] = 0; S.partySupport[bId] = 0;
-  S.partySupport[newId] = proj.kept;
+  S.partySupport[targetId] = proj.kept;
   recipients.forEach(x=>{ S.partySupport[x.id] = (S.partySupport[x.id]||0) + toParties * x.w / wSum; });
   S.indepSupport = (typeof S.indepSupport==="number" ? S.indepSupport : 0) + toIndep;
-  /* supportStart は政権発足時に記録する項目で、この機能より前のセーブでは
-     null のまま引き継がれていることがある。その場合は記録を省略する
-     （表示側は各党の初期値で代替する）。無条件に書き込むと例外で発足処理が
-     中断し、新党の登録だけが残る不具合の原因になっていた */
-  if(S.supportStart && typeof S.supportStart==="object") S.supportStart[newId] = proj.kept;
-  /* 所属議員はそのまま新党へ（個人データは保持）。閣僚・党役員・選対委員長も追随させ、
-     所属の変更は S.partyOverrides に記録してセーブ再開後も復元されるようにする */
+  /* supportStart（政権発足時の支持率の記録）：新党の場合は船出の値として記録する。
+     継続の場合は、その党の開始記録をそのまま残すことが「同一性の継続」になるため
+     書き換えず、吸収された党の記録だけを取り除く。
+     supportStart はこの機能より前のセーブでは null のまま引き継がれていることが
+     ある。その場合は記録を省略する（表示側は各党の初期値で代替する）。無条件に
+     書き込むと例外で発足処理が中断し、新党の登録だけが残る不具合の原因になっていた */
+  if(S.supportStart && typeof S.supportStart==="object"){
+    if(continued) delete S.supportStart[absorbedId];
+    else S.supportStart[targetId] = proj.kept;
+  }
+  /* 所属議員はそのまま合併後の党へ（個人データは保持）。閣僚・党役員・選対委員長も追随させ、
+     所属の変更は S.partyOverrides に記録してセーブ再開後も復元されるようにする。
+     継続の場合は、吸収された党の議員だけが移る（継続する党の議員は元から自党の所属） */
   ensureRecruitFields();
   if(!S.partyHistExtra || typeof S.partyHistExtra!=="object") S.partyHistExtra = {};
+  const moveFrom = continued ? [absorbedId] : [aId, bId];
   const moveMember = m => {
-    if(!m || (m.party!==aId && m.party!==bId)) return;
+    if(!m || moveFrom.indexOf(m.party) < 0) return;
     const fromP = m.party===aId ? A : B;
-    m.party = newId;
-    S.partyOverrides[m.name] = newId;
+    m.party = targetId;
+    S.partyOverrides[m.name] = targetId;
     if(S.partyHistExtra[m.name]) S.partyHistExtra[m.name] += ` → ${newName}`;
     else if(typeof PARTY_HISTORY!=="undefined" && PARTY_HISTORY[m.name]) S.partyHistExtra[m.name] = ` → ${newName}`;
     else S.partyHistExtra[m.name] = `${fromP.name} → ${newName}`;
   };
   [MINISTER_POOL, PM_CANDIDATES, ELECTION_CHIEFS].forEach(list=>list.forEach(moveMember));
-  (S.rosterNew||[]).forEach(m=>{ if(m && (m.party===aId || m.party===bId)) m.party = newId; });
-  (S.talentRoster||[]).forEach(m=>{ if(m && (m.party===aId || m.party===bId)) m.party = newId; });
-  POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && (m.party===aId || m.party===bId)) m.party = newId; });
-  if(S.electionChief && (S.electionChief.party===aId || S.electionChief.party===bId)) S.electionChief.party = newId;
-  if(S.partyOfficers) Object.keys(S.partyOfficers).forEach(k=>{ const o = S.partyOfficers[k]; if(o && (o.party===aId || o.party===bId)) o.party = newId; });
-  /* 連立の整理：相手が連立パートナーだった場合は新党に一本化する。他党同士で
-     両党ともパートナーだった場合は、新党がパートナーの座を引き継ぐ */
+  (S.rosterNew||[]).forEach(m=>{ if(m && moveFrom.indexOf(m.party) >= 0) m.party = targetId; });
+  (S.talentRoster||[]).forEach(m=>{ if(m && moveFrom.indexOf(m.party) >= 0) m.party = targetId; });
+  POSTS.forEach(p=>{ const m = S.cabinet[p.id]; if(m && moveFrom.indexOf(m.party) >= 0) m.party = targetId; });
+  if(S.electionChief && moveFrom.indexOf(S.electionChief.party) >= 0) S.electionChief.party = targetId;
+  if(S.partyOfficers) Object.keys(S.partyOfficers).forEach(k=>{ const o = S.partyOfficers[k]; if(o && moveFrom.indexOf(o.party) >= 0) o.party = targetId; });
+  /* 連立の整理：吸収された党が連立パートナーだった場合は合併後の党に一本化する。
+     他党同士で両党ともパートナーだった場合は、合併後の党がパートナーの座を引き継ぐ */
   const partnersBefore = coalitionPartnerIds();
-  const wasPartnerA = partnersBefore.includes(aId), wasPartnerB = partnersBefore.includes(bId);
   let coalNote = "";
-  if(wasPartnerA || wasPartnerB){
-    const rels = [], sinces = [];
-    if(wasPartnerA){ rels.push(coalitionRelOf(aId)); sinces.push(coalitionSinceOf(aId)); }
-    if(wasPartnerB){ rels.push(coalitionRelOf(bId)); sinces.push(coalitionSinceOf(bId)); }
-    removeCoalitionPartner(aId);
-    removeCoalitionPartner(bId);
-    if(involvesSelf){
-      coalNote = "合併相手が連立パートナーだったため、連立は新党に一本化された。";
-    } else {
-      addCoalitionPartner(newId, clamp(Math.round(rels.reduce((s,v)=>s+v,0)/rels.length), 15, 95), Math.min.apply(null, sinces));
-      coalNote = "両党が連立パートナーだったため、連立の枠組みは新党が引き継いだ。";
+  if(continued){
+    const wasTargetPartner = partnersBefore.includes(targetId);
+    const wasAbsorbedPartner = partnersBefore.includes(absorbedId);
+    if(wasAbsorbedPartner){
+      const aRel = coalitionRelOf(absorbedId), aSince = coalitionSinceOf(absorbedId);
+      removeCoalitionPartner(absorbedId);
+      if(targetId===S.pmParty){
+        coalNote = "合併相手が連立パートナーだったため、連立は合併後の党に一本化された。";
+      } else if(!wasTargetPartner){
+        addCoalitionPartner(targetId, aRel, aSince);
+        coalNote = "吸収された党が連立パートナーだったため、連立の枠組みは合併後の党が引き継いだ。";
+      } else {
+        coalNote = "両党が連立パートナーだったため、連立は合併後の党に一本化された。";
+      }
+      S.coalitionHist.push(`${S.year}年${S.month}月、${A.name}と${B.name}の合併で${newName}が存続${targetId===S.pmParty?"（連立は合併後の党に一本化）":"（連立は合併後の党が引き継いだ）"}`);
     }
-    S.coalitionHist.push(`${S.year}年${S.month}月、${A.name}と${B.name}の合併で${newName}が誕生${involvesSelf?"（連立は新党に一本化）":"（連立は新党が引き継いだ）"}`);
+  } else {
+    const wasPartnerA = partnersBefore.includes(aId), wasPartnerB = partnersBefore.includes(bId);
+    if(wasPartnerA || wasPartnerB){
+      const rels = [], sinces = [];
+      if(wasPartnerA){ rels.push(coalitionRelOf(aId)); sinces.push(coalitionSinceOf(aId)); }
+      if(wasPartnerB){ rels.push(coalitionRelOf(bId)); sinces.push(coalitionSinceOf(bId)); }
+      removeCoalitionPartner(aId);
+      removeCoalitionPartner(bId);
+      if(involvesSelf){
+        coalNote = "合併相手が連立パートナーだったため、連立は新党に一本化された。";
+      } else {
+        addCoalitionPartner(newId, clamp(Math.round(rels.reduce((s,v)=>s+v,0)/rels.length), 15, 95), Math.min.apply(null, sinces));
+        coalNote = "両党が連立パートナーだったため、連立の枠組みは新党が引き継いだ。";
+      }
+      S.coalitionHist.push(`${S.year}年${S.month}月、${A.name}と${B.name}の合併で${newName}が誕生${involvesSelf?"（連立は新党に一本化）":"（連立は新党が引き継いだ）"}`);
+    }
   }
   [aId, bId].forEach(pid=>{
+    if(pid===targetId) return;
     if(S.coalitionTerms) delete S.coalitionTerms[pid];
     if(S.coalitionRelLog) delete S.coalitionRelLog[pid];
     if(S.coalitionGrace) delete S.coalitionGrace[pid];
   });
-  /* 関係値・政策協力の約束の引き継ぎ（両党分は平均して新党へ） */
+  /* 関係値・政策協力の約束の引き継ぎ：新党の場合は両党分を平均し、継続の場合は
+     継続する党の値をそのまま残し（無い場合だけ吸収された党の値を引き継ぐ） */
   ensureApprovalFields();
   ensureMeetingFields();
-  const oa = S.oppRel[aId], ob = S.oppRel[bId];
-  if(oa!=null || ob!=null){
-    const vals = [oa, ob].filter(v=>v!=null);
-    S.oppRel[newId] = Math.round(vals.reduce((s,v)=>s+v, 0) / vals.length);
+  if(continued){
+    if(S.oppRel[targetId]==null && S.oppRel[absorbedId]!=null) S.oppRel[targetId] = S.oppRel[absorbedId];
+    delete S.oppRel[absorbedId];
+    if(!S.meetPromises[targetId] && S.meetPromises[absorbedId]) S.meetPromises[targetId] = S.meetPromises[absorbedId];
+    delete S.meetPromises[absorbedId];
+    if(S.coopHist) delete S.coopHist[absorbedId];
+  } else {
+    const oa = S.oppRel[aId], ob = S.oppRel[bId];
+    if(oa!=null || ob!=null){
+      const vals = [oa, ob].filter(v=>v!=null);
+      S.oppRel[newId] = Math.round(vals.reduce((s,v)=>s+v, 0) / vals.length);
+    }
+    delete S.oppRel[aId]; delete S.oppRel[bId];
+    if(S.meetPromises[aId] || S.meetPromises[bId]) S.meetPromises[newId] = S.turn;
+    delete S.meetPromises[aId]; delete S.meetPromises[bId];
+    if(S.coopHist){ delete S.coopHist[aId]; delete S.coopHist[bId]; }
   }
-  delete S.oppRel[aId]; delete S.oppRel[bId];
-  if(S.meetPromises[aId] || S.meetPromises[bId]) S.meetPromises[newId] = S.turn;
-  delete S.meetPromises[aId]; delete S.meetPromises[bId];
-  if(S.coopHist){ delete S.coopHist[aId]; delete S.coopHist[bId]; }
-  if(S.pendingCoop && (S.pendingCoop.partyId===aId || S.pendingCoop.partyId===bId)) S.pendingCoop = null;
-  if(S.pendingOffer && (S.pendingOffer.partyId===aId || S.pendingOffer.partyId===bId)) S.pendingOffer = null;
-  if(S.pendingNegotiate && (S.pendingNegotiate.partyId===aId || S.pendingNegotiate.partyId===bId)) S.pendingNegotiate = null;
-  /* 自党が合併した場合は、自党そのものが新党になる */
-  if(involvesSelf) S.pmParty = newId;
-  /* 旧党を活動終了にし、支持率プールを100％にそろえ直す */
-  if(!S.mergedAwayParties.includes(aId)) S.mergedAwayParties.push(aId);
-  if(!S.mergedAwayParties.includes(bId)) S.mergedAwayParties.push(bId);
+  if(S.pendingCoop && (S.pendingCoop.partyId===aId || S.pendingCoop.partyId===bId) && S.pendingCoop.partyId!==targetId) S.pendingCoop = null;
+  if(S.pendingOffer && (S.pendingOffer.partyId===aId || S.pendingOffer.partyId===bId) && S.pendingOffer.partyId!==targetId) S.pendingOffer = null;
+  if(S.pendingNegotiate && (S.pendingNegotiate.partyId===aId || S.pendingNegotiate.partyId===bId) && S.pendingNegotiate.partyId!==targetId) S.pendingNegotiate = null;
+  /* 自党が合併の当事者だった場合は、自党そのものが合併後の党になる
+     （継続の場合は自党のIDのまま、相手の名前で継続する場合はその党のIDへ移る） */
+  if(involvesSelf) S.pmParty = targetId;
+  /* 吸収された党（新党の場合は両党）を活動終了にし、支持率プールを100％にそろえ直す */
+  (continued ? [absorbedId] : [aId, bId]).forEach(pid=>{
+    if(!S.mergedAwayParties.includes(pid)) S.mergedAwayParties.push(pid);
+  });
   ensureSupportPool();
   S.mergerCooldownUntil = S.turn + MERGER_COOLDOWN_MONTHS;
-  S.mergerLog.push({turn:S.turn, when:`${S.year}年${S.month}月`, a:aId, b:bId, aName:A.name, bName:B.name, newId:newId, newName:newName, leader:proj.leader});
-  S.policyLog.push({title:`${A.name}と${B.name}が合併し「${newName}」が誕生`, text:`${A.name}と${B.name}が合併し、新党「${newName}」（党首・${proj.leader}氏）が発足した。議席は衆院${proj.hr}・参院${proj.hc}をそのまま引き継ぎ、支持率は合算の約8割（約${proj.kept.toFixed(1)}%）を引き継いだ。${coalNote}`});
+  if(continued){
+    S.mergerLog.push({turn:S.turn, when:`${S.year}年${S.month}月`, a:aId, b:bId, aName:A.name, bName:B.name, newId:targetId, newName:newName, leader:proj.leader, continued:targetId, absorbed:absorbedId, absorbedName:absorbed.name, color:color});
+    S.policyLog.push({title:`${absorbed.name}が${newName}に合流（${newName}として継続）`, text:`${A.name}と${B.name}が合併し、${absorbed.name}は${newName}に吸収合併された。${newName}は新党ではなく従来の党の継続として扱われ、党首は${proj.leader}氏。議席は衆院${proj.hr}・参院${proj.hc}をそのまま引き継ぎ、支持率は合算の約8割（約${proj.kept.toFixed(1)}%）を引き継いだ。党の色は${color}に決まった。${coalNote}`});
+  } else {
+    S.mergerLog.push({turn:S.turn, when:`${S.year}年${S.month}月`, a:aId, b:bId, aName:A.name, bName:B.name, newId:newId, newName:newName, leader:proj.leader, color:color});
+    S.policyLog.push({title:`${A.name}と${B.name}が合併し「${newName}」が誕生`, text:`${A.name}と${B.name}が合併し、新党「${newName}」（党首・${proj.leader}氏）が発足した。議席は衆院${proj.hr}・参院${proj.hc}をそのまま引き継ぎ、支持率は合算の約8割（約${proj.kept.toFixed(1)}%）を引き継いだ。党の色は${color}に決まった。${coalNote}`});
+  }
   S.pendingMerger = null;
   mergerCustomDraft = "";
+  mergerColorSel = -1;
   clearUndo(); /* 党構成が変わる大きな局面変化のため、合併前の状態への巻き戻しはできない */
   setResume("main", {});
-  showPaper({
-    kicker:"政局", title:`新党「${esc(newName)}」が誕生`, sub:`${esc(A.name)}と${esc(B.name)}が合併 ― 党首は${esc(proj.leader)}氏`,
-    body:`${esc(A.name)}と${esc(B.name)}が合併し、新党「${esc(newName)}」が発足した。両党の議員はそのまま新党へ移り、議席は衆院${proj.hr}議席・参院${proj.hc}議席をそのまま引き継ぐ。支持率は合算（${proj.combined.toFixed(1)}%）の約8割にあたる約${proj.kept.toFixed(1)}%を新党が引き継ぎ、残りは無党派や考えの近い党へ流れた。党の立ち位置は両党を規模で重み付けした中間に落ち着き、色も2党の中間色となった。${coalNote?esc(coalNote):""}${involvesSelf?`${esc(S.pmName)}首相の所属も新党へ移り、政権の看板が掛け替えられた格好だ。`:"永田町では、新たな勢力の誕生が今後の政局にどう影響するか注目が集まっている。"}`,
-    btn:"政権運営に戻る", fn:"renderMain()"
-  });
+  if(continued){
+    showPaper({
+      kicker:"政局", title:`${esc(newName)}が${esc(absorbed.name)}を吸収合併`, sub:`${esc(A.name)}と${esc(B.name)}が合併 ― 「${esc(newName)}」として継続、党首は${esc(proj.leader)}氏`,
+      body:`${esc(A.name)}と${esc(B.name)}の合併は、${esc(absorbed.name)}が${esc(newName)}へ吸収される形で決着した。${esc(newName)}は新たな党ではなく従来の党の継続として歩み続け、両党の議員はそのまま${esc(newName)}へ移る。議席は衆院${proj.hr}議席・参院${proj.hc}議席をそのまま引き継ぎ、支持率は合算（${proj.combined.toFixed(1)}%）の約8割にあたる約${proj.kept.toFixed(1)}%を引き継いだ。党の色は${color}となった。${coalNote?esc(coalNote):""}${involvesSelf?(selfBefore===targetId?`${esc(S.pmName)}首相の所属は${esc(newName)}のままで、党の継続として政権が続く格好だ。`:`${esc(S.pmName)}首相の所属も${esc(newName)}へ移り、政権が続く格好だ。`):"永田町では、合併後の勢力の行方に注目が集まっている。"}`,
+      btn:"政権運営に戻る", fn:"renderMain()"
+    });
+  } else {
+    showPaper({
+      kicker:"政局", title:`新党「${esc(newName)}」が誕生`, sub:`${esc(A.name)}と${esc(B.name)}が合併 ― 党首は${esc(proj.leader)}氏`,
+      body:`${esc(A.name)}と${esc(B.name)}が合併し、新党「${esc(newName)}」が発足した。両党の議員はそのまま新党へ移り、議席は衆院${proj.hr}議席・参院${proj.hc}議席をそのまま引き継ぐ。支持率は合算（${proj.combined.toFixed(1)}%）の約8割にあたる約${proj.kept.toFixed(1)}%を新党が引き継ぎ、残りは無党派や考えの近い党へ流れた。党の立ち位置は両党を規模で重み付けした中間に落ち着き、色は${color}となった。${coalNote?esc(coalNote):""}${involvesSelf?`${esc(S.pmName)}首相の所属も新党へ移り、政権の看板が掛け替えられた格好だ。`:"永田町では、新たな勢力の誕生が今後の政局にどう影響するか注目が集まっている。"}`,
+      btn:"政権運営に戻る", fn:"renderMain()"
+    });
+  }
 }
 
 /* 実在議員の勇退確率（1回の判定＝年次または選挙の節目ごと）：75〜79歳15%／80〜84歳40%／85〜89歳70%／90歳以上100%。
@@ -10756,6 +11052,14 @@ function recalcApproval(){
   const kanbo = S.cabinet.kanbo;
   if(kanbo) target += (kanbo.pop-55)/22 + (kanbo.debate-60)/40;
   target += (S.econ-50)/9 + (S.fisc-45)/14 + (50-S.infl)/20;
+  /* 物価の生活実感：物価上昇率が高止まりすると家計の実感が悪化して支持を少し押し下げ、
+     デフレでも景気実感の悪化として少し押し下げる。効果は土台の小さな一部にとどめ、
+     既存の支持率バランスを大きくは変えない（最大でも1pt未満） */
+  if(S.market && typeof S.market.inflation==="number" && isFinite(S.market.inflation)){
+    const _infR = S.market.inflation;
+    if(_infR > 3) target -= Math.min(0.8, (_infR - 3) * 0.22);
+    else if(_infR < 0) target -= Math.min(0.5, (0 - _infR) * 0.3 + 0.2);
+  }
   /* イデオロギー：岩盤が固まっている政権は底堅く、中間層の好感は天井を押し上げる。
      政権の色が真ん中から極端に離れると、中間層側の天井が少し下がる */
   ensureIdeo();
@@ -11073,6 +11377,11 @@ function approvalBaseRows(){
   rows.push({label:"財政への安心感", val:fiscC, note:`財政の健全さ ${Math.round(S.fisc)}`});
   const inflC = Math.round(((50-S.infl)/20)*10)/10;
   rows.push({label:"物価の落ち着き", val:inflC, note:`物価の落ち着き ${Math.round(S.infl)}（高いほど安定）`});
+  if(S.market && typeof S.market.inflation==="number" && isFinite(S.market.inflation)){
+    const _infR2 = S.market.inflation;
+    const _infV = _infR2 > 3 ? -Math.round(Math.min(0.8, (_infR2 - 3) * 0.22)*10)/10 : (_infR2 < 0 ? -Math.round(Math.min(0.5, (0 - _infR2) * 0.3 + 0.2)*10)/10 : 0);
+    rows.push({label:"物価の生活実感", val:_infV, note:`物価上昇率 前年比${_infR2>0?"+":""}${_infR2.toFixed(1)}%／実質GDP ${Math.round(realGdp()).toLocaleString()}兆円（開始時比${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%）`});
+  }
   if(kanbo) rows.push({label:"官房長官の下支え", val:Math.round(((kanbo.pop-55)/22 + (kanbo.debate-60)/40)*10)/10, note:`${kanbo.name}氏（人気${kanbo.pop}／答弁${kanbo.debate}）`});
   rows.push({label:"岩盤支持層の結束", val:Math.round(((S.ideoCore-55)/65)*10)/10, note:`結束 ${Math.round(S.ideoCore)}（政権の色が自党に近い政策で固まる）`});
   rows.push({label:"中間層・無党派の好感", val:Math.round(((S.ideoCenter-50)/70)*10)/10, note:`好感 ${Math.round(S.ideoCenter)}（真ん中に近い政策で広がる）`});
@@ -11506,6 +11815,8 @@ let fiscBackToPoll = null; /* 世論調査画面から詳細を開いたとき�
 let lastPollMsgs = null; /* 直近の世論調査画面の表示内容（財政詳細から戻るために保持） */
 function showFiscalDetail(){
   ensureFiscFields();
+  ensureMarketFields();
+  ensureDebtFields();
   const v = Math.round(S.fisc);
   const z = fiscZoneOf(S.fisc);
   const d = S.fiscPrevDelta || 0;
@@ -11530,11 +11841,16 @@ function showFiscalDetail(){
       <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>`:`<p class="mini mt">まだ年度予算を編成していない。4月の予算編成で、国債依存度と基礎的財政収支がこの数字の土台になる。</p>`}
       ${S.suppBudget && !S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>「${esc(S.suppBudget.modeName||"")}」／追加歳出${fmtT(S.suppBudget.total||0)}・新規国債${fmtT(S.suppBudget.bond||0)}（財政への影響 ${S.suppBudget.fiscDelta>=0?"+":""}${S.suppBudget.fiscDelta}）</b></div>`:S.suppBudget&&S.suppBudget.skipped?`<div class="kv"><span>発足直後の補正予算</span><b>組まなかった（見送り）</b></div>`:""}
       <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
+      <div class="kv"><span>名目GDP</span><b>${Math.round(S.market.gdpNom||0).toLocaleString()}兆円（政権開始時比 ${nomGdpPct()>=0?"+":""}${nomGdpPct().toFixed(1)}%）</b></div>
+      <div class="kv"><span>実質GDP</span><b>${Math.round(realGdp()).toLocaleString()}兆円（政権開始時比 ${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%／実質成長率の目安 ${realGrowthRate()>0?"+":""}${realGrowthRate().toFixed(1)}%）</b></div>
+      <div class="kv"><span>物価上昇率（前年比）</span><b>${inflationRate()>0?"+":""}${inflationRate().toFixed(1)}%（物価水準 ${priceLevelNow().toFixed(1)}／政権開始時＝100）</b></div>
+      <div class="kv"><span>国債残高の実質GDP比</span><b>${debtRealGdpPctText()}（名目GDP比は従来どおり ${debtGdpPctText()}）</b></div>
       <div class="kv"><span>消費税率</span><b>${vatRateNow()}%（変更は毎年4月の予算編成で）</b></div>
     </div>
     <div class="card mb">
       <h3 style="font-size:16px">この数字は何？</h3>
       <p class="mini" style="font-size:13px;color:var(--ink)">国の財布にどれだけ余裕があるかを、0〜100の数字にしたものです。高いほど健全で、低いほど借金（国債）に頼った危うい状態です。借金そのものが即アウトではありませんが、頼りすぎると利払いが膨らんで、将来ほかの政策に使えるお金が減っていきます。健全さが30を割ると利払いの重さが景気の足も引っ張り始めます。なお「国債残高」は借金の総額そのものの通算で、年度予算の財政収支（歳入−歳出）が赤字の年に増え、黒字の年に減ります。補正予算で国債を追加発行したときも増減します。黒字予算を続ければ残高が目に見えて減っていくので、立て直しの手応えはこの数字で確認できます。残高が減れば、毎年の予算の国債費（利払い・返済）もその分だけ軽くなります（完済すれば0）。残高が減っていくこと自体も、健全さの回復に少しずつ反映されます。</p>
+      <p class="mini mt" style="font-size:13px;color:var(--ink)"><b>名目GDPと実質GDP：</b>名目GDPはその時点の価格で測った規模で、物価が上がるだけでも膨らみます。実質GDPは物価水準（政権開始時＝100）の上昇分を差し引いた「実質の規模」で、開始時比で比べると、成長が実質なのかインフレ主導の見かけなのかが分かります。物価上昇率は、経済対策の規模や財政赤字が大きいほど上がりやすく、財政の健全化や景気の冷え込みで下がりやすい動きをします。高インフレもデフレも、生活実感を通じて支持の小さな重荷になります。</p>
       <h3 style="font-size:16px" class="mt">最近の動き（なぜ今この数字なのか）</h3>
       ${logs.length? logs.map(l=>`<div class="fisc-log-item ${l.delta>0?"up":"down"}"><span class="tiny">${esc(l.when)}</span> <span class="fd ${l.delta>0?"up":"down"}">${fiscDeltaText(l.delta)}</span><div class="fr">${esc(l.reason)}</div></div>`).join("") : `<p class="mini">まだ目立った変動は記録されていない。就任時の46から大きくは動いていない。</p>`}
     </div>
@@ -11636,6 +11952,8 @@ function renderMain(){
       <div class="stat-cell"><div class="k">ドル円（為替）</div><div class="v">${mk.fx.toFixed(1)}<small> 円／ドル</small></div><div class="mini">${fxD>0?`<span class="delta down">円安 +${fxD.toFixed(1)}円</span>`:fxD<0?`<span class="delta up">円高 ${fxD.toFixed(1)}円</span>`:`<span class="delta">± 0.0円</span>`}（前月比）</div></div>
       <div class="stat-cell"><div class="k">GDP成長率（年率換算）</div><div class="v">${mk.gdp>0?"+":""}${mk.gdp.toFixed(1)}<small> %</small></div><div class="mini">${mk.gdp>=1?"景気は拡大基調":mk.gdp>=0?"緩やかな成長":mk.gdp>=-1?"成長は足踏み":"景気後退の色合い"}</div></div>
       <div class="stat-cell"><div class="k">名目GDP</div><div class="v">${Math.round(mk.gdpNom||0).toLocaleString()}<small> 兆円</small></div><div class="mini">${gdpNomD>0?`<span class="delta up">▲ +${gdpNomD.toLocaleString()}兆円</span>`:gdpNomD<0?`<span class="delta down">▼ ${gdpNomD.toLocaleString()}兆円</span>`:`<span class="delta">± 0兆円</span>`}（前月比）／ 政権開始時比 ${gdpPct>=0?"+":""}${gdpPct.toFixed(1)}%</div></div>
+      <div class="stat-cell"><div class="k">実質GDP</div><div class="v">${Math.round(realGdp()).toLocaleString()}<small> 兆円</small></div><div class="mini">物価の上昇分を差し引いた実質の規模／ 政権開始時比 ${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%（実質成長率の目安 ${realGrowthRate()>0?"+":""}${realGrowthRate().toFixed(1)}%）</div></div>
+      <div class="stat-cell"><div class="k">物価上昇率（前年比）</div><div class="v">${inflationRate()>0?"+":""}${inflationRate().toFixed(1)}<small> %</small></div><div class="mini">物価水準 ${priceLevelNow().toFixed(1)}（政権開始時＝100）／ ${esc(inflationLabel())}</div></div>
       <div class="stat-cell"><div class="k">経済の調子（総合）</div><div class="v">${Math.round(S.econ)}<small> ${gaugeLabel(S.econ,"好調","不調")}</small></div><div class="mini">政策と市場の動きで毎月変動する</div></div>
     </div>`;
   const pendingItems = mainPendingItems();
@@ -11694,6 +12012,9 @@ function renderMain(){
     <div class="kv"><span>財政の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneOf(S.fisc)==="danger"?"危険ゾーン":fiscZoneOf(S.fisc)==="caution"?"注意ゾーン":"安全圏"}）</b></div>
     <div class="kv"><span>前月比・直近の動き</span><b style="text-align:right;max-width:62%">${fiscCardSubHtml()}</b></div>
     <div class="kv"><span>国債残高</span><b>${debtKvValue()}</b></div>
+    <div class="kv"><span>名目GDP／実質GDP</span><b>${Math.round(mk.gdpNom||0).toLocaleString()}兆円／${Math.round(realGdp()).toLocaleString()}兆円（開始時比 名目${nomGdpPct()>=0?"+":""}${nomGdpPct().toFixed(1)}%・実質${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%）</b></div>
+    <div class="kv"><span>物価上昇率（前年比）</span><b>${inflationRate()>0?"+":""}${inflationRate().toFixed(1)}%（物価水準 ${priceLevelNow().toFixed(1)}／開始時＝100／${esc(inflationLabel())}）</b></div>
+    <div class="kv"><span>国債残高の実質GDP比</span><b>${debtRealGdpPctText()}（名目GDP比は ${debtGdpPctText()}）</b></div>
     <div class="kv"><span>消費税率</span><b>${vatRateNow()}%（変更は毎年4月の予算編成で）</b></div>
     ${S.budgetMetrics?`<div class="kv"><span>直近の予算の国債依存度</span><b>${S.budgetMetrics.dep.toFixed(1)}%</b></div>
     <div class="kv"><span>直近の予算の基礎的財政収支</span><b>${S.budgetMetrics.pb>=0?"＋":"−"}${fmtT(Math.abs(S.budgetMetrics.pb))}</b></div>
@@ -11744,7 +12065,7 @@ function renderMain(){
   </div>
   ${lineageHtml()}
   ${S.rosterLog && S.rosterLog.length?`<div class="card mb"><h3 style="font-size:16px">顔ぶれの入れ替わり</h3><p class="mini mt">${esc(S.rosterLog[S.rosterLog.length-1])}</p></div>`:""}
-  ${S.mergerLog && S.mergerLog.length?`<div class="card mb"><h3 style="font-size:16px">政党合併の記録</h3>${S.mergerLog.slice(-5).reverse().map(l=>`<div class="log-item"><div class="lt">${esc(l.when)}：${esc(l.aName)}と${esc(l.bName)}が合併し「${esc(l.newName)}」が誕生</div><div class="ld">党首は${esc(l.leader||"")}氏。両党の議員・議席はそのまま新党へ移った。</div></div>`).join("")}</div>`:""}
+  ${S.mergerLog && S.mergerLog.length?`<div class="card mb"><h3 style="font-size:16px">政党合併の記録</h3>${S.mergerLog.slice(-5).reverse().map(l=>l.continued?`<div class="log-item"><div class="lt">${esc(l.when)}：${esc(l.absorbedName||"")}が${esc(l.newName)}に合流（${esc(l.newName)}として継続）</div><div class="ld">党首は${esc(l.leader||"")}氏。吸収された党の議員・議席はそのまま${esc(l.newName)}へ移り、${esc(l.newName)}は従来の党の継続として扱われる。</div></div>`:`<div class="log-item"><div class="lt">${esc(l.when)}：${esc(l.aName)}と${esc(l.bName)}が合併し「${esc(l.newName)}」が誕生</div><div class="ld">党首は${esc(l.leader||"")}氏。両党の議員・議席はそのまま新党へ移った。</div></div>`).join("")}</div>`:""}
   ${S.newPartyLog && S.newPartyLog.length?`<div class="card mb"><h3 style="font-size:16px">新党の動き</h3><p class="mini mt">${esc(S.newPartyLog[S.newPartyLog.length-1])}</p></div>`:""}
   ${S.fiscLog && S.fiscLog.length?`<div class="card mb"><h3 style="font-size:16px">財政の直近の動き</h3>${S.fiscLog.slice(-5).reverse().map(l=>`<div class="fisc-log-item ${l.delta>0?"up":"down"}"><span class="tiny">${esc(l.when)}</span> <span class="fd ${l.delta>0?"up":"down"}">${fiscDeltaText(l.delta)}</span><div class="fr">${esc(l.reason)}</div></div>`).join("")}</div>`:""}`;
   mainPanels = {ops:opsPanel, econ:econPanel, gov:govPanel, news:newsPanel};
@@ -13817,6 +14138,15 @@ function endMonth(policyMsg, eventMsg){
       if(((S.oppRel||{})[p.id]||0) < 25) addOppRel(p.id, _kokDrift);
     });
   }
+  /* 物価の生活実感（月次）：先月までの物価上昇率が高止まりしている間は家計の
+     不満が少しずつ支持を削り、デフレの間は景気実感の悪化として少し削る。
+     どちらも小さな幅にとどめ、既存のバランス（支持率の動き）を大きくは変えない */
+  if(S.market && typeof S.market.inflation==="number" && isFinite(S.market.inflation)){
+    const _infM = S.market.inflation;
+    if(_infM >= 4){ applySegAll(-0.35); recordApproval(-0.35, `物価上昇率が前年比${_infM.toFixed(1)}%と高止まりし、家計の実感の悪化が支持を押し下げている`); }
+    else if(_infM >= 3){ applySegAll(-0.2); recordApproval(-0.2, `物価上昇率が前年比${_infM.toFixed(1)}%と高めで、生活実感が支持の重荷になっている`); }
+    else if(_infM < 0){ applySegAll(-0.25); recordApproval(-0.25, `物価が下落するデフレで景気の実感が悪化し、支持を押し下げている`); }
+  }
   recalcApproval();
   /* 時間を進める */
   S.turn++;
@@ -13942,7 +14272,7 @@ function showPoll(policyMsg, eventMsg){
       <h3 style="font-size:16px" class="mt">政党支持率（上位）</h3>
       ${topParty.map(p=>`<div class="party-row"><span class="party-dot" style="background:${p.color}"></span><span class="party-name">${esc(p.short)}</span><span class="party-bar"><i style="width:${supportBarWidth(S.partySupport[p.id])}%;background:${p.color}"></i></span><span class="party-num">${S.partySupport[p.id].toFixed(1)}%</span></div>`).join("")}
       <div class="party-row"><span class="party-dot" style="background:#a8a29a"></span><span class="party-name" style="flex:0 1 auto">無党派 <span class="mini" style="font-weight:400">（支持政党なし）</span></span><span class="party-bar"><i style="width:${supportBarWidth(indepSup)}%;background:#a8a29a"></i></span><span class="party-num">${indepSup.toFixed(1)}%</span></div>
-      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円`:""}${debtPollSuffix()}</div>
+      <div class="mini mt">経済の調子 ${Math.round(S.econ)} ／ 財政の健全さ ${Math.round(S.fisc)} ／ 物価の落ち着き ${Math.round(S.infl)} ／ 日経平均 ${Math.round(S.market.nikkei).toLocaleString()}円 ／ ドル円 ${S.market.fx.toFixed(1)}円 ／ GDP成長率 ${S.market.gdp>0?"+":""}${S.market.gdp.toFixed(1)}%${S.market.gdpNom?` ／ 名目GDP ${Math.round(S.market.gdpNom).toLocaleString()}兆円 ／ 実質GDP ${Math.round(realGdp()).toLocaleString()}兆円（開始時比${realGdpPct()>=0?"+":""}${realGdpPct().toFixed(1)}%） ／ 物価上昇率 ${inflationRate()>0?"+":""}${inflationRate().toFixed(1)}%`:""}${debtPollSuffix()}</div>
       <h3 style="font-size:16px" class="mt">財政の健全さの動き</h3>
       <div class="kv"><span>現在の健全さ</span><b>${Math.round(S.fisc)}（${fiscZoneName(fiscZoneOf(S.fisc))}）</b></div>
       <div class="kv"><span>この1か月の増減</span><b>${fiscDeltaText(S.fiscPrevDelta||0)}</b></div>
@@ -15136,6 +15466,8 @@ function isNewTypeParty(p){ return !!(p && (p.isNewParty || p.isCustomParty || p
 function newPartyFloorApplies(pid, curSeats){
   const p = partyById(pid);
   if(!p || !isNewTypeParty(p)) return false;
+  /* 合併で党名を維持して「継続」となった党は、新党系とは扱わない（同一性が続いているため） */
+  if(S && Array.isArray(S.continuedPartyIds) && S.continuedPartyIds.includes(pid)) return false;
   if((S.partySupport[pid] || 0) >= NEW_PARTY_SUPPORT_FLOOR) return false;
   if((curSeats || 0) >= NEW_PARTY_FLOOR_SEAT_LIMIT) return false;
   if(govPartyIds().includes(pid)) return false;
@@ -16948,6 +17280,7 @@ function resumeGame(){
   if(typeof ensureMeetingFields==="function") ensureMeetingFields();
   /* 合併より前のセーブには、合併まわりの新フィールドをデフォルトで補ってそのまま続けられるようにする（合併新党なし・クールダウンなしとして読み込む） */
   if(typeof ensureMergerFields==="function") ensureMergerFields();
+  if(typeof ensurePartyAppearance==="function") ensurePartyAppearance();
   /* 少数与党スタートの立て直しより前のセーブには、新フィールドをデフォルト（立て直し対象外）で補ってそのまま続けられるようにする */
   if(typeof ensureRecoveryFields==="function") ensureRecoveryFields();
   /* 16ポスト化・内閣の代数より前のセーブには、新ポストを空席として補い、代数まわりもデフォルトで補う */
