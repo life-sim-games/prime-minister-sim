@@ -5417,8 +5417,27 @@ function restoreUndo(e){
   restoringUI = false;
 }
 
+/* ---------------- ブラウザの「戻る」対策 ----------------
+   画面遷移は show() の innerHTML 差し替えで履歴を積まないため、そのままだと
+   ブラウザの戻る／スワイプバックでゲーム外へ出てしまう。ゲーム開始時に
+   番兵（センチネル）の履歴を1つ積み、戻る操作はまずゲーム内の
+   「一つ前に戻る」（undo）に接続する。戻り先が無い画面では番兵を積み直して
+   その場に留まる。タイトル画面とゲーム終了後は通常の離脱を許可する */
+let _histGuardOn = false;
+function armHistoryGuard(){
+  _histGuardOn = true;
+  try{ history.pushState({pmSimGuard:true}, "", location.href); }catch(e){ /* 履歴を積めない環境では従来どおり */ }
+}
+window.addEventListener("popstate", ()=>{
+  if(!_histGuardOn) return;
+  if(typeof S==="undefined" || !S || S.over){ _histGuardOn = false; return; }
+  armHistoryGuard(); /* 番兵を積み直してから、ゲーム内の戻るに接続する */
+  if(undoTarget()) goBack();
+});
+
 /* ---------------- タイトル ---------------- */
 function showTitle(){
+  _histGuardOn = false; /* タイトルではブラウザの戻るによる離脱を許可する */
   currentUndoUid = null;
   const arc = loadArchive();
   const sv = loadSave();
@@ -6242,6 +6261,7 @@ function beginSetup(pm){
   if(pm.customParty) seedCustomPartyMinisters();
   /* 発足方法で「首班指名選挙から始める」を選んだ場合は、連立協議の前に
      首相指名選挙をめぐる政局フェーズを挟む。選ばなければ従来どおり連立協議から */
+  armHistoryGuard(); /* 以後はブラウザの戻るをゲーム内の戻るに接続する */
   if(pendingDesignation) designationStart();
   else coalitionStep();
 }
@@ -17692,6 +17712,7 @@ function resumeGame(){
     }
   }catch(e){ renderMain(); }
   restoringUI = false;
+  armHistoryGuard(); /* 再開後もブラウザの戻るをゲーム内の戻るに接続する */
 }
 function restoreCabinet(ctx){
   cabinetFirstFlag = !!ctx.first;
