@@ -4967,7 +4967,7 @@ function newState(){
     budget:null, budgetDone:false, budgetVer:2, budgetMetrics:null, /* budgetは分野ごとの実額（兆円）。旧%形式セーブは budgetVer で判別して自動変換する */
     vatRate:10, /* 消費税率（%）。初期値10%。変更できるのは年1回の予算編成のときだけで、税収に1%あたり±2.5兆円で反映される。消費税より前のセーブには無いので、読み込み側は ensureVatFields で10を補う */
     suppPending:true, suppDone:false, suppBudget:null, /* 発足直後の補正予算（経済対策）：新規スタート時のみ suppPending=true。組閣直後に1回だけ編成でき、済めば suppDone=true。旧セーブでは resumeGame 側で suppPending=false に倒すので遡っては出ない */
-    policiesDone:[], policyLog:[], activePolicy:null,
+    policiesDone:[], policiesDoneTotal:0, policyLog:[], activePolicy:null, /* policiesDoneTotal は配列を容量対策で切り詰めても総件数を保つためのカウンタ（旧セーブには無いので読み込み時に移行する） */
     elections:[], talentUsed:0,
     startedMinority:false, /* 発足時に与党が衆院過半数を割っていたか（少数与党スタート）。1回目の衆院選敗北時の立て直しの対象判定に使う */
     minorityRecoveryUsed:false, /* 少数与党スタート限定の立て直しを使ったかどうか（1周回に1回だけ） */
@@ -4982,7 +4982,7 @@ function newState(){
     policyVariant:{}, /* 政策ごとの前回バリエーション番号（同じ中身が続かないように） */
     usedVariants:{}, /* 政策ごとに「初回判断で使ったバリエーション番号」の一覧。使った切り口は二度と初回判断に出さない */
     policyEstablished:{}, /* 実施済み政策の記録 {pid: {label, eff, cost, needPost, ideo, when, variant, evolved, evolvedCount}}。再登場時はこの内容と矛盾しないフォローアップ判断になる。label の「（発展版）」は1つまでで、発展回数は evolvedCount に数える */
-    policyHistory:[], /* 政策判断の全履歴（初回判断とフォローアップの別・選んだ対応つき）。実績の記録用 */
+    policyHistory:[], policyHistoryTotal:0, /* 政策判断の全履歴（初回判断とフォローアップの別・選んだ対応つき）。実績の記録用。policyHistoryTotal は配列を容量対策で切り詰めても総件数を保つためのカウンタ */
     tariffDone:false, tariffDoneTurn:-99, /* 関税交渉は合意したら原則終了 */
     fundTransparency:0, /* 政治資金の透明化の進み具合 0〜3。「政治資金の透明化」を実施するほど上がり、不祥事イベントが起きにくくなる。旧セーブには無いので、参照側は undefined を 0 として扱うこと */
     restrictPolicy:false, /* 災害の現地視察をした翌月は政策判断が制限される */
@@ -6290,6 +6290,7 @@ function beginSetup(pm){
   restorePristinePartyStyles(); /* 前の周回で合併の継続扱いにより書き換わった既存政党の色・立ち位置を本来の姿に戻す */
   S = newState();
   resumeScreen = null;
+  saveLiteMode = false; saveFailWarned = false; /* 新しい周回には保存の劣化状態（軽量モード・警告済み）を持ち越さない */
   /* シナリオの確定：2024年総選挙シナリオでは、発足時点を2024年11月（総選挙直後）に置き、
      出生率も2024年の実績値（合計特殊出生率1.15）から始める。年齢の基準年は ageBaseYear() が
      S.scenario を見て切り替えるので、名簿側の年齢（2024年基準）とそのまま整合する */
@@ -11617,7 +11618,7 @@ function recalcApproval(){
   ensureIdeo();
   target += (S.ideoCore-55)/65 + (S.ideoCenter-50)/70;
   /* 実績の蓄積による下支え：決めてきた政策の数が多い政権ほど、多少の逆風では支持が崩れにくい（上限つきの小さな効果） */
-  target += Math.min(1.2, (S.policiesDone ? S.policiesDone.length : 0) * 0.06);
+  target += Math.min(1.2, policiesDoneCount() * 0.06);
   const _cd = ideoDist(govIdeoVec(), {cons:0,hawk:0,gov:0,fisc:0});
   if(_cd > 2.4) target -= (_cd-2.4)*0.7;
   /* 国会対策委員長が就いていると、国会運営の滞りによる下押しが和らぐ */
@@ -11993,7 +11994,7 @@ function approvalBaseRows(){
   if(kanbo) rows.push({label:"官房長官の下支え", val:Math.round(((kanbo.pop-55)/22 + (kanbo.debate-60)/40)*10)/10, note:`${kanbo.name}氏（人気${kanbo.pop}／答弁${kanbo.debate}）`});
   rows.push({label:"岩盤支持層の結束", val:Math.round(((S.ideoCore-55)/65)*10)/10, note:`結束 ${Math.round(S.ideoCore)}（政権の色が自党に近い政策で固まる）`});
   rows.push({label:"中間層・無党派の好感", val:Math.round(((S.ideoCenter-50)/70)*10)/10, note:`好感 ${Math.round(S.ideoCenter)}（真ん中に近い政策で広がる）`});
-  const done = S.policiesDone ? S.policiesDone.length : 0;
+  const done = policiesDoneCount();
   if(done) rows.push({label:"実績の蓄積", val:Math.round(Math.min(1.2, done*0.06)*10)/10, note:`決めてきた政策 ${done}件分の下支え`});
   const _kokReliefRow = (typeof kokutaiDietRelief==="function") ? kokutaiDietRelief() : 0;
   const _kokNote = _kokReliefRow > 0 ? `（${officerOf("kokutai").name}国会対策委員長の調整で、重荷は和らいでいる）` : "";
@@ -14302,7 +14303,9 @@ function completePolicyApplication(ctx, factor, note, extra){
   S.policyHistory.push({ pid:p.id, title:p.title, choice:opt.label,
     action: isStaged ? "negotiation" : (_isFollowup ? (opt._action||"continue") : "new"),
     followup: _isFollowup, when:`${S.year}年${S.month}月`, turn:S.turn });
+  S.policyHistoryTotal = (typeof S.policyHistoryTotal==="number" ? S.policyHistoryTotal : S.policyHistory.length - 1) + 1;
   S.policiesDone.push({title:p.title, choice:opt.label, when:`${S.year}年${S.month}月`, followup:_isFollowup, action: _isFollowup ? (opt._action||"continue") : undefined});
+  S.policiesDoneTotal = (typeof S.policiesDoneTotal==="number" ? S.policiesDoneTotal : S.policiesDone.length - 1) + 1;
   S.policyLog.push({title:`${p.title}${_isFollowup?"（フォローアップ）":""}：${opt.label}`, text:opt.msg + twistNote});
   /* 支持率の変動理由として記録し、国民の声・各党の声を生成する（実際に動いた層と矛盾しない内容にする） */
   const _segDeltaPolicy = segDeltaSince(_segSnapPolicy);
@@ -17713,7 +17716,7 @@ function approvalChartHtml(){
 function rankOf(){
   const m = S.turn;
   const avg = S.approvalHist.reduce((s,v)=>s+v,0)/Math.max(1,S.approvalHist.length);
-  let score = m*0.8 + avg*0.5 + S.policiesDone.length*0.8 + S.elections.filter(e=>e.win).length*5;
+  let score = m*0.8 + avg*0.5 + policiesDoneCount()*0.8 + S.elections.filter(e=>e.win).length*5;
   if(score>=125) return "S";
   if(score>=92) return "A";
   if(score>=62) return "B";
@@ -17730,7 +17733,7 @@ function buildShare(rank, days){
   const body = [
     "『首相シミュレーション 〜政権運営と支持率〜』で政権運営！",
     `${S.pmName}首相（${party?party.name:""}）は在任${S.turn}か月（約${days.toLocaleString()}日）で${S.endType==="voluntary"?"自主退任":"退陣"}`,
-    `最高支持率${S.maxApproval}%／実現した政策${S.policiesDone.length}件／選挙${S.elections.length}戦${wins}勝${S.elections.length-wins}敗`,
+    `最高支持率${S.maxApproval}%／実現した政策${policiesDoneCount()}件／選挙${S.elections.length}戦${wins}勝${S.elections.length-wins}敗`,
     `総合評価ランク：${rank}`,
     "#首相シミュレーション"
   ].join("\n");
@@ -17883,7 +17886,7 @@ function gameOver(reason, electionDefeat){
       <p>${esc(reason)}</p>
       ${oppTakeover?`<p>${esc(oppTakeover)}</p>`:""}
       <p>在任期間は約${days.toLocaleString()}日。内閣支持率は最高${S.maxApproval}%、最低${S.minApproval}%を記録した。
-      実現した政策は${S.policiesDone.length}件、選挙は${S.elections.length}回経験し${wins}勝${S.elections.length-wins}敗だった。</p>
+      実現した政策は${policiesDoneCount()}件、選挙は${S.elections.length}回経験し${wins}勝${S.elections.length-wins}敗だった。</p>
     </div>
     <div class="card center mb">
       <div class="mini">総合評価ランク</div>
@@ -17900,7 +17903,7 @@ function gameOver(reason, electionDefeat){
       ${S.endType==="age90"?`<div class="kv"><span>終わり方</span><b>90歳到達による勇退（名誉ある引退）</b></div>`:""}
       <div class="kv"><span>最高／最低 支持率</span><b>${S.maxApproval}% ／ ${S.minApproval}%</b></div>
       <div class="kv"><span>最終の支持／不支持</span><b>${S.approval}% ／ ${S.disapproval}%（わからない・その他 ${Math.max(0, 100 - S.approval - S.disapproval)}%）</b></div>
-      <div class="kv"><span>実現した政策</span><b>${S.policiesDone.length}件</b></div>
+      <div class="kv"><span>実現した政策</span><b>${policiesDoneCount()}件</b></div>
       <div class="kv"><span>選挙の戦績</span><b>${S.elections.length}戦 ${wins}勝 ${S.elections.length-wins}敗</b></div>
       ${S.elections.length?`<h3 style="font-size:16px" class="mt">選挙の記録</h3>${electionRecordRows(S.elections)}`:""}
       <div class="kv"><span>連立の変遷</span><b>${esc(S.coalitionHist.join(" → ")||"なし")}</b></div>
@@ -17943,11 +17946,76 @@ function setResume(name, ctx){
   resumeScreen = {name: name, ctx: ctx || {}};
   saveGame();
 }
+/* ---------------- セーブ容量対策（2026-12-17 石塚太一さんの報告） ----------------
+   長期プレイでは政策まわりの履歴配列が際限なく増え続け、セーブ全体が localStorage の
+   上限（約5M文字）を超えると保存が失敗する。旧実装はその例外を無言で握りつぶして
+   いたため、プレイヤーは気づけないまま「最後に保存できた時点」へ巻き戻っていた。
+   対策は3段構え：
+   (1) 履歴配列は保存時に上限で切り詰める（表示・判定に必要な分は残し、総件数は
+       別カウンタ policiesDoneTotal／policyHistoryTotal で正確に保持する）
+   (2) セーブに含める「一つ前に戻る」履歴は最新3件まで（メモリ上の上限40件は不変。
+       リロード後に戻れるのは直近分だけになる）
+   (3) それでも容量に入らない場合は履歴なしの軽量セーブで再試行し、それも失敗したら
+       一度だけ警告を出す（無言の巻き戻りを根絶する） */
+const POLICY_LOG_CAP = 100;     /* 政権の記録の表示は直近8件のみなので100件で十分 */
+const POLICIES_DONE_CAP = 100;  /* 終了画面の「先頭10件」表示を保つため、先頭10件＋最新90件を残す */
+const POLICY_HISTORY_CAP = 100; /* 政策ごとの最終判断（方向転換の復元判定に使う）は必ず残す */
+function trimPoliciesDone(arr){
+  if(!Array.isArray(arr) || arr.length <= POLICIES_DONE_CAP) return arr;
+  return arr.slice(0, 10).concat(arr.slice(-(POLICIES_DONE_CAP - 10)));
+}
+function trimPolicyHistory(arr){
+  if(!Array.isArray(arr) || arr.length <= POLICY_HISTORY_CAP) return arr;
+  const keep = new Set();
+  const lastIdx = {};
+  arr.forEach((h, i)=>{ if(h && h.pid != null) lastIdx[h.pid] = i; });
+  Object.keys(lastIdx).forEach(pid=>keep.add(lastIdx[pid]));
+  for(let i = arr.length - 1; i >= 0 && keep.size < POLICY_HISTORY_CAP; i--) keep.add(i);
+  return arr.filter((_, i)=>keep.has(i));
+}
+function trimSaveHistories(s){
+  if(!s || typeof s !== "object") return;
+  if(Array.isArray(s.policyLog) && s.policyLog.length > POLICY_LOG_CAP) s.policyLog = s.policyLog.slice(-POLICY_LOG_CAP);
+  if(Array.isArray(s.policiesDone)) s.policiesDone = trimPoliciesDone(s.policiesDone);
+  if(Array.isArray(s.policyHistory)) s.policyHistory = trimPolicyHistory(s.policyHistory);
+}
+/* 保存用に、undo スナップショット側の履歴も切り詰めた浅いコピーを返す（元の履歴は書き換えない） */
+function trimmedUndoForSave(e){
+  if(!e || !e.S) return e;
+  const s = e.S;
+  const over = (Array.isArray(s.policyLog) && s.policyLog.length > POLICY_LOG_CAP)
+    || (Array.isArray(s.policiesDone) && s.policiesDone.length > POLICIES_DONE_CAP)
+    || (Array.isArray(s.policyHistory) && s.policyHistory.length > POLICY_HISTORY_CAP);
+  if(!over) return e;
+  const c = Object.assign({}, s);
+  trimSaveHistories(c);
+  return Object.assign({}, e, {S: c});
+}
+/* 実施済み政策の総件数。配列は容量対策で切り詰められるため、件数表示・評価計算はこちらを使う */
+function policiesDoneCount(){
+  if(!S) return 0;
+  return typeof S.policiesDoneTotal === "number" ? S.policiesDoneTotal : (Array.isArray(S.policiesDone) ? S.policiesDone.length : 0);
+}
+let saveLiteMode = false;   /* 一度フル保存に失敗したら、このセッションの間は軽量セーブを直接使う（毎回の再試行で重くしないため） */
+let saveFailWarned = false; /* 保存失敗の警告はセッションで一度だけ */
 function saveGame(){
+  if(!S || S.over || !resumeScreen) return;
+  trimSaveHistories(S);
+  if(!saveLiteMode){
+    try{
+      localStorage.setItem(SAVE_KEY, JSON.stringify({v:1, savedAt: Date.now(), screen: resumeScreen, S: S, history: undoStack.slice(-3).map(trimmedUndoForSave), uidSeq: undoSeq}));
+      return;
+    }catch(e){ saveLiteMode = true; /* 容量上限など：以下、履歴なしの軽量セーブで再試行する */ }
+  }
   try{
-    if(!S || S.over || !resumeScreen) return;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({v:1, savedAt: Date.now(), screen: resumeScreen, S: S, history: undoStack, uidSeq: undoSeq}));
-  }catch(e){ /* 保存できない環境ではセーブなしで通常通り続行 */ }
+    localStorage.setItem(SAVE_KEY, JSON.stringify({v:1, savedAt: Date.now(), screen: resumeScreen, S: S, history: [], uidSeq: undoSeq}));
+  }catch(e){
+    /* 保存できない環境・容量超過が続く場合でも、無言で巻き戻る事態だけは避けるため一度だけ知らせる */
+    if(!saveFailWarned){
+      saveFailWarned = true;
+      if(typeof alertInPage === "function") alertInPage("保存容量の上限に達したため、進行状況を保存できませんでした。このまま遊び続けることはできますが、ページを再読み込みすると最後に保存できた時点に戻ります。");
+    }
+  }
 }
 
 /* ---------------- 党構成アップデートへのセーブ移行（2026年11月） ----------------
@@ -17963,6 +18031,10 @@ const LEGACY_PARTY_ID_MAP = { ["rei"+"wa"]: "inochi" };
 function migratePartyId(id){ return LEGACY_PARTY_ID_MAP[id] || id; }
 function migrateSaveData(s){
   if(!s || typeof s !== "object") return s;
+  /* セーブ容量対策のカウンタ移行：カウンタが無い旧セーブでは、切り詰めが入る前の
+     配列の長さが総件数そのものなので、それを初期値にする（冪等） */
+  if(typeof s.policiesDoneTotal !== "number") s.policiesDoneTotal = Array.isArray(s.policiesDone) ? s.policiesDone.length : 0;
+  if(typeof s.policyHistoryTotal !== "number") s.policyHistoryTotal = Array.isArray(s.policyHistory) ? s.policyHistory.length : 0;
   if(s.pmParty) s.pmParty = migratePartyId(s.pmParty);
   if(s.coalition){
     if(s.coalition.partyId) s.coalition.partyId = migratePartyId(s.coalition.partyId);
@@ -18356,7 +18428,7 @@ function saveArchive(rank){
       endType:S.endType||"", endLabel:S.endReasonLabel||"",
       generations: (typeof pmLineageList==="function" ? pmLineageList().length : 1),
       lineage: (typeof pmLineageList==="function" ? deepCopy(pmLineageList()) : []),
-      maxApproval:S.maxApproval, minApproval:S.minApproval, policies:S.policiesDone.length,
+      maxApproval:S.maxApproval, minApproval:S.minApproval, policies:policiesDoneCount(),
       career: S.pmCareer ? S.pmCareer.summary : "",
       elections:S.elections.length, electionList: deepCopy(S.elections||[]),
       birthStart: typeof S.birthStart==="number" ? S.birthStart : null, birthEnd: typeof S.birthRate==="number" ? S.birthRate : null,
