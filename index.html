@@ -25318,13 +25318,20 @@ function surveyProjection(kind, opts){
   const widthMult = allocDef(alloc).widthMult; /* 重点配分で予想幅が変わる */
   const rows = [];
   const _nonUpS = isHR ? null : hcNonUpSeats(cur); /* 非改選表は投開票と共有する（合計124） */
+  /* 参院の改選定数（通常124）。予想はまずこの改選分だけを配分し、非改選分は
+     最後に足す。非改選込みの全体に調査のブレと正規化を掛けると、非改選の
+     多い党の予想が非改選議席を下回ることがあった（2027-01-02 dot指摘） */
+  const _nonUpTotalS = isHR ? 0 : Object.values(_nonUpS).reduce((s,v)=>s+(v||0),0);
+  const _upTotalS = isHR ? total : Math.max(0, total - _nonUpTotalS);
   PARTIES.forEach(p=>{
     if(isDormantParty(p.id)) return;
     const share = (es.shares[p.id]||0)/shTotal;
     let center;
-    /* 議席への換算は投開票（resolveElection）と同じ倍率：衆院1.06／参院の改選分1.04 */
+    /* 議席への換算は投開票（resolveElection）と同じ倍率：衆院1.06／参院の改選分1.04。
+       参院の center はこの時点では「今回獲得の見込み」だけを持ち、非改選分は
+       下の正規化の後に足す（調査のブレも改選分にだけ掛ける） */
     if(isHR) center = share * total * 1.06;
-    else center = (_nonUpS[p.id]||0) + share * total / 2 * 1.04; /* 参院は半数改選：非改選分は残る */
+    else center = share * _upTotalS * 1.04;
     center = Math.max(0, Math.round(center * (1 + rnd(-0.05, 0.05)))); /* 調査のブレ */
     /* 参院は党ごとの改選・非改選の内訳も持たせる（表示専用。予想が非改選込みの
        合計であることが伝わるよう、情勢調査の各行で「現在○（改選○・非改選○）」と出す） */
@@ -25336,26 +25343,40 @@ function surveyProjection(kind, opts){
   /* 予想の正規化：換算倍率（衆院1.06／参院は改選分1.04）と調査のブレ（±5％）の
      分だけ中心値の合計が定数を上回り、一党独裁のような情勢では1党の予想が
      定数を超えて表示されることがあった（定数248に対して予想256など）。投開票
-     （resolveElection）が合計を定数にそろえるのに合わせ、中心値を比例配分して
-     合計を定数に一致させ、端数は小数部分の大きい党から1ずつ配る。これで各党の
-     予想が定数を超えることも、合計が定数からずれることもなくなる */
+     （resolveElection）が合計を定数にそろえるのに合わせ、比例配分して合計を
+     そろえ、端数は小数部分の大きい党から1ずつ配る。参院は改選分（通常124）
+     だけを正規化してから非改選分を足すので、中心値・幅の下限とも非改選議席を
+     下回らず、合計は非改選124＋改選124＝248に一致する */
   {
-    const _sumC = rows.reduce((s,r)=>s+r.center,0);
+    const _target = isHR ? total : _upTotalS;
+    let _weights = rows.map(r=>r.center);
+    let _sumC = _weights.reduce((s,v)=>s+v,0);
+    if(_sumC <= 0 && !isHR){
+      /* 全党の獲得見込みが0の異常時だけ、現在の改選議席（無ければ均等）で配る */
+      _weights = rows.map(r=>r.upSeats||0);
+      _sumC = _weights.reduce((s,v)=>s+v,0);
+      if(_sumC <= 0){ _weights = rows.map(()=>1); _sumC = rows.length; }
+    }
     if(_sumC > 0){
-      const _raw = rows.map(r=> r.center / _sumC * total);
+      const _raw = _weights.map(v=> v / _sumC * _target);
       const _base = _raw.map(v=> Math.floor(v));
-      let _rest = total - _base.reduce((s,v)=>s+v,0);
+      let _rest = _target - _base.reduce((s,v)=>s+v,0);
       const _order = _raw.map((v,i)=>i).sort((a,b)=> (_raw[b]-_base[b]) - (_raw[a]-_base[a]));
       rows.forEach((r,i)=>{ r.center = _base[i]; });
       for(let k = 0; k < _order.length && _rest > 0; k++){ rows[_order[k]].center++; _rest--; }
     }
+    if(!isHR) rows.forEach(r=>{ r.center += (r.nonUp||0); }); /* 非改選分は最後に足す */
     rows.forEach(r=>{
       const half = Math.max(2, Math.round((Math.max(3, Math.round(r.center*0.16) + 2)) * widthMult));
       r.lo = Math.max(0, r.center - half);
-      /* 参院の予想は非改選議席を下回らない（非改選分は選挙で動かないため。
-         正規化で中心値が非改選を割った極端な情勢でも、幅の下限が内訳と矛盾しない） */
-      if(!isHR && r.nonUp!=null) r.lo = Math.max(r.lo, Math.min(r.nonUp, r.center));
       r.hi = Math.min(total, r.center + half);
+      if(!isHR && r.nonUp!=null){
+        /* 参院の予想は非改選議席を下回らず、非改選＋改選定数も超えない */
+        r.lo = Math.max(r.lo, r.nonUp);
+        r.hi = Math.min(r.hi, r.nonUp + _upTotalS);
+        if(r.hi < r.center) r.hi = r.center;
+        if(r.lo > r.center) r.lo = r.center;
+      }
     });
   }
   rows.sort((a,b)=> b.center - a.center);
@@ -25370,10 +25391,10 @@ function surveyProjection(kind, opts){
   /* 参院の内訳サマリー（表示専用）：与党の非改選議席と、改選・非改選の総数。
      「非改選○議席＋今回○議席取れば過半数」の形で情勢調査に出す */
   const govNonUp = isHR ? null : rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+(r.nonUp||0),0);
-  const nonUpTotal = isHR ? null : Object.values(_nonUpS).reduce((s,v)=>s+(v||0),0);
+  const nonUpTotal = isHR ? null : _nonUpTotalS;
   return { rows, govCenter,
-    govLo: isHR ? Math.max(0, govCenter-govHalf) : Math.max(Math.min(govNonUp, govCenter), govCenter-govHalf),
-    govHi: Math.min(total, govCenter+govHalf),
+    govLo: isHR ? Math.max(0, govCenter-govHalf) : Math.max(govNonUp, govCenter-govHalf),
+    govHi: isHR ? Math.min(total, govCenter+govHalf) : Math.min(total, govNonUp + _upTotalS, govCenter+govHalf),
     govNonUp, nonUpTotal, upTotal: isHR ? null : total - nonUpTotal,
     total, majority: Math.floor(total/2)+1, isHR, diag: es.diag, pull: es.pull, attractorId: es.attractorId };
 }
@@ -25382,16 +25403,46 @@ function surveyProjection(kind, opts){
    情勢調査は投開票前なので、現在の議席・コホートがそのまま選挙前の内訳になる */
 function ensureSurveyHcBreakdown(proj){
   if(!proj || proj.isHR) return proj;
-  if(proj.govNonUp!=null && proj.rows.every(r=>r.nonUp!=null)) return proj;
-  const nonUp = hcNonUpSeats(S.hcSeats);
-  proj.rows.forEach(r=>{
-    if(r.nonUp==null) r.nonUp = nonUp[r.p.id]||0;
-    if(r.upSeats==null) r.upSeats = Math.max(0, r.cur - r.nonUp);
-  });
-  const govIds = govPartyIds();
-  if(proj.govNonUp==null) proj.govNonUp = proj.rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+(r.nonUp||0),0);
-  if(proj.nonUpTotal==null) proj.nonUpTotal = Object.values(nonUp).reduce((s,v)=>s+(v||0),0);
-  if(proj.upTotal==null) proj.upTotal = proj.total - proj.nonUpTotal;
+  if(proj.govNonUp==null || !proj.rows.every(r=>r.nonUp!=null)){
+    const nonUp = hcNonUpSeats(S.hcSeats);
+    proj.rows.forEach(r=>{
+      if(r.nonUp==null) r.nonUp = nonUp[r.p.id]||0;
+      if(r.upSeats==null) r.upSeats = Math.max(0, r.cur - r.nonUp);
+    });
+    const govIds0 = govPartyIds();
+    if(proj.govNonUp==null) proj.govNonUp = proj.rows.filter(r=>govIds0.includes(r.p.id)).reduce((s,r)=>s+(r.nonUp||0),0);
+    if(proj.nonUpTotal==null) proj.nonUpTotal = Object.values(nonUp).reduce((s,v)=>s+(v||0),0);
+    if(proj.upTotal==null) proj.upTotal = proj.total - proj.nonUpTotal;
+  }
+  /* 修正前に保存された調査は、中心値や幅の下限が非改選議席を下回っている
+     ことがある。その場合だけ、今回獲得分（中心値−非改選、負は0）を改選定数へ
+     配り直して中心値を組み直し、幅も非改選〜非改選＋改選定数の範囲へ収める。
+     正常な調査（新規計算分を含む）には触れないので、繰り返し呼んでも不変 */
+  const _upT = (proj.upTotal!=null) ? proj.upTotal : Math.max(0, proj.total - (proj.nonUpTotal||0));
+  const _broken = proj.rows.some(r=> r.center < (r.nonUp||0) || r.lo < (r.nonUp||0) || r.hi > (r.nonUp||0) + _upT)
+    || (proj.govLo!=null && proj.govNonUp!=null && proj.govLo < proj.govNonUp);
+  if(_broken){
+    let _w = proj.rows.map(r=> Math.max(0, r.center - (r.nonUp||0)));
+    let _sumW = _w.reduce((s,v)=>s+v,0);
+    if(_sumW <= 0){ _w = proj.rows.map(r=> r.upSeats||0); _sumW = _w.reduce((s,v)=>s+v,0); }
+    if(_sumW <= 0){ _w = proj.rows.map(()=>1); _sumW = proj.rows.length; }
+    if(_sumW > 0){
+      const _raw = _w.map(v=> v / _sumW * _upT);
+      const _base = _raw.map(v=> Math.floor(v));
+      let _rest = _upT - _base.reduce((s,v)=>s+v,0);
+      const _order = _raw.map((v,i)=>i).sort((a,b)=> (_raw[b]-_base[b]) - (_raw[a]-_base[a]));
+      proj.rows.forEach((r,i)=>{ r.center = (r.nonUp||0) + _base[i]; });
+      for(let k = 0; k < _order.length && _rest > 0; k++){ proj.rows[_order[k]].center++; _rest--; }
+    }
+    proj.rows.forEach(r=>{
+      r.lo = Math.min(r.center, Math.max(r.lo, r.nonUp||0));
+      r.hi = Math.max(r.center, Math.min(r.hi, (r.nonUp||0) + _upT));
+    });
+    const govIds = govPartyIds();
+    proj.govCenter = proj.rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+r.center,0);
+    if(proj.govLo!=null) proj.govLo = Math.min(proj.govCenter, Math.max(proj.govLo, proj.govNonUp||0));
+    if(proj.govHi!=null) proj.govHi = Math.max(proj.govCenter, Math.min(proj.govHi, proj.total, (proj.govNonUp||0) + _upT));
+  }
   return proj;
 }
 /* 参院の半数改選の注記（具体数入り）：情勢調査パネルと特番画面で共通に使う。
@@ -25514,9 +25565,17 @@ function surveyFactors(proj){
 function goElectionSurvey(){
   captureElectionStrategy();
   if(!electionCtx._omenRolled){ electionCtx._omenRolled = true; rollSurveyOmen(electionCtx.kind); } /* 予兆の判定は1選挙に1回（戻って選び直しても再抽選しない） */
-  /* 保存するのは従来どおりこの院（ダブル選挙では衆院）の分だけ。参院分は特番画面の
-     表示時に再計算するので、セーブ形式は変わらず旧セーブでも両院表示になる */
+  /* 特番の調査は衆参ともここで確定して electionCtx に保存する。ダブル選挙の
+     参院分（surveyHC）も保存しないと、結果確定前に特番を開き直すたびに
+     調査のブレが再抽選されて参院予測だけ変わってしまう（2027-01-02 dot指摘）。
+     参院分の投開票は衆院候補のタレント効果なしで確定するため、候補ボーナスを
+     外して計算する。戦略を選び直して再度ここへ来たときは両院とも出し直す */
   electionCtx.survey = surveyProjection(electionCtx.kind);
+  if(electionCtx.kind==="hr" && electionCtx.double){
+    electionCtx.surveyHC = surveyProjection("hc", {noTalent:true});
+  } else {
+    delete electionCtx.surveyHC; /* 単独選挙に前回のダブル分の残骸を残さない */
+  }
   renderElectionSurvey();
 }
 function backToElectionSetup(){ startElection(electionCtx.kind, electionCtx.dissolved); }
@@ -25565,15 +25624,18 @@ function surveyHouseSectionHtml(proj, opts){
 function renderElectionSurvey(){
   const ctx = electionCtx;
   if(!ctx){ renderMain(); return; }
+  const isDouble = ctx.kind==="hr" && !!ctx.double;
+  /* 調査は衆参とも保存済みのものを使い回す（開き直すたびに調査のブレを
+     再抽選しない）。参院分（surveyHC）が無い旧セーブの再開時だけ、ここで
+     1回計算して ctx に入れてから保存するので、次回以降は同じ数字になる。
+     参院分の投開票は衆院候補のタレント効果なしで確定するため、候補ボーナスを外す */
+  const proj = ctx.survey || (ctx.survey = surveyProjection(ctx.kind));
+  const hcProj = isDouble ? (ctx.surveyHC || (ctx.surveyHC = surveyProjection("hc", {noTalent:true}))) : null;
+  if(!proj.isHR) ensureSurveyHcBreakdown(proj); /* 旧セーブの調査の内訳補完・非改選割れ補正を保存にも反映する */
+  if(hcProj) ensureSurveyHcBreakdown(hcProj);
   /* 情勢調査画面そのものを保存する：再読み込みしても同じ調査に戻り、
      新党の予兆の抽選（1選挙に1回）もやり直しにならない */
   setResume("electionSurvey", {ctx: ctx});
-  const proj = ctx.survey || (ctx.survey = surveyProjection(ctx.kind));
-  const isDouble = ctx.kind==="hr" && !!ctx.double;
-  /* ダブル選挙の参院分は表示時に再計算する（新しい保存項目は追加しない）。
-     electionCtx.survey に衆院分だけ入った旧セーブの再開でも、両院表示になる。
-     参院分の投開票は衆院候補のタレント効果なしで確定するため、候補ボーナスを外す */
-  const hcProj = isDouble ? surveyProjection("hc", {noTalent:true}) : null;
   const bandHouse = isDouble ? "衆参ダブル選挙" : ((proj.isHR?"衆議院選挙":"参議院選挙") + (ctx.dissolved?"（解散・総選挙）":""));
   show(`
     <div class="tv mb">
