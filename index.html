@@ -349,6 +349,11 @@ button.stat-cell{text-align:left;font:inherit;color:inherit;width:100%}
 .paper table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .paper th,.paper td{border-bottom:1px solid #d8d0bf;padding:5px 6px;text-align:right}
 .paper th:first-child,.paper td:first-child{text-align:left}
+/* 参院結果の内訳表（6列）：スマホ幅でも横スクロールさせず収める */
+.paper table.hc-result{font-size:12px}
+.paper table.hc-result th,.paper table.hc-result td{padding:5px 3px;white-space:nowrap}
+.paper table.hc-result th:first-child,.paper table.hc-result td:first-child{white-space:normal}
+@media(max-width:560px){.paper table.hc-result{font-size:11.5px}}
 .paper .win{font-weight:900;color:#8f1d16}
 
 /* ---------- モーダル ---------- */
@@ -24486,18 +24491,24 @@ function electionSurveyPanelHtml(kind){
   /* ダブル選挙の参院分は、衆院候補のタレント効果なしで確定する投開票に合わせ、
      候補の人気・候補者構成の効果を外して出す（戦略・戦術・配分は両院共通で反映する） */
   const proj = isDoubleHc ? hcSurveyPanelProj() : surveyProjection(k);
+  if(k==="hc") ensureSurveyHcBreakdown(proj);
   const hl = surveyHeadline(proj);
   const govIds = govPartyIds();
   const rows = proj.rows.filter(r=> r.hi>=1 || r.cur>0).map(r=>{
     const c = surveyComment(r);
     const sup = S.partySupport[r.p.id]||0;
-    return `<div class="party-row"><span class="party-dot" style="background:${r.p.color}"></span><span class="party-name">${esc(r.p.id==="other" ? "他" : r.p.short)} ${govIds.includes(r.p.id)?'<span class="gov-mark">与党</span>':""}</span><span class="party-bar"><i style="width:${supportBarWidth(sup)}%;background:${r.p.color}"></i></span><span class="tv-mom ${c.cls}">${c.mom}</span><span class="party-num">支持率 ${sup.toFixed(1)}% ／ ${r.cur}→${r.lo}〜${r.hi}</span></div>`;
+    /* 参院は「現在○（改選○・非改選○）→ 予想○〜○」と内訳を併記する。
+       スマホ幅でも読めるよう2段表示にする */
+    const numHtml = k==="hc"
+      ? `支持率 ${sup.toFixed(1)}% ／ 現在${r.cur}<br>（改選${r.upSeats}・非改選${r.nonUp}）→ 予想${r.lo}〜${r.hi}`
+      : `支持率 ${sup.toFixed(1)}% ／ ${r.cur}→${r.lo}〜${r.hi}`;
+    return `<div class="party-row"><span class="party-dot" style="background:${r.p.color}"></span><span class="party-name">${esc(r.p.id==="other" ? "他" : r.p.short)} ${govIds.includes(r.p.id)?'<span class="gov-mark">与党</span>':""}</span><span class="party-bar"><i style="width:${supportBarWidth(sup)}%;background:${r.p.color}"></i></span><span class="tv-mom ${c.cls}">${c.mom}</span><span class="party-num">${numHtml}</span></div>`;
   }).join("");
   const houseShort = k==="hc" ? "参院" : "衆院";
   return `<div class="card mb election-survey-panel" data-survey-house="${k}">
     <h3 style="font-size:16px">情勢調査（${houseShort}）― 各党の予想議席（戦略を決める前に）</h3>
     <p class="mini"><b>${esc(hl.h)}</b> ― ${esc(hl.s)}</p>
-    <p class="mini">与党の予想は <b>${proj.govLo}〜${proj.govHi}議席</b>（過半数 ${proj.majority}／全${proj.total}議席）。各党の数字は「現在の議席 → 予想議席の幅」で、バーと支持率は現在の政党支持率です。${k==="hc"?"参院は半数改選で、予想は非改選議席を含めた改選後の議席です。":""}</p>
+    <p class="mini">与党の予想は <b>${proj.govLo}〜${proj.govHi}議席</b>（過半数 ${proj.majority}／全${proj.total}議席）。各党の数字は「現在の議席 → 予想議席の幅」で、バーと支持率は現在の政党支持率です。${k==="hc"?hcHalfNoteHtml(proj):""}</p>
     <div style="margin-top:6px">${rows}</div>
     <p class="mini" style="margin-top:6px">${isDoubleHc
       ? "擁立候補は衆院選の候補のため、参院の情勢には候補の人気は入っていません。戦略・戦術・配分の選択を変えると、この調査もその場で出し直されます。"
@@ -24563,7 +24574,7 @@ function startElection(kind, dissolved, doubleFlag){
     <div class="card mb">
       <h3 style="font-size:17px">${isDouble?"首相が解散に打って出た。参院選が迫るこの時期の解散のため、衆参ダブル選挙（同日選）となり、参院選（半数改選）も同じ選挙戦で同時に行われる。":(isHR?(electionCtx.dissolved?"首相が解散に打って出た。":"衆院の任期満了に伴う総選挙。"):"参院選（半数改選）。解散はなく、政権の中間試験となる。")}</h3>
       <p class="mini">${S.electionChief?`選挙対策委員長：<b>${esc(S.electionChief.name)}</b>（選挙のうまさ ${S.electionChief.skill}）が戦略の成否を左右する。`:`選対委員長が不在で、選挙戦の司令塔を欠く。選挙戦は委員長なしで進めることになる。`}${officerOf("secgen")?`幹事長：<b>${esc(officerOf("secgen").name)}</b>（調整・交渉力 ${officerAbilityOf("secgen")}）の地力が、党の基礎票を下支えする。`:""}
-      現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中）。戦略と候補者構成次第で上振れも下振れもある。${isDouble?`参院では与党 <b>${forecastHC}</b> 議席前後（${HC_TOTAL}議席中）とみられる。候補者の擁立と戦略は両院共通で、擁立候補は衆院選の候補として戦う。`:""}</p>
+      現時点の議席予測では与党は <b id="forecastGov">${forecast.gov}</b> 議席前後（${isHR?HR_TOTAL:HC_TOTAL}議席中${isHR?"":"・非改選を含めた改選後の議席"}）。戦略と候補者構成次第で上振れも下振れもある。${isDouble?`参院では与党 <b>${forecastHC}</b> 議席前後（${HC_TOTAL}議席中・非改選を含めた改選後の議席）とみられる。候補者の擁立と戦略は両院共通で、擁立候補は衆院選の候補として戦う。`:""}</p>
       <p class="mini">※ 政党支持率は、活動中の全党と無党派（支持政党なし）の合計が常に100%になる形で数えています（党が伸びる分は無党派や他党から移り、落とす分は無党派へ戻ります）。得票率（議席の土台になるシェア）は支持率を合計で割り直したものになるため、支持率が高くても得票率はそれより低くなり、議席が伸びないことがあります。議席予測は、投開票と同じ計算で得票シェアに換算して出しています。</p>
     </div>
     <div class="card mb">
@@ -25315,7 +25326,11 @@ function surveyProjection(kind, opts){
     if(isHR) center = share * total * 1.06;
     else center = (_nonUpS[p.id]||0) + share * total / 2 * 1.04; /* 参院は半数改選：非改選分は残る */
     center = Math.max(0, Math.round(center * (1 + rnd(-0.05, 0.05)))); /* 調査のブレ */
-    rows.push({ p, cur: cur[p.id]||0, center,
+    /* 参院は党ごとの改選・非改選の内訳も持たせる（表示専用。予想が非改選込みの
+       合計であることが伝わるよう、情勢調査の各行で「現在○（改選○・非改選○）」と出す） */
+    const nonUp = isHR ? null : (_nonUpS[p.id]||0);
+    rows.push({ p, cur: cur[p.id]||0, center, nonUp,
+      upSeats: isHR ? null : Math.max(0, (cur[p.id]||0) - nonUp),
       reasons: partyMomentumReasons(p.id, es.diag, es) });
   });
   /* 予想の正規化：換算倍率（衆院1.06／参院は改選分1.04）と調査のブレ（±5％）の
@@ -25337,6 +25352,9 @@ function surveyProjection(kind, opts){
     rows.forEach(r=>{
       const half = Math.max(2, Math.round((Math.max(3, Math.round(r.center*0.16) + 2)) * widthMult));
       r.lo = Math.max(0, r.center - half);
+      /* 参院の予想は非改選議席を下回らない（非改選分は選挙で動かないため。
+         正規化で中心値が非改選を割った極端な情勢でも、幅の下限が内訳と矛盾しない） */
+      if(!isHR && r.nonUp!=null) r.lo = Math.max(r.lo, Math.min(r.nonUp, r.center));
       r.hi = Math.min(total, r.center + half);
     });
   }
@@ -25349,8 +25367,43 @@ function surveyProjection(kind, opts){
   const govIds = govPartyIds();
   const govCenter = rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+r.center,0);
   const govHalf = Math.max(4, Math.round(Math.max(6, Math.round(govCenter*0.10)) * widthMult));
-  return { rows, govCenter, govLo: Math.max(0, govCenter-govHalf), govHi: Math.min(total, govCenter+govHalf),
+  /* 参院の内訳サマリー（表示専用）：与党の非改選議席と、改選・非改選の総数。
+     「非改選○議席＋今回○議席取れば過半数」の形で情勢調査に出す */
+  const govNonUp = isHR ? null : rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+(r.nonUp||0),0);
+  const nonUpTotal = isHR ? null : Object.values(_nonUpS).reduce((s,v)=>s+(v||0),0);
+  return { rows, govCenter,
+    govLo: isHR ? Math.max(0, govCenter-govHalf) : Math.max(Math.min(govNonUp, govCenter), govCenter-govHalf),
+    govHi: Math.min(total, govCenter+govHalf),
+    govNonUp, nonUpTotal, upTotal: isHR ? null : total - nonUpTotal,
     total, majority: Math.floor(total/2)+1, isHR, diag: es.diag, pull: es.pull, attractorId: es.attractorId };
+}
+/* 参院情勢の内訳表示の補完：内訳を持たない旧セーブの情勢調査（保存済みの proj）でも
+   改選・非改選の内訳が出せるよう、表示時に現在の非改選表から埋める。
+   情勢調査は投開票前なので、現在の議席・コホートがそのまま選挙前の内訳になる */
+function ensureSurveyHcBreakdown(proj){
+  if(!proj || proj.isHR) return proj;
+  if(proj.govNonUp!=null && proj.rows.every(r=>r.nonUp!=null)) return proj;
+  const nonUp = hcNonUpSeats(S.hcSeats);
+  proj.rows.forEach(r=>{
+    if(r.nonUp==null) r.nonUp = nonUp[r.p.id]||0;
+    if(r.upSeats==null) r.upSeats = Math.max(0, r.cur - r.nonUp);
+  });
+  const govIds = govPartyIds();
+  if(proj.govNonUp==null) proj.govNonUp = proj.rows.filter(r=>govIds.includes(r.p.id)).reduce((s,r)=>s+(r.nonUp||0),0);
+  if(proj.nonUpTotal==null) proj.nonUpTotal = Object.values(nonUp).reduce((s,v)=>s+(v||0),0);
+  if(proj.upTotal==null) proj.upTotal = proj.total - proj.nonUpTotal;
+  return proj;
+}
+/* 参院の半数改選の注記（具体数入り）：情勢調査パネルと特番画面で共通に使う。
+   予想が「今回獲得」ではなく非改選込みの改選後合計であることと、
+   与党が過半数に届くのに今回何議席必要かを明示する */
+function hcHalfNoteHtml(proj){
+  ensureSurveyHcBreakdown(proj);
+  const need = proj.majority - (proj.govNonUp||0);
+  const govTxt = need > 0
+    ? `与党は非改選 <b>${proj.govNonUp}議席</b> を確保しており、今回 <b>${need}議席</b> 以上取れば過半数（${proj.majority}議席）に届きます。`
+    : `与党は非改選だけで <b>${proj.govNonUp}議席</b> を確保しており、過半数（${proj.majority}議席）はすでに固まっています。`;
+  return `参院は改選 <b>${proj.upTotal}議席</b>・非改選 <b>${proj.nonUpTotal}議席</b> の半数改選で、予想は非改選を含めた改選後の合計です。${govTxt}`;
 }
 function surveyComment(r){
   const d = r.center - r.cur;
@@ -25472,6 +25525,7 @@ function backToElectionSetup(){ startElection(electionCtx.kind, electionCtx.diss
    新党の予兆は現行どおり1回だけ、衆院側（単独選挙ではその院）のセクションに置く */
 function surveyHouseSectionHtml(proj, opts){
   opts = opts || {};
+  if(!proj.isHR) ensureSurveyHcBreakdown(proj); /* 旧セーブの調査でも内訳を出す */
   const hl = surveyHeadline(proj);
   const govIds = govPartyIds();
   const topOpp = proj.rows.filter(r=>!govIds.includes(r.p.id))[0];
@@ -25494,7 +25548,7 @@ function surveyHouseSectionHtml(proj, opts){
     return `<div class="tv-party">
       <div class="tp-top"><span class="party-dot" style="background:${r.p.color}"></span><span class="tp-name">${esc(r.p.name)}</span>${r.p.isNewParty?'<span class="newparty-badge">新党</span>':""}${isGov?'<span class="tp-gov">与党</span>':""}<span class="tv-mom ${c.cls}">${c.mom}</span><span class="tp-range">${r.lo}〜${r.hi}<small> 議席</small></span></div>
       <div class="tv-track"><span class="tv-seg" style="left:${pct(r.lo)}%;width:${Math.max(1.2, pct(r.hi)-pct(r.lo))}%;background:${r.p.color}"></span><span class="tv-maj" style="left:${pct(proj.majority)}%"></span><span class="tv-cur" style="left:${pct(r.cur)}%"></span></div>
-      <div class="tv-comment">改選前 <b>${r.cur}議席</b> → 予想 <b>${r.center}議席前後</b>。${esc(comment)}</div>
+      <div class="tv-comment">改選前 <b>${r.cur}議席</b>${proj.isHR?"":`（改選${r.upSeats}・非改選${r.nonUp}）`} → 予想 <b>${r.center}議席前後</b>${proj.isHR?"":"（改選後）"}。${esc(comment)}</div>
       ${(r.reasons && r.reasons.length)?`<div class="tv-reason">勢いの背景：${r.reasons.map(x=>esc(x)).join("／")}</div>`:""}
     </div>`;
   }).join("");
@@ -25502,7 +25556,7 @@ function surveyHouseSectionHtml(proj, opts){
         <div class="tv-house-name">${proj.isHR?"衆院":"参院"}の情勢</div>
         <div class="tv-headline">${esc(hl.h)}</div>
         <p class="tv-sub">${esc(hl.s)}</p>
-        <p class="tv-sub">与党の予想は <b>${proj.govLo}〜${proj.govHi}議席</b>（過半数 ${proj.majority}／全${proj.total}議席）。${proj.isHR?"":"参院は半数改選で、予想は非改選議席を含めた改選後の議席です。"}各党のバーの白い線は改選前の議席、黄の破線は過半数ライン。</p>
+        <p class="tv-sub">与党の予想は <b>${proj.govLo}〜${proj.govHi}議席</b>（過半数 ${proj.majority}／全${proj.total}議席）。${proj.isHR?"":hcHalfNoteHtml(proj)}各党のバーの白い線は改選前の議席、黄の破線は過半数ライン。</p>
         <div class="tv-parties">${rowsHtml}</div>
         <div class="tv-scale"><span>0</span><span>過半数 ${proj.majority}</span><span>${Math.round(scaleMax)}議席〜</span></div>
         ${(opts.omen && S.surveyOmen)?`<div class="tv-omen"><div class="to-k">新党の予兆 ― 出口・情勢取材</div><div class="to-t">新党「${esc(S.surveyOmen.name)}」が初議席をうかがう情勢（予想 ${S.surveyOmen.low}〜${S.surveyOmen.high} 議席）</div><div class="to-s">まだ国政に登場していない新党・${esc(S.surveyOmen.name)}に、初議席の可能性が浮上している。ただし予兆は予兆でしかなく、終盤に失速して議席獲得に至らないケースも少なくない。投開票まで予断を許さない。</div></div>`:""}
@@ -25525,7 +25579,7 @@ function renderElectionSurvey(){
     <div class="tv mb">
       <div class="tv-band"><span class="rec"></span><span class="tv-live">情勢調査</span><span class="tv-prog">選挙特番</span><span class="tv-house">${bandHouse} ／ 投開票直前</span></div>
       <div class="tv-body">
-        <div class="tv-kicker">${yearLabel(S.year)}年${S.month}月 ― 各党の獲得議席予測</div>
+        <div class="tv-kicker">${yearLabel(S.year)}年${S.month}月 ― 各党の予想議席${proj.isHR?"":"（改選後）"}</div>
         ${surveyHouseSectionHtml(proj, {first:true, omen:true})}
         ${hcProj ? surveyHouseSectionHtml(hcProj, {}) : ""}
         <div class="tv-factors"><h4>情勢を左右している要因</h4>
@@ -26048,10 +26102,19 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
      減らした前提の党内支持の下げは行わない（過半数に届かないだけでは下げない） */
   /* ダブル選挙では党内支持の反応は衆院分で一度だけ反映する（参院分では繰り返さない） */
   if(!ctx.doubleSecond) S.partyRel = clamp(S.partyRel + (afterGov>=majority? 6 : (isSandbox() && afterGov>=beforeGov ? 0 : -8)), 0, 100);
+  /* 参院の結果表は「改選前｜非改選｜今回獲得｜改選後｜増減」の内訳で出す。
+     非改選は選挙前の表（_nonUp）のスナップショットで、確定時にコホートが
+     今回の当選分へ置き換わった後でも結果表示がずれないよう結果オブジェクトにも残す。
+     「今回獲得」＝改選後−非改選で、全党合計は改選定数（124）になる */
+  const nonUpBefore = isHR ? null : Object.assign({}, _nonUp);
   const tableRows = dietOrderedParties(newSeats).map(p=>{
     const d = newSeats[p.id] - beforeSeats[p.id];
     const gov = p.id===S.pmParty || coalitionPartnerIds().includes(p.id);
-    return `<tr><td class="${gov?"win":""}">${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""}${gov?"（与党）":""}</td><td>${beforeSeats[p.id]}</td><td class="${gov?"win":""}">${newSeats[p.id]}</td><td>${d>0?"+"+d:d}</td></tr>`;
+    const nameCell = `<td class="${gov?"win":""}">${esc(p.name)}${p.isNewParty?'<span class="newparty-badge">新党</span>':""}${gov?"（与党）":""}</td>`;
+    if(isHR) return `<tr>${nameCell}<td>${beforeSeats[p.id]}</td><td class="${gov?"win":""}">${newSeats[p.id]}</td><td>${d>0?"+"+d:d}</td></tr>`;
+    const nonUp = nonUpBefore[p.id]||0;
+    const won = Math.max(0, newSeats[p.id] - nonUp);
+    return `<tr>${nameCell}<td>${beforeSeats[p.id]}</td><td>${nonUp}</td><td>${won}</td><td class="${gov?"win":""}">${newSeats[p.id]}</td><td>${d>0?"+"+d:d}</td></tr>`;
   }).join("");
   /* 見出しの判定は「過半数の確保」と「選挙前後の議席増減」の両方で決める。
      従来は過半数ラインからの距離だけで決めていたため、少数与党から議席を
@@ -26123,6 +26186,9 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
      引責辞任して次候補が繰り上がることがある。結果は選挙特報で報じる */
   const leaderChanges = processElectionLeaderChanges(ctx.kind, beforeSeats, newSeats);
   electionCtx.result = {isHR, afterGov, beforeGov, majority, tableRows, headline, talentMsg, beforeSeats: beforeSeats, newSeats: Object.assign({}, newSeats), emerged: emergedInfo, dormantMsg: dormantMsg, leaderChanges: leaderChanges,
+    /* 参院の内訳スナップショット（選挙前の非改選表と与党分）。結果画面の再読み込みでも同じ内訳を出す */
+    nonUpBefore: nonUpBefore,
+    govNonUpBefore: isHR ? null : govPartyIds().reduce((s,pid)=>s+((nonUpBefore&&nonUpBefore[pid])||0),0),
     reasons: S.lastElectionReasons, omen: omenOutcomeNow,
     poolJoined: (S.rosterNew||[]).filter(r=>!poolNamesBefore.has(r.name)).map(r=>({name:r.name, fromCandidate:!!r.fromCandidate, party:r.party, spec:r.spec})),
     poolLeft: electionLosers };
@@ -26151,6 +26217,23 @@ function resolveElection(ctx, strat, talentBonus, talentMsg){
   }
   setResume("electionResult", {ctx: electionCtx});
   renderElectionResult();
+}
+/* 選挙結果表：衆院は従来どおり「改選前｜獲得｜増減」。
+   参院は半数改選の内訳「改選前｜非改選｜今回獲得｜改選後｜増減」で出し、
+   注記に改選・非改選の具体数と与党の内訳（非改選＋今回獲得＝改選後）を付ける。
+   内訳を持たない旧セーブの結果（4列の行）では、見出しだけ「獲得」→「改選後」に
+   直して従来の列数で出す（旧行の3列目は非改選込みの改選後合計なので意味は合う） */
+function electionResultTableHtml(r){
+  if(r.isHR) return `<table><tr><th>政党</th><th>改選前</th><th>獲得</th><th>増減</th></tr>${r.tableRows}</table>`;
+  if(!r.nonUpBefore) return `<table><tr><th>政党</th><th>改選前</th><th>改選後</th><th>増減</th></tr>${r.tableRows}</table>`
+    + `<div class="tiny" style="margin-top:6px;text-align:left">参院は改選124議席・非改選124議席の半数改選で、「改選後」は非改選を含めた合計です。</div>`;
+  const nonUpTotal = Object.values(r.nonUpBefore).reduce((s,v)=>s+(v||0),0);
+  const total = HC_TOTAL;
+  const govNonUp = (typeof r.govNonUpBefore==="number") ? r.govNonUpBefore
+    : govPartyIds().reduce((s,pid)=>s+(r.nonUpBefore[pid]||0),0);
+  const govWon = Math.max(0, r.afterGov - govNonUp);
+  return `<table class="hc-result"><tr><th>政党</th><th>改選前</th><th>非改選</th><th>今回獲得</th><th>改選後</th><th>増減</th></tr>${r.tableRows}</table>`
+    + `<div class="tiny" style="margin-top:6px;text-align:left">参院は改選${total-nonUpTotal}議席・非改選${nonUpTotal}議席の半数改選です。「今回獲得」は今回の選挙で当選した議席、「改選後」は非改選を含めた合計です。与党は非改選${govNonUp}議席＋今回獲得${govWon}議席＝改選後${r.afterGov}議席（過半数${r.majority}議席）。</div>`;
 }
 function renderElectionResult(){
   const r = electionCtx.result;
@@ -26191,7 +26274,7 @@ function renderElectionResult(){
     body: `${r.talentMsg?esc(r.talentMsg)+" ":""}${r.isHR?"衆院選":"参院選"}の投開票が行われた。
     ${r.afterGov>=r.majority? "与党は過半数を確保し、政権運営の基盤は維持された。" : "与党は過半数を割り込んだ。"}
     内閣支持率${S.approval}%の政権に対する有権者の審判が下された形だ。${emergedBody}${omenBody}${reasonBody}${dormantBody}${loserBody}${leaderBody}`,
-    extra:`${hemicycleHtml(kind, r.newSeats || (r.isHR? S.hrSeats : S.hcSeats), r.beforeSeats || null)}<table><tr><th>政党</th><th>改選前</th><th>獲得</th><th>増減</th></tr>${r.tableRows}</table>${r.poolJoined && r.poolJoined.length?`<div style="margin-top:12px;text-align:left"><b>大臣候補プールに加わった議員（${r.poolJoined.length}人）：</b>${r.poolJoined.map(j=>`${esc(j.name)}（${esc(partyById(j.party)?partyById(j.party).short:j.party)}・${esc(SPEC_POST_NAME[j.spec]||j.spec||"")}が専門${j.fromCandidate?"・擁立候補が当選":"・新人"}）`).join("、")}<div class="tiny" style="margin-top:4px">この顔ぶれは、メイン画面や組閣画面の「大臣候補プール」でいつでも全員確認でき、組閣・内閣改造では優先して候補に表示される。</div></div>`:""}${r.poolLeft && r.poolLeft.length?`<div style="margin-top:12px;text-align:left"><b>落選し、大臣候補プールから外れた議員（${r.poolLeft.length}人）：</b>${r.poolLeft.map(l=>`${esc(l.name)}（${esc(partyById(l.party)?partyById(l.party).short:l.party)}・当選${l.terms}回${l.postName?`・現職の${esc(l.postName)}は空席に`:""}）`).join("、")}</div>`:""}`,
+    extra:`${hemicycleHtml(kind, r.newSeats || (r.isHR? S.hrSeats : S.hcSeats), r.beforeSeats || null)}${electionResultTableHtml(r)}${r.poolJoined && r.poolJoined.length?`<div style="margin-top:12px;text-align:left"><b>大臣候補プールに加わった議員（${r.poolJoined.length}人）：</b>${r.poolJoined.map(j=>`${esc(j.name)}（${esc(partyById(j.party)?partyById(j.party).short:j.party)}・${esc(SPEC_POST_NAME[j.spec]||j.spec||"")}が専門${j.fromCandidate?"・擁立候補が当選":"・新人"}）`).join("、")}<div class="tiny" style="margin-top:4px">この顔ぶれは、メイン画面や組閣画面の「大臣候補プール」でいつでも全員確認でき、組閣・内閣改造では優先して候補に表示される。</div></div>`:""}${r.poolLeft && r.poolLeft.length?`<div style="margin-top:12px;text-align:left"><b>落選し、大臣候補プールから外れた議員（${r.poolLeft.length}人）：</b>${r.poolLeft.map(l=>`${esc(l.name)}（${esc(partyById(l.party)?partyById(l.party).short:l.party)}・当選${l.terms}回${l.postName?`・現職の${esc(l.postName)}は空席に`:""}）`).join("、")}</div>`:""}`,
     btn: r.emerged ? "次へ：新党結党の号外" : "結果を受け止める", fn: r.emerged ? "showNewPartyPaper('afterElection')" : "afterElection()"
   });
 }
@@ -26251,7 +26334,7 @@ function renderDoubleElectionResult(){
     body: `${hr.talentMsg?esc(hr.talentMsg)+" ":""}衆参ダブル選挙の投開票が同日に行われた。
     衆院では${hr.afterGov>=hr.majority? "与党が過半数を確保し、政権運営の基盤は維持された。" : "与党が過半数を割り込んだ。"}${hcText}
     内閣支持率${S.approval}%の政権に対する有権者の審判が、両院で下された形だ。${emergedBody}${omenBody}${dormantBody}${loserBody}${leaderBody}`,
-    extra:`${hemicycleHtml("hr", hr.newSeats || S.hrSeats, hr.beforeSeats || null)}<table><tr><th>政党</th><th>改選前</th><th>獲得</th><th>増減</th></tr>${hr.tableRows}</table>${hemicycleHtml("hc", hc.newSeats || S.hcSeats, hc.beforeSeats || null)}<table><tr><th>政党</th><th>改選前</th><th>獲得</th><th>増減</th></tr>${hc.tableRows}</table>${hr.poolJoined && hr.poolJoined.length?`<div style="margin-top:12px;text-align:left"><b>大臣候補プールに加わった議員（${hr.poolJoined.length}人）：</b>${hr.poolJoined.map(j=>`${esc(j.name)}（${esc(partyById(j.party)?partyById(j.party).short:j.party)}・${esc(SPEC_POST_NAME[j.spec]||j.spec||"")}が専門${j.fromCandidate?"・擁立候補が当選":"・新人"}）`).join("、")}</div>`:""}${poolLeftAll.length?`<div style="margin-top:12px;text-align:left"><b>落選し、大臣候補プールから外れた議員（${poolLeftAll.length}人）：</b>${poolLeftAll.map(l=>`${esc(l.name)}（${esc(partyById(l.party)?partyById(l.party).short:l.party)}・当選${l.terms}回${l.postName?`・現職の${esc(l.postName)}は空席に`:""}）`).join("、")}</div>`:""}`,
+    extra:`${hemicycleHtml("hr", hr.newSeats || S.hrSeats, hr.beforeSeats || null)}${electionResultTableHtml(hr)}${hemicycleHtml("hc", hc.newSeats || S.hcSeats, hc.beforeSeats || null)}${electionResultTableHtml(hc)}${hr.poolJoined && hr.poolJoined.length?`<div style="margin-top:12px;text-align:left"><b>大臣候補プールに加わった議員（${hr.poolJoined.length}人）：</b>${hr.poolJoined.map(j=>`${esc(j.name)}（${esc(partyById(j.party)?partyById(j.party).short:j.party)}・${esc(SPEC_POST_NAME[j.spec]||j.spec||"")}が専門${j.fromCandidate?"・擁立候補が当選":"・新人"}）`).join("、")}</div>`:""}${poolLeftAll.length?`<div style="margin-top:12px;text-align:left"><b>落選し、大臣候補プールから外れた議員（${poolLeftAll.length}人）：</b>${poolLeftAll.map(l=>`${esc(l.name)}（${esc(partyById(l.party)?partyById(l.party).short:l.party)}・当選${l.terms}回${l.postName?`・現職の${esc(l.postName)}は空席に`:""}）`).join("、")}</div>`:""}`,
     btn: hr.emerged ? "次へ：新党結党の号外" : "結果を受け止める", fn: hr.emerged ? "showNewPartyPaper('afterDoubleElection')" : "afterDoubleElection()"
   });
 }
